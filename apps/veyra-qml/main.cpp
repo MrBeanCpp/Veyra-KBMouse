@@ -906,8 +906,12 @@ static int runApplication(int argc, char** argv, QString& restartProgram, QStrin
             // timed screenshot lands on a known point of the curve.
             const qreal factor = args.at(++i).toDouble();
             if (factor > 1.0) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+                QUnifiedTimer::instance()->setSpeedModifier(1.0 / factor);
+#else
                 QUnifiedTimer::instance()->setSlowModeEnabled(true);
                 QUnifiedTimer::instance()->setSlowdownFactor(factor);
+#endif
                 testOptions.insert(QStringLiteral("slowAnimations"), factor);
             }
         } else if (a == QLatin1String("--output-cap") && hasValue) {

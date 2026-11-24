@@ -1291,6 +1291,9 @@ endif()
 # separate small library rather than into veyra_engine: the product build must
 # never depend on Qt being installed.
 if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
+  if(NOT TARGET Qt6::CorePrivate)
+    find_package(Qt6CorePrivate ${Qt6_VERSION} EXACT CONFIG REQUIRED)
+  endif()
   # The 日落 palette's startup music (StartupMusic.h): Media Foundation's media engine.
   add_library(veyra_startup_music STATIC src/ui/StartupMusic.cpp include/veyra/ui/StartupMusic.h)
   set_target_properties(veyra_startup_music PROPERTIES AUTOMOC ON)
