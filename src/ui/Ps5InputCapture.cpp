@@ -4,11 +4,28 @@
 #include <utility>
 
 #include "veyra/Log.h"
-#include "veyra/ui/GameHotkeys.h"
 #include "veyra/ui/Ps5KeyboardMouse.h"
 
 namespace veyra::ui {
 namespace {
+unsigned shortcutVirtualKey(Qt::Key key) {
+    if ((key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9')) return unsigned(key);
+    if (key >= Qt::Key_F1 && key <= Qt::Key_F24) return VK_F1 + unsigned(key - Qt::Key_F1);
+    switch (key) {
+    case Qt::Key_Home: return VK_HOME;
+    case Qt::Key_End: return VK_END;
+    case Qt::Key_PageUp: return VK_PRIOR;
+    case Qt::Key_PageDown: return VK_NEXT;
+    case Qt::Key_Insert: return VK_INSERT;
+    case Qt::Key_Delete: return VK_DELETE;
+    case Qt::Key_Space: return VK_SPACE;
+    case Qt::Key_Tab: return VK_TAB;
+    case Qt::Key_Backspace: return VK_BACK;
+    case Qt::Key_Return: case Qt::Key_Enter: return VK_RETURN;
+    default: return 0;
+    }
+}
+
 Qt::KeyboardModifiers messageModifiers(const MSG& msg) {
     // Use the state at message dequeue, even if the physical modifier is already up.
     Qt::KeyboardModifiers mods;
@@ -42,7 +59,7 @@ Ps5InputCapture::~Ps5InputCapture() { capture(false); }
 Ps5InputCapture::Shortcut Ps5InputCapture::Shortcut::fromSequence(const QKeySequence& sequence) {
     if (sequence.count() != 1) return {};
     const auto chord = sequence[0];
-    Shortcut shortcut{gameKey(sequence).vk, chord.keyboardModifiers()};
+    Shortcut shortcut{shortcutVirtualKey(chord.key()), chord.keyboardModifiers()};
     // The shortcut editor also accepts printable punctuation on the active layout.
     if (!shortcut.vk && chord.key() >= Qt::Key_Space && chord.key() <= 0xffff) {
         const SHORT scan = VkKeyScanW(static_cast<wchar_t>(chord.key()));
