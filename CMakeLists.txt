@@ -1283,6 +1283,7 @@ include_directories(${FFMPEG_INCLUDE_DIRS})
 # opt-in so a normal product build never depends on Qt being present.
 option(VEYRA_BUILD_QT_PROBE "Build the Qt + D3D12 host probe" OFF)
 option(VEYRA_BUILD_QML_UI "Build the QML front end" OFF)
+option(VEYRA_BUILD_VIRTUALCAM_COMPONENTS "Build virtual camera modules with the QML front end" ON)
 if(VEYRA_BUILD_QT_PROBE OR VEYRA_BUILD_QML_UI)
   find_package(Qt6 6.8 QUIET COMPONENTS Core Gui Qml Quick QuickControls2 Widgets Network)
 endif()
@@ -1493,7 +1494,9 @@ if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
   # around, which is not what a player should look like. Diagnostics still reach
   # the log file through the logger.
   add_executable(veyra_qml_ui WIN32 apps/veyra-qml/main.cpp src/ui/QmlDataDirectory.cpp src/ui/QmlDiskCache.cpp)
-  add_dependencies(veyra_qml_ui veyra_virtualcam_components)
+  if(VEYRA_BUILD_VIRTUALCAM_COMPONENTS)
+    add_dependencies(veyra_qml_ui veyra_virtualcam_components)
+  endif()
   if(VEYRA_UPDATE_PUBLIC_KEY)
     add_dependencies(veyra_qml_ui veyra_portable_launcher veyra_update_worker)
   endif()
