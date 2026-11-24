@@ -2,6 +2,7 @@
 // Uses chiaki-ng's AGPL-3.0-only + OpenSSL-exception APIs; retain both licenses.
 // Windows native initialization and source regression evidence: see execution log.
 #include "veyra/remoteplay/ChiakiBackend.h"
+#include "veyra/Log.h"
 #include <chiaki/session.h>
 #if !defined(CHIAKI_VEYRA_VIDEO_METADATA_API) || CHIAKI_VEYRA_VIDEO_METADATA_API != 1
 #error The reviewed Chiaki video metadata patch is required
@@ -14,11 +15,13 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <format>
 #include <limits>
 #include <mutex>
 #include <thread>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 namespace veyra::remoteplay {
 static_assert(CHIAKI_PSN_ACCOUNT_ID_SIZE == 8);
 static_assert(CHIAKI_SESSION_AUTH_SIZE == 16);
@@ -30,6 +33,108 @@ void wipe(void* ptr,std::size_t n) noexcept {
 BackendResult result(ChiakiErrorCode code,const char* operation) {
     return {code==CHIAKI_ERR_SUCCESS,static_cast<int>(code),operation};
 }
+
+// Diagnostic builds may enable this by default. Sample the received feedback before it is forwarded to
+// (or muted for) a local controller. Only the Chiaki owner thread logs here.
+struct VehicleFeedbackTrace {
+    static constexpr HostTime Window = 10 * 10'000'000;
+    static constexpr HostTime HapticInterval = 100 * 10'000;
+    static constexpr const char* Tag = "ps5-vehicle-feedback";
+
+    const bool enabled = [] {
+        if (const char* value = std::getenv("VEYRA_PS5_VEHICLE_TRACE")) {
+            return std::string_view(value) == "1";
+        }
+#ifdef VEYRA_LOCAL_PS5_VEHICLE_TRACE
+        return true;
+#else
+        return false;
+#endif
+    }();
+    bool triangleHeld = false;
+    HostTime press = 0;
+    HostTime binStart = 0;
+    using Trigger = std::array<uint8_t, 11>;
+    using Rumble = std::array<uint8_t, 2>;
+    std::optional<Trigger> left, right;
+    std::optional<Rumble> rumble;
+    std::size_t frames = 0;
+    std::array<int, 2> peak{};
+    std::array<double, 2> squareSum{};
+
+    static std::string hex(const std::optional<Trigger>& trigger) {
+        if (!trigger) return "-";
+        constexpr char digits[] = "0123456789abcdef";
+        std::string text;
+        text.reserve(2 * trigger->size());
+        for (const auto byte : *trigger) {
+            text.push_back(digits[byte >> 4]);
+            text.push_back(digits[byte & 15]);
+        }
+        return text;
+    }
+
+    void emitHaptics(HostTime now) {
+        if (frames) {
+            const double frameCount = static_cast<double>(frames);
+            veyra::log::info(Tag, std::format(
+                "event=haptics trial={} fromMs={} toMs={} pcmFrames={} peakL={} peakR={} rmsL={:.1f} rmsR={:.1f}",
+                press, (binStart - press) / 10'000, (now - press) / 10'000, frames, peak[0], peak[1],
+                std::sqrt(squareSum[0] / frameCount), std::sqrt(squareSum[1] / frameCount)));
+        }
+        binStart = now;
+        frames = 0;
+        peak = {};
+        squareSum = {};
+    }
+
+    void finish(HostTime now, const char* reason) {
+        if (!press) return;
+        emitHaptics(now);
+        veyra::log::info(Tag, std::format("event=window_end trial={} elapsedMs={} reason={}",
+            press, (now - press) / 10'000, reason));
+        press = 0;
+    }
+
+    void submitted(const ControllerState& state, HostTime now) {
+        const bool down = (state.buttons & ControllerState::Triangle) != 0;
+        const bool rising = down && !triangleHeld;
+        triangleHeld = down;
+        if (!rising) return;
+        finish(now, "next_triangle");
+        press = binStart = now;
+        veyra::log::info(Tag, std::format(
+            "event=triangle_submit trial={} windowMs={} baselineL2={} baselineR2={} baselineRumbleL={} baselineRumbleR={}",
+            press, Window / 10'000, hex(left), hex(right), rumble ? int((*rumble)[0]) : -1,
+            rumble ? int((*rumble)[1]) : -1));
+    }
+
+    void received(const ControllerFeedback& feedback, HostTime now) {
+        if (press && now - press >= Window) finish(now, "complete");
+        if (feedback.triggers && (left != feedback.leftTrigger || right != feedback.rightTrigger)) {
+            left = feedback.leftTrigger;
+            right = feedback.rightTrigger;
+            if (press) veyra::log::info(Tag, std::format("event=triggers trial={} elapsedMs={} l2={} r2={}",
+                press, (now - press) / 10'000, hex(left), hex(right)));
+        }
+        const Rumble levels{feedback.left, feedback.right};
+        if (feedback.rumble && rumble != levels) {
+            rumble = levels;
+            if (press) veyra::log::info(Tag, std::format("event=rumble trial={} elapsedMs={} left={} right={}",
+                press, (now - press) / 10'000, int(levels[0]), int(levels[1])));
+        }
+        if (!press) return;
+        for (std::size_t i = 0; i + 1 < feedback.haptics.size(); i += 2) {
+            for (std::size_t channel = 0; channel < peak.size(); ++channel) {
+                const int value = feedback.haptics[i + channel];
+                peak[channel] = std::max(peak[channel], std::abs(value));
+                squareSum[channel] += double(value) * value;
+            }
+            ++frames;
+        }
+        if (now - binStart >= HapticInterval) emitHaptics(now);
+    }
+};
 }
 PairingCredentials::PairingCredentials(PairingCredentials&& other) noexcept { *this=std::move(other); }
 PairingCredentials& PairingCredentials::operator=(PairingCredentials&& other) noexcept {
@@ -71,6 +176,7 @@ struct ChiakiBackend::Impl {
     ChiakiOrientationTracker orientation{};ChiakiAccelNewZero accelZero{};
     uint64_t lastMotion=0;
     std::mutex feedbackMutex;ControllerFeedback feedback;
+    VehicleFeedbackTrace vehicleTrace;
 
     static void logCallback(ChiakiLogLevel level,const char* message,void* user) noexcept {
         auto& self=*static_cast<Impl*>(user);
@@ -238,6 +344,7 @@ BackendResult ChiakiBackend::stop(){
     }
     if(s.opusInitialized){chiaki_opus_decoder_fini(&s.opus);s.opusInitialized=false;}
     if(s.initialized){chiaki_session_fini(&s.session);s.initialized=false;}
+    if(s.vehicleTrace.enabled)s.vehicleTrace.finish(monotonic100ns(),"session_ended");
     wipe(&s.session,sizeof(s.session));
     p_.reset();return result(stopResult,"stop_join_fini");
 }
@@ -278,11 +385,18 @@ BackendResult ChiakiBackend::submitController(const ControllerState& state){
         chiaki_orientation_tracker_apply_to_controller_state(&p_->orientation,&c);
     }else p_->lastMotion=0;
     c.l2_state=state.l2;c.r2_state=state.r2;c.left_x=state.leftX;c.left_y=state.leftY;c.right_x=state.rightX;c.right_y=state.rightY;
-    return p_->record(chiaki_session_set_controller_state(&p_->session,&c),"chiaki_session_set_controller_state");
+    const auto submitted=p_->record(chiaki_session_set_controller_state(&p_->session,&c),"chiaki_session_set_controller_state");
+    if(submitted.ok&&p_->vehicleTrace.enabled)p_->vehicleTrace.submitted(state,monotonic100ns());
+    return submitted;
 }
 ControllerFeedback ChiakiBackend::takeFeedback(){
     if(!p_||!p_->onOwner())return {};
-    std::lock_guard lock(p_->feedbackMutex);auto result=std::move(p_->feedback);p_->feedback={};
+    ControllerFeedback result;
+    {
+        std::lock_guard lock(p_->feedbackMutex);
+        result=std::exchange(p_->feedback,ControllerFeedback{});
+    }
+    if(p_->vehicleTrace.enabled)p_->vehicleTrace.received(result,monotonic100ns());
     if(result.motionReset)p_->lastMotion=0;
     return result;
 }

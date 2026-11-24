@@ -23,7 +23,8 @@ public:
     SourceReadStatus read(pipeline::FramePacket&, const AVFrame**) override;
     bool seek(const pipeline::Rational&) override { return false; }
     void close() noexcept override;
-    void controller(remoteplay::ControllerState state, const remoteplay::MouseLookDelta* look = nullptr);
+    void controller(remoteplay::ControllerState state, remoteplay::HostTime aimSweep = 0,
+                    const remoteplay::MouseLookDelta* look = nullptr);
     void loginPin(std::string pin);
     remoteplay::ControllerFeedback takeFeedback();
     remoteplay::SessionInbox::Snapshot sessionSnapshot() const;
@@ -42,14 +43,19 @@ private:
     void publishDecoded(const AVFrame*,pipeline::FramePacket,const SourceInfo&);
     void run(std::stop_token, RemotePlayConnectDesc);
     struct AimDelivery {
+        remoteplay::HostTime sweep = 0;
+        unsigned overwrittenX = 0, overwrittenFullX = 0;
         double requestedDegrees = 0, lookRate = 0;
+        bool aiming = false;
     };
     struct ControllerUpdate {
         remoteplay::HostTime timestamp;
         remoteplay::ControllerState state;
+        AimDelivery aim{};
         std::optional<remoteplay::MouseLookMode> mouseLook;
     };
-    void queueControllerLocked(remoteplay::ControllerState state, const remoteplay::MouseLookDelta* look, remoteplay::HostTime now);
+    void queueControllerLocked(remoteplay::ControllerState state, remoteplay::HostTime aimSweep,
+                               const remoteplay::MouseLookDelta* look, remoteplay::HostTime now);
     remoteplay::ControllerState takeControllerLocked(remoteplay::HostTime now, AimDelivery* aim = nullptr);
     struct Frame { std::shared_ptr<AVFrame> frame; pipeline::FramePacket packet; SourceInfo info; };
     mutable std::mutex mutex_;
@@ -67,6 +73,7 @@ private:
     std::optional<remoteplay::MouseLookMode> controllerMouseLook_;
     std::deque<ControllerUpdate> pendingControllers_;
     remoteplay::HostTime controllerStamp_=0;
+    remoteplay::HostTime controllerAimSweep_=0;
     std::string pin_;
     uint64_t skipped_=0;
     Rates rates_;

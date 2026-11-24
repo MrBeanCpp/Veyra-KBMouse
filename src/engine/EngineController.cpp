@@ -215,12 +215,13 @@ void EngineController::openRemotePlay(HWND window,source::RemotePlayConnectDesc 
 // A PS5 stream (activeRemote_) takes precedence; otherwise PS5 手柄控制.
 remoteplay::ControllerFeedback EngineController::remotePlayFeedback(){std::lock_guard lock(mutex_);if(activeRemote_)return activeRemote_->takeFeedback();return controlRemote_?controlRemote_->takeFeedback():remoteplay::ControllerFeedback{};}
 void EngineController::remotePlayController(const remoteplay::ControllerState& state) {
-    remotePlayController(state, nullptr);
+    remotePlayController(state, 0);
 }
-void EngineController::remotePlayController(const remoteplay::ControllerState& state, const remoteplay::MouseLookDelta* look) {
+void EngineController::remotePlayController(const remoteplay::ControllerState& state, remoteplay::HostTime aimSweep,
+                                           const remoteplay::MouseLookDelta* look) {
     std::lock_guard lock(mutex_);
-    if (activeRemote_) activeRemote_->controller(state, look);
-    else if (controlRemote_) controlRemote_->controller(state, look);
+    if (activeRemote_) activeRemote_->controller(state, aimSweep, look);
+    else if (controlRemote_) controlRemote_->controller(state, aimSweep, look);
 }
 void EngineController::remotePlayLoginPin(std::string pin){std::lock_guard lock(mutex_);if(activeRemote_)activeRemote_->loginPin(std::move(pin));else if(controlRemote_)controlRemote_->loginPin(std::move(pin));}
 void EngineController::startRemoteControl(source::RemotePlayConnectDesc desc){

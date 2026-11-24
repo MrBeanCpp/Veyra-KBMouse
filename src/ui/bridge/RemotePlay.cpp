@@ -12,10 +12,148 @@ bool ps5AcceptingInput(const engine::PlayerSnapshot& s) {
         && s.remoteStream.state == remoteplay::SessionState::Streaming;
 }
 
+// Log bounded summaries of stick output while the experiment is enabled.
+// Raw input is reduced to movement totals; no buttons or event history are stored.
+class Ps5AimDiagnostics {
+public:
+    remoteplay::HostTime record(const remoteplay::ControllerState& pad, const Ps5KeyboardMouse::MouseMotion* motion,
+                               bool driving, double pollSeconds) {
+        const auto now = Clock::now();
+        const bool mouse = motion != nullptr;
+        if (mouse != mouse_ || driving != driving_) finish();
+        mouse_ = mouse;
+        driving_ = driving;
+        if (start_ == Clock::time_point{}) start_ = now;
+        auto& totals = view_[pad.l2 >= 128 ? 1 : 0];
+        if (last_ != Clock::time_point{}) {
+            const double ms = std::chrono::duration<double, std::milli>(now - last_).count();
+            totals.maxPollMs = std::max(totals.maxPollMs, ms);
+        }
+        last_ = now;
+        const int x = std::abs(int(pad.rightX));
+        const int y = std::abs(int(pad.rightY));
+        if (x || y) {
+            ++totals.moving;
+            totals.peakX = std::max(totals.peakX, x);
+            totals.peakY = std::max(totals.peakY, y);
+            totals.sumX += x;
+            totals.sumY += y;
+            totals.saturated += motion ? motion->saturated : std::max(x, y) >= 32767;
+        }
+        if (motion) {
+            totals.rawX += std::abs(motion->x);
+            totals.rawY += std::abs(motion->y);
+            totals.peakPending = std::max(totals.peakPending, motion->pendingCounts);
+            totals.discarded += motion->discardedCounts;
+            if (!(motion->x || motion->y) && (x || y)) ++totals.tailTicks;
+        }
+        if (now - start_ >= std::chrono::seconds(2)) flush(now);
+        return motion ? recordSweep(pad, *motion, driving, pollSeconds) : 0;
+    }
+
+    void finish() {
+        if (start_ != Clock::time_point{}) flush(Clock::now());
+        if (sweep_.id) finishSweep(remoteplay::monotonic100ns());
+        start_ = {};
+        last_ = {};
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+    struct Sweep {
+        remoteplay::HostTime id = 0, lastMovement = 0, lastTick = 0;
+        bool driving = false, aiming = false;
+        int lastX = 0, peakX = 0;
+        double rawX = 0, rawY = 0, rawActiveMs = 0, peakRawXPerSecond = 0;
+        double discardedCounts = 0, fullXMs = 0, xAreaMs = 0, maxPollMs = 0;
+    };
+
+    remoteplay::HostTime recordSweep(const remoteplay::ControllerState& pad,
+                                    const Ps5KeyboardMouse::MouseMotion& motion, bool driving, double seconds) {
+        const auto now = remoteplay::monotonic100ns();
+        const bool aiming = !driving && pad.l2 >= 128;
+        const bool rawMoving = motion.x || motion.y;
+        const bool moving = rawMoving || pad.rightX || pad.rightY;
+        if (sweep_.id && (now - sweep_.lastMovement >= 750000 || now - sweep_.id >= 15000000
+                          || sweep_.aiming != aiming || sweep_.driving != driving)) {
+            finishSweep(now);
+        }
+        if (!sweep_.id) {
+            if (!moving) return 0;
+            sweep_.id = sweep_.lastTick = now;
+            sweep_.aiming = aiming;
+            sweep_.driving = driving;
+        }
+        accrueSweep(now);
+        if (moving) sweep_.lastMovement = now;
+        sweep_.rawX += std::abs(motion.x);
+        sweep_.rawY += std::abs(motion.y);
+        sweep_.discardedCounts += motion.discardedCounts;
+        if (rawMoving) {
+            sweep_.rawActiveMs += seconds * 1000.0;
+            sweep_.peakRawXPerSecond = std::max(sweep_.peakRawXPerSecond, std::abs(motion.x) / std::max(seconds, 0.004));
+        }
+        sweep_.maxPollMs = std::max(sweep_.maxPollMs, seconds * 1000.0);
+        sweep_.lastX = std::abs(int(pad.rightX));
+        sweep_.peakX = std::max(sweep_.peakX, sweep_.lastX);
+        return sweep_.id;
+    }
+
+    void accrueSweep(remoteplay::HostTime now) {
+        const double ms = double(now - sweep_.lastTick) / 10000.0;
+        if (sweep_.lastX >= 0.99 * 32767) sweep_.fullXMs += ms;
+        sweep_.xAreaMs += sweep_.lastX / 32767.0 * ms;
+        sweep_.lastTick = now;
+    }
+
+    void finishSweep(remoteplay::HostTime now) {
+        accrueSweep(now);
+        const auto& s = sweep_;
+        veyra::log::info("ps5-aim-sweep", std::format(
+            "sweep={} mode={} aiming={} absMouseX={:.0f} absMouseY={:.0f} rawActiveMs={:.1f} "
+            "peakRawXCountsPerSecond={:.0f} peakAbsX={} nearFullXMs={:.1f} xAreaMs={:.1f} "
+            "maxPollMs={:.1f} discardedCounts={:.0f} stage=mapper stickTiming=sender-preview",
+            s.id, s.driving ? "driving" : "on-foot", s.aiming, s.rawX, s.rawY, s.rawActiveMs,
+            s.peakRawXPerSecond, s.peakX, s.fullXMs, s.xAreaMs, s.maxPollMs, s.discardedCounts));
+        sweep_ = {};
+    }
+
+    struct Totals {
+        int moving = 0, saturated = 0, peakX = 0, peakY = 0, tailTicks = 0;
+        double sumX = 0, sumY = 0, rawX = 0, rawY = 0, maxPollMs = 0;
+        double peakPending = 0, discarded = 0;
+    };
+
+    void flush(Clock::time_point now) {
+        const auto windowMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - start_).count();
+        for (size_t aim = 0; aim < view_.size(); ++aim) {
+            const auto& t = view_[aim];
+            if (!t.moving) continue;
+            auto line = std::format("source={} l2={} windowMs={} movingTicks={} maxPollMs={:.1f} "
+                                    "meanAbsStickX={:.0f} meanAbsStickY={:.0f} peakAbsStickX={} peakAbsStickY={} saturatedTicks={}",
+                mouse_ ? "mouse" : "pad", aim ? "down" : "up", windowMs, t.moving, t.maxPollMs,
+                t.sumX / t.moving, t.sumY / t.moving, t.peakX, t.peakY, t.saturated);
+            if (mouse_) line += std::format(" mode={} absMouseX={:.0f} absMouseY={:.0f} "
+                                            "tailTicks={} peakPendingCounts={:.0f} discardedCounts={:.0f}",
+                                            driving_ ? "driving" : "on-foot", t.rawX, t.rawY,
+                                            t.tailTicks, t.peakPending, t.discarded);
+            veyra::log::info("ps5-aim", line);
+        }
+        view_ = {};
+        start_ = now;
+    }
+
+    std::array<Totals, 2> view_{};
+    Sweep sweep_;
+    Clock::time_point start_{}, last_{};
+    bool mouse_ = false;
+    bool driving_ = false;
+};
 #endif
 }
 #ifdef VEYRA_ENABLE_REMOTEPLAY
 struct QmlPlayerBridge::Ps5InputPollState {
+    Ps5AimDiagnostics aimLog;
     bool driving = false;
     int throttleGear = 1;
     uint64_t feedbackSession = 0;
@@ -215,6 +353,9 @@ bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
                 if (driving != j.prefBool("ps5KeyboardMouseLastDriving", false))
                     setPreference(QStringLiteral("ps5KeyboardMouseLastDriving"), driving);
             }
+            veyra::log::info("ps5-aim", std::format("capture={} mode={} fgMultiplier={} fullTurnDegPerSecond={:.1f}",
+                captured ? "started" : "released", driving ? "driving" : "on-foot", j.engine.snapshot().applied.multiplier,
+                j.ps5KeyboardMouse.lookCurve.rates.back()));
             emit ps5KeyboardMouseChanged();
         });
         connect(i.ps5InputCapture.get(), &StreamInputCapture::releaseRequested, this, [this] {
@@ -665,6 +806,7 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state) {
         emit ps5KeyboardMouseChanged();
     }
     if (!running) {
+        state.aimLog.finish();
         i.engine.remotePlayController({});
         i.releasePad(Impl::PadPs5);
         i.controllerTimer->stop();
@@ -680,7 +822,12 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state) {
     Ps5KeyboardMouse::MouseMotion motion;
     const double pollSeconds = mouse ? i.ps5InputCapture->secondsSinceSample() : 0.0;
     const auto pad = mouse ? mapper.sample(pollSeconds, &motion) : i.controller.poll(focused);
-    i.engine.remotePlayController(pad, motion.lookDelta ? &*motion.lookDelta : nullptr);
+    remoteplay::HostTime aimSweep = 0;
+    if (ready && ps5KeyboardMouseEnabled() && (!mouse || motion.lookDelta)
+        && !mapper.calibration.active() && !mapper.lowCalibration.active())
+        aimSweep = state.aimLog.record(pad, mouse ? &motion : nullptr, driving, pollSeconds);
+    else state.aimLog.finish();
+    i.engine.remotePlayController(pad, aimSweep, motion.lookDelta ? &*motion.lookDelta : nullptr);
     // Drain feedback even while muted so it cannot replay after F10.
     i.controller.feedback(std::move(feedback), focused && !mouse);
 }

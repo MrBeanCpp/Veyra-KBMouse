@@ -98,6 +98,31 @@ static void mailbox(){
     s.publishDecoded(raw,packet,info);packet.sequence=2;packet.flags=0;s.publishDecoded(raw,packet,info);av_frame_free(&raw);
     if(s.read(out,&frame)!=SourceReadStatus::Frame||out.sequence!=4||out.sourceEpoch!=(uint64_t(1)<<32)||!pipeline::hasFrameFlag(out.flags,pipeline::FrameFlagBits::Discontinuity))throw std::runtime_error("reconnect keeps application sequence and pending clock reset across mailbox overwrite");
 }
+static void aimDispatchTrace() {
+    RemotePlaySessionSource source;
+    const auto sweep = remoteplay::monotonic100ns();
+    remoteplay::ControllerState full;
+    full.inputActive = true;
+    full.rightX = 32767;
+    auto neutral = full;
+    neutral.rightX = 0;
+    source.controller(full, sweep);
+    source.controller(neutral, sweep);
+    RemotePlaySessionSource::AimDelivery delivery;
+    const auto read = [&] { return source.takeControllerLocked(remoteplay::monotonic100ns(), &delivery); };
+    if (read() != neutral || delivery.sweep != sweep || delivery.overwrittenX != 1
+        || delivery.overwrittenFullX != 1)
+        throw std::runtime_error("coalesced near-full aim sample was not attributed to its sweep");
+    if (read() != neutral || delivery.sweep != sweep || delivery.overwrittenX)
+        throw std::runtime_error("repeated controller submission counted coalescing twice");
+    source.controller(full, sweep);
+    if (read() != full || delivery.sweep != sweep || delivery.overwrittenX)
+        throw std::runtime_error("ordinary aim sample was reported as coalesced");
+    source.controller({});
+    if (read() != remoteplay::ControllerState{} || delivery.sweep)
+        throw std::runtime_error("focus loss kept a stale sweep ID");
+    std::cout << "AIM_DISPATCH_TRACE coalescing, repeated state and focus release passed\n";
+}
 static void mouseLookDispatch() {
     using Sender = remoteplay::MouseLookSender;
     using Pad = remoteplay::ControllerState;
@@ -134,7 +159,7 @@ static void mouseLookDispatch() {
         const auto poll = [&] {
             ui::Ps5KeyboardMouse::MouseMotion motion;
             const auto pad = mouse.sample(.008, &motion);
-            session.queueControllerLocked(pad, motion.lookDelta ? &*motion.lookDelta : nullptr, now);
+            session.queueControllerLocked(pad, 0, motion.lookDelta ? &*motion.lookDelta : nullptr, now);
             return session.takeControllerLocked(now);
         };
         mouse.mouseMove(30,5);
@@ -164,7 +189,7 @@ static void mouseLookDispatch() {
         now += 2*tick;
         require(poll().leftX == 32767, "fresh H did not re-engage");
         mouse.reset();
-        session.queueControllerLocked({},nullptr,now+tick);
+        session.queueControllerLocked({},0,nullptr,now+tick);
         require(session.takeControllerLocked(now+tick) == Pad{}, "focus loss kept H active");
     }
     for (const int compensation : {0, 14, 30}) {
@@ -176,14 +201,14 @@ static void mouseLookDispatch() {
             mouse.mouseMove(x, y);
             ui::Ps5KeyboardMouse::MouseMotion motion;
             const auto pad = mouse.sample(seconds, &motion);
-            session.controller(pad, motion.lookDelta ? &*motion.lookDelta : nullptr);
+            session.controller(pad, start, motion.lookDelta ? &*motion.lookDelta : nullptr);
         };
         RemotePlaySessionSource::AimDelivery info;
         const auto read = [&](remoteplay::HostTime t) { return session.takeControllerLocked(t, &info); };
         enqueue(1, 0, .0131);  // recorded lost pulse: neutral arrived before the owner read it
         enqueue(0, 0, .0013);
         auto pad = read(start);
-        require(pad.rightX > 0 && pad.rightY == 0, "single count overwritten");
+        require(pad.rightX > 0 && pad.rightY == 0 && info.overwrittenX == 0, "single count overwritten");
         require(std::abs(info.requestedDegrees - .06) < 1e-10, "wrong single-count target");
         const double firstRate = info.lookRate;
         pad = read(start + 51'000); // delayed intermediate send
@@ -232,7 +257,7 @@ static void mouseLookDispatch() {
             ui::Ps5KeyboardMouse::MouseMotion motion;
             mouse.mouseMove(x,y);
             auto pad = mouse.sample(dt, &motion);
-            session.controller(pad,&motion.lookDelta.value());
+            session.controller(pad,start,&motion.lookDelta.value());
         };
         const auto read = [&](int n) { return session.takeControllerLocked(start + n*tick); };
         push(18,0,.008);
@@ -285,7 +310,7 @@ static void mouseLookDispatch() {
             mouse.mouseMove(countsPerReport, 0);
             const auto pad = mouse.sample(.008, &motion);
             // The queue and its mouse sender must use the same clock as the consumer.
-            session.queueControllerLocked(pad, &motion.lookDelta.value(), now);
+            session.queueControllerLocked(pad, start, &motion.lookDelta.value(), now);
             for (int half = 0; half < 2; ++half) {
                 const auto sent = session.takeControllerLocked(now);
                 const double stick = sent.rightX / 32767.;
@@ -793,6 +818,7 @@ int main(int argc,char** argv){
     std::stop_source cancelled;cancelled.request_stop();
     if(!veyra::remoteplay::discoverLocalPs5(cancelled.get_token()).hosts.empty())return 6;
     veyra::source::RemotePlaySessionSourceTestAccess::mailbox();
+    veyra::source::RemotePlaySessionSourceTestAccess::aimDispatchTrace();
     veyra::source::RemotePlaySessionSourceTestAccess::mouseLookDispatch();
     vehicleEntryDetection();
     veyra::source::RemotePlaySessionSourceTestAccess::controlOnlyBoundary();

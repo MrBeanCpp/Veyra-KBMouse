@@ -243,7 +243,8 @@ public:
     void openRemotePlay(HWND, source::RemotePlayConnectDesc, PlayerOptions);
     remoteplay::ControllerFeedback remotePlayFeedback();
     void remotePlayController(const remoteplay::ControllerState&);
-    void remotePlayController(const remoteplay::ControllerState&, const remoteplay::MouseLookDelta* look);
+    void remotePlayController(const remoteplay::ControllerState&, remoteplay::HostTime aimSweep,
+                              const remoteplay::MouseLookDelta* look = nullptr);
     void remotePlayLoginPin(std::string);
     // PS5 手柄控制 beside a capture card: a controller-only Remote Play session
     // (the console's keepalive video and audio are dropped on receipt). Start and

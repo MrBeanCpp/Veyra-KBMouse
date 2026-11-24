@@ -14,11 +14,74 @@ auto nextControllerTick(std::chrono::steady_clock::time_point now) {
     return std::chrono::floor<Tick>(now) + Tick{1};
 }
 
+struct AimDispatchLog {
+    remoteplay::HostTime sweep = 0, previousSubmit = 0;
+    int previousX = 0, peakX = 0, previousY = 0, peakY = 0;
+    bool aiming = false;
+    unsigned submits = 0, errors = 0, overwrittenX = 0, overwrittenFullX = 0;
+    double fullXMs = 0, xAreaMs = 0, yAreaMs = 0, maxGapMs = 0;
+    double requestedDegrees = 0, modeledDegrees = 0, previousRate = 0;
+    remoteplay::HostTime neutralSince = 0;
+    unsigned interiorPauses = 0;
+    double longestPauseMs = 0;
+
+    void record(remoteplay::HostTime now, remoteplay::HostTime nextSweep, int rightX, int rightY, bool aimMode, bool ok,
+                unsigned replacedX, unsigned replacedFullX, double requested, double rate) {
+        if (sweep) {
+            const double gap = double(now - previousSubmit) / 10000.0;
+            xAreaMs += std::abs(previousX) / 32767.0 * gap;
+            yAreaMs += std::abs(previousY) / 32767.0 * gap;
+            modeledDegrees += previousRate * gap / 1000.0;
+            if (std::abs(previousX) >= 0.99 * 32767) fullXMs += gap;
+            maxGapMs = std::max(maxGapMs, gap);
+            if (sweep != nextSweep) finish();
+        }
+        if (!nextSweep) return;
+        sweep = nextSweep;
+        aiming = aimMode;
+        previousSubmit = now;
+        overwrittenX += replacedX;
+        overwrittenFullX += replacedFullX;
+        requestedDegrees += requested;
+        if (ok) {
+            // Count only neutral intervals bracketed by movement within this sweep.
+            // The logging grace period after the user stops is not a stutter.
+            if (rightX || rightY) {
+                if (neutralSince) {
+                    ++interiorPauses;
+                    longestPauseMs = std::max(longestPauseMs, double(now-neutralSince)/10000.0);
+                    neutralSince = 0;
+                }
+            } else if (previousX || previousY) {
+                neutralSince = now;
+            }
+            previousX = rightX;
+            previousY = rightY;
+            previousRate = rate;
+            peakX = std::max(peakX, std::abs(rightX));
+            peakY = std::max(peakY, std::abs(rightY));
+            ++submits;
+        } else {
+            ++errors;
+        }
+    }
+
+    void finish() {
+        if (!sweep) return;
+        log::info("ps5-aim-dispatch", std::format(
+            "sweep={} accepted={} failed={} peakAbsX={} nearFullXMs={:.1f} xAreaMs={:.1f} maxSubmitGapMs={:.1f} "
+            "overwrittenXTicks={} overwrittenNearFullXTicks={} peakAbsY={} yAreaMs={:.1f} interiorNeutralGaps={} longestNeutralGapMs={:.1f} {} stage=chiaki-submit",
+            sweep, submits, errors, peakX, fullXMs, xAreaMs, maxGapMs, overwrittenX, overwrittenFullX,
+            peakY, yAreaMs, interiorPauses, longestPauseMs, aiming ? "mode=aim" :
+                std::format("lookRequestedDeg={:.4f} lookModeledDeg={:.4f}", requestedDegrees, modeledDegrees)));
+        *this = {};
+    }
+};
 }
 
 bool RemotePlaySessionSource::connect(RemotePlayConnectDesc desc) {
     close();
-    { std::lock_guard lock(mutex_); initialized_=started_=failed_=false; skipped_=publishedSequence_=0; recovery_={}; rates_={}; feedback_={}; controller_={};  mouseLook_={}; controllerMouseLook_.reset(); pendingControllers_.clear(); snapshot_={}; }
+    { std::lock_guard lock(mutex_); initialized_=started_=failed_=false; skipped_=publishedSequence_=0; recovery_={}; rates_={}; feedback_={}; controller_={}; controllerAimSweep_=0; mouseLook_={}; controllerMouseLook_.reset(); pendingControllers_.clear(); snapshot_={}; }
     owner_=std::jthread([this, request=std::move(desc)](std::stop_token stop) mutable { run(stop,std::move(request)); });
     std::unique_lock lock(mutex_);
     ready_.wait(lock,[&]{return initialized_;});
@@ -43,10 +106,16 @@ void RemotePlaySessionSource::run(std::stop_token stop, RemotePlayConnectDesc de
     {std::lock_guard lock(mutex_);receivedBase=rates_.received;droppedBase=rates_.ingressDropped;}
     std::jthread feeder;
     std::jthread monitor;
+    AimDispatchLog aimDispatch;
     const auto submitController = [&] {
         remoteplay::ControllerState controller;
-        { std::lock_guard lock(mutex_); controller = takeControllerLocked(remoteplay::monotonic100ns()); }
+        AimDelivery aim;
+        { std::lock_guard lock(mutex_); controller = takeControllerLocked(remoteplay::monotonic100ns(), &aim); }
         const auto result = source.submitController(controller);
+        if (aim.sweep || aimDispatch.sweep) {
+            aimDispatch.record(remoteplay::monotonic100ns(), aim.sweep, controller.rightX, controller.rightY, aim.aiming, result.ok,
+                               aim.overwrittenX, aim.overwrittenFullX, aim.requestedDegrees, aim.lookRate);
+        }
         if (!result.ok) log::warn("remoteplay", std::format("{} code={}", result.operation, result.code));
     };
     try {
@@ -228,12 +297,13 @@ void RemotePlaySessionSource::run(std::stop_token stop, RemotePlayConnectDesc de
             ?std::format(L"PS5 正在释放上一个串流会话，等待后自动重试（{}/3）…",recovery.episodeRetries())
             :desc.controlOnly?std::format(L"PS5 手柄控制中断，正在重新连接（{}/3）…",recovery.episodeRetries())
             :std::format(L"串流中断，正在重新连接（{}/3）…",recovery.episodeRetries())};
-        latest_.reset();pendingControllers_.clear();controller_={};mouseLook_={};controllerMouseLook_.reset();feedback_={};
+        latest_.reset();pendingControllers_.clear();controller_={};controllerAimSweep_=0;mouseLook_={};controllerMouseLook_.reset();feedback_={};
     }
     log::info("remoteplay-recovery",std::format("teardown begin attempt={} retry={} cancelled={}",recovery.reconnects(),retry,stop.stop_requested()));
     if(monitor.joinable()){monitor.request_stop();monitor.join();}
     if(feeder.joinable()){feeder.request_stop();feeder.join();}
     audio_.stop();
+    aimDispatch.finish();
     source.close();
     log::info("remoteplay-recovery",std::format("teardown complete attempt={}",recovery.reconnects()));
     if(!retry||stop.stop_requested())break;
@@ -275,11 +345,13 @@ void RemotePlaySessionSource::close() noexcept {
     std::lock_guard lock(mutex_);latest_.reset();view_.reset();info_={};started_=false;
     SecureZeroMemory(pin_.data(),pin_.size());pin_.clear();
 }
-void RemotePlaySessionSource::controller(remoteplay::ControllerState state, const remoteplay::MouseLookDelta* look){
+void RemotePlaySessionSource::controller(remoteplay::ControllerState state, remoteplay::HostTime aimSweep,
+                                         const remoteplay::MouseLookDelta* look){
     std::lock_guard lock(mutex_);
-    queueControllerLocked(std::move(state), look, remoteplay::monotonic100ns());
+    queueControllerLocked(std::move(state), aimSweep, look, remoteplay::monotonic100ns());
 }
-void RemotePlaySessionSource::queueControllerLocked(remoteplay::ControllerState state, const remoteplay::MouseLookDelta* look, remoteplay::HostTime now) {
+void RemotePlaySessionSource::queueControllerLocked(remoteplay::ControllerState state, remoteplay::HostTime aimSweep,
+                                                    const remoteplay::MouseLookDelta* look, remoteplay::HostTime now) {
     controllerStamp_ = now;
     const auto mouseLook = state.inputActive && look ? std::optional{look->mode} : std::nullopt;
     if (mouseLook) {
@@ -289,7 +361,10 @@ void RemotePlaySessionSource::queueControllerLocked(remoteplay::ControllerState 
         mouseLook_ = {};
     }
     // A neutral input (focus/device loss) cancels queued actions immediately.
-    if (!state.inputActive) pendingControllers_.clear();
+    if (!state.inputActive) {
+        pendingControllers_.clear();
+        aimSweep = 0;
+    }
     if(!pendingControllers_.empty()){
         auto& last=pendingControllers_.back();
         const auto& previous=last.state;
@@ -300,6 +375,14 @@ void RemotePlaySessionSource::queueControllerLocked(remoteplay::ControllerState 
             bool(state.l2)==bool(previous.l2)&&bool(state.r2)==bool(previous.r2)&&
             state.touches[0].id==previous.touches[0].id&&state.touches[1].id==previous.touches[1].id;
         if(sameEdges && mouseLook == last.mouseLook){
+            AimDelivery aim{aimSweep};
+            if (aimSweep && aimSweep == last.aim.sweep) {
+                aim = last.aim;
+                if (previous.rightX && previous.rightX != state.rightX) {
+                    ++aim.overwrittenX;
+                    if (std::abs(int(previous.rightX)) >= 0.99 * 32767) ++aim.overwrittenFullX;
+                }
+            }
             // Retain a bounded ordered sensor batch across coalesced UI polls.
             if(state.motionValid&&previous.motionValid){
                 std::array<remoteplay::ControllerState::MotionSample,16> samples{};uint8_t count=0;
@@ -312,7 +395,7 @@ void RemotePlaySessionSource::queueControllerLocked(remoteplay::ControllerState 
                 for(size_t i=0;i<std::min(size_t(state.motionSampleCount),state.motionSamples.size());++i)append(state.motionSamples[i]);
                 state.motionSamples=samples;state.motionSampleCount=count;
             }
-            last={controllerStamp_,std::move(state),mouseLook};return;
+            last={controllerStamp_,std::move(state),aim,mouseLook};return;
         }
     }
     if(pendingControllers_.size()>=16){
@@ -320,22 +403,25 @@ void RemotePlaySessionSource::queueControllerLocked(remoteplay::ControllerState 
         mouseLook_ = {};
         log::warn("remoteplay-input","Controller queue overflow; releasing before latest state");
     }
-    pendingControllers_.push_back({controllerStamp_,std::move(state),mouseLook});
+    pendingControllers_.push_back({controllerStamp_,std::move(state),{aimSweep},mouseLook});
 }
 remoteplay::ControllerState RemotePlaySessionSource::takeControllerLocked(remoteplay::HostTime now, AimDelivery* aim){
-    if(now-controllerStamp_>1000000){pendingControllers_.clear();controller_={};mouseLook_={};controllerMouseLook_.reset();}
+    if(now-controllerStamp_>1000000){pendingControllers_.clear();controller_={};controllerAimSweep_=0;mouseLook_={};controllerMouseLook_.reset();}
     // Remove only expired states so a fresh press and release still reach the
     // console in order, even when the decoder owner has stalled.
     while(!pendingControllers_.empty()&&now-pendingControllers_.front().timestamp>1000000)
         pendingControllers_.pop_front();
-    if (aim) *aim = {};
+    if (aim) *aim = {controllerAimSweep_};
     if (!pendingControllers_.empty()) {
         auto& update = pendingControllers_.front();
         controller_ = std::move(update.state);
+        controllerAimSweep_ = update.aim.sweep;
         controllerMouseLook_ = update.mouseLook;
+        if (aim) *aim = update.aim;
         pendingControllers_.pop_front();
     }
     auto output = controller_;
+    if (aim) aim->aiming = controllerMouseLook_ == remoteplay::MouseLookMode::Aim;
     if (controllerMouseLook_ && *controllerMouseLook_ == mouseLook_.mode()) {
         const auto look = mouseLook_.sample(now);
         output.rightX = look.x;
