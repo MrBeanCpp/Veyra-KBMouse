@@ -23,7 +23,8 @@ public:
 
 class InputRouter {
 public:
-    explicit InputRouter(InputSink& sink) : sink_(sink) {}
+    enum class Hotkeys { Moonlight, Disabled };
+    explicit InputRouter(InputSink& sink, Hotkeys hotkeys = Hotkeys::Moonlight) : sink_(sink), hotkeys_(hotkeys) {}
 
     // True when the message was consumed (it must not reach the UI underneath).
     bool message(UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -60,7 +61,7 @@ public:
     }
 
     // Forget what is held (capture ended; the session releases the host side itself).
-    void reset() { held_.clear(); reserved_ = Reserved::None; }
+    void reset() { held_.clear(); reserved_ = Reserved::None; swallowedUp_ = 0; }
 
 private:
     bool key(WPARAM wParam, LPARAM lParam, bool down) {
@@ -68,15 +69,17 @@ private:
         const uint32_t scan = uint32_t((lParam >> 16) & 0xFF);
         const bool extended = ((lParam >> 24) & 1) != 0;
         const HostKey host = hostKey(vk, scan, extended);
-        if (down) {
-            if (vk != 0x10 && vk != 0x11 && vk != 0x12) {   // a modifier alone is never a hotkey
-                const Reserved r = reservedHotkey(vk, held_.modifiers());
-                if (r != Reserved::None) { reserved_ = r; swallowedUp_ = vk; return true; }
+        if (hotkeys_ == Hotkeys::Moonlight) {
+            if (down) {
+                if (vk != VK_SHIFT && vk != VK_CONTROL && vk != VK_MENU) {
+                    const Reserved r = reservedHotkey(vk, held_.modifiers());
+                    if (r != Reserved::None) { reserved_ = r; swallowedUp_ = vk; return true; }
+                }
+                held_.press(host.code, host.modifier);
+            } else {
+                if (swallowedUp_ == vk) { swallowedUp_ = 0; return true; }
+                held_.release(host.code);
             }
-            held_.press(host.code, host.modifier);
-        } else {
-            if (swallowedUp_ == vk) { swallowedUp_ = 0; return true; }   // the matching key-up of a hotkey
-            held_.release(host.code);
         }
         sink_.key(vk, scan, extended, down);
         return true;
@@ -88,6 +91,7 @@ private:
     }
 
     InputSink& sink_;
+    Hotkeys hotkeys_;
     HeldKeys held_;
     Reserved reserved_ = Reserved::None;
     uint32_t swallowedUp_ = 0;

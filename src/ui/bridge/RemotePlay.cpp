@@ -178,8 +178,8 @@ void QmlPlayerBridge::setupMoonlight() {
     auto& i = *impl_;
     i.moonlight = std::make_unique<ui::MoonlightModel>();
     i.moonlightCapture = std::make_unique<ui::MoonlightInputCapture>(i.engine);
-    connect(i.moonlightCapture.get(), &ui::MoonlightInputCapture::capturedChanged, this, [this](bool) { emit moonlightUiChanged(); });
-    connect(i.moonlightCapture.get(), &ui::MoonlightInputCapture::releaseRequested, this, [this] {
+    connect(i.moonlightCapture.get(), &ui::StreamInputCapture::capturedChanged, this, [this](bool) { emit moonlightUiChanged(); });
+    connect(i.moonlightCapture.get(), &ui::StreamInputCapture::releaseRequested, this, [this] {
         impl_->moonlightWantCapture = false;
         emit notice(tr("已释放键盘和鼠标（点击画面重新捕获）"), false);
     });
