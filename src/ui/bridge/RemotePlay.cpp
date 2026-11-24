@@ -18,6 +18,7 @@ bool ps5AcceptingInput(const engine::PlayerSnapshot& s) {
 struct QmlPlayerBridge::Ps5InputPollState {
     bool driving = false;
     int throttleGear = 1;
+    uint64_t feedbackSession = 0;
 };
 #endif
 
@@ -643,6 +644,19 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state) {
     if (!ready) ps5KeyboardMouseCapture(false);
     const bool mouse = ps5KeyboardMouseCaptured();
     const bool running = snapshot.remotePlay && (snapshot.running || snapshot.transport == engine::TransportState::Opening);
+    if (state.feedbackSession != snapshot.sessionId || !running || snapshot.remoteRecovering || snapshot.failed) {
+        state.feedbackSession = snapshot.sessionId;
+        i.ps5KeyboardMouse.clearVehicleFeedback();
+    }
+
+    remoteplay::ControllerFeedback feedback;
+    const auto timestamp = running ? remoteplay::monotonic100ns() : 0;
+    if (running) {
+        feedback = i.engine.remotePlayFeedback();
+        if (!snapshot.remoteRecovering && !snapshot.failed
+            && i.ps5KeyboardMouse.updateVehicleFeedback(feedback, timestamp, mouse))
+            veyra::log::info("ps5-vehicle-feedback", "event=entered_driving");
+    }
     const bool driving = ps5KeyboardMouseDriving();
     const int gear = ps5KeyboardMouseThrottleGear();
     if (driving != state.driving || gear != state.throttleGear) {
@@ -658,7 +672,7 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state) {
     }
 
     auto& mapper = i.ps5KeyboardMouse;
-    const double now = remoteplay::monotonic100ns() / 1e7;
+    const double now = timestamp / 1e7;
     if (mouse && (mapper.calibration.expired(now) || mapper.lowCalibration.expired(now))) {
         cancelPs5LookCalibration();
         emit notice(tr("视角校准已超时"), false);
@@ -668,7 +682,7 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state) {
     const auto pad = mouse ? mapper.sample(pollSeconds, &motion) : i.controller.poll(focused);
     i.engine.remotePlayController(pad, motion.lookDelta ? &*motion.lookDelta : nullptr);
     // Drain feedback even while muted so it cannot replay after F10.
-    i.controller.feedback(i.engine.remotePlayFeedback(), focused && !mouse);
+    i.controller.feedback(std::move(feedback), focused && !mouse);
 }
 #endif
 

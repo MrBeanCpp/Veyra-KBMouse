@@ -11,6 +11,7 @@
 
 #include "veyra/remoteplay/Types.h"
 #include "veyra/ui/Ps5LookCurve.h"
+#include "veyra/ui/Ps5VehicleEntryDetector.h"
 
 namespace veyra::ui {
 
@@ -147,6 +148,8 @@ public:
         const bool smoothing = smoothPrecision_;
         const auto curve = lookCurve;
         const double start = startDeflection_;
+        auto vehicleEntry = vehicleEntry_;
+        vehicleEntry.cancel();
         const bool driving = driving_;
         *this = {};
         lookSpeedPercent_ = lookSpeed;
@@ -154,11 +157,26 @@ public:
         smoothPrecision_ = smoothing;
         lookCurve = curve;
         startDeflection_ = start;
+        vehicleEntry_ = vehicleEntry;
         driving_ = driving;
     }
     bool driving() const { return driving_; }
     int throttleGear() const { return throttleGear_; }
     void restoreDrivingMode(bool driving) { setDriving(driving); }
+
+    void clearVehicleFeedback() { vehicleEntry_.reset(); }
+
+    bool updateVehicleFeedback(const remoteplay::ControllerFeedback& feedback,
+                               remoteplay::HostTime now, bool captured) {
+        using Input = Ps5VehicleEntryDetector::Input;
+        auto input = Input::Inactive;
+        if (captured && !driving_ && !calibration.active() && !lowCalibration.active()) {
+            input = (pressed_['F'] || pressed_['E']) ? Input::InteractPressed : Input::OnFoot;
+        }
+        if (!vehicleEntry_.update(input, feedback, now)) return false;
+        setDriving(true, true);
+        return true;
+    }
 
     remoteplay::ControllerState sample(double seconds, MouseMotion* motion = nullptr) {
         Pad pad;
@@ -322,12 +340,23 @@ private:
         return scrollButton_;
     }
 
-    void setDriving(bool driving) {
+    void setDriving(bool driving, bool confirmedEntry = false) {
+        // Carry physical movement holds into the driving mapping on automatic entry.
+        // Options has the same meaning in both modes.
         const auto previousHeld = held_;
+        const bool optionsPressed = confirmedEntry && pressed_[VK_ESCAPE];
         held_.reset();
         held_.set(VK_MBUTTON, previousHeld[VK_MBUTTON]);
         held_.set(VK_F6, previousHeld[VK_F6]);
+        if (confirmedEntry) {
+            for (const unsigned key : std::array{'W', 'A', 'S', 'D'}) {
+                held_.set(key, previousHeld[key]);
+            }
+            held_.set(VK_ESCAPE, previousHeld[VK_ESCAPE]);
+        }
         pressed_.reset();
+        pressed_.set(VK_ESCAPE, optionsPressed);
+        vehicleEntry_.cancel();
         partnerSolo_ = false;
         partnerMinLeft_ = 0.0;
         clearScroll();
@@ -362,6 +391,7 @@ private:
     double partnerMinLeft_ = 0.0;
     bool driving_ = false;
     int throttleGear_ = fullThrottleGear;
+    Ps5VehicleEntryDetector vehicleEntry_;
 };
 
 } // namespace veyra::ui

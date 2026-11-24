@@ -1,6 +1,7 @@
 #include "veyra/source/RemotePlaySessionSource.h"
 #include "veyra/remoteplay/ControllerInput.h"
 #include "veyra/ui/Ps5KeyboardMouse.h"
+#include "veyra/ui/Ps5VehicleEntryDetector.h"
 #include "veyra/remoteplay/Discovery.h"
 #include <string_view>
 #include <SDL3/SDL.h>
@@ -616,6 +617,53 @@ static void controlOnlyBoundary(){
 };
 }
 
+static void vehicleEntryDetection() {
+    using Detector = veyra::ui::Ps5VehicleEntryDetector;
+    using Input = Detector::Input;
+    using veyra::remoteplay::ControllerFeedback;
+    constexpr veyra::remoteplay::HostTime ms = 10'000;
+
+    ControllerFeedback onFoot;
+    onFoot.triggers = true;
+    onFoot.leftTrigger[0] = onFoot.rightTrigger[0] = 0x05;
+    auto driving = onFoot;
+    driving.leftTrigger = driving.rightTrigger = {0x21, 0xff, 0x03};
+    auto singleTrigger = driving;
+    singleTrigger.leftTrigger = onFoot.leftTrigger;
+
+    Detector detector;
+    const auto require = [](bool condition, const char* message) {
+        if (!condition) throw std::runtime_error(message);
+    };
+    const auto arm = [&] {
+        detector.reset();
+        require(!detector.update(Input::Inactive, onFoot, 0), "Idle trigger feedback confirmed entry");
+        require(!detector.update(Input::InteractPressed, {}, ms), "Interaction alone confirmed entry");
+    };
+
+    arm();
+    require(detector.update(Input::OnFoot, driving, 10'000 * ms), "Trigger transition within window was missed");
+    arm();
+    require(!detector.update(Input::OnFoot, driving, 10'001 * ms), "Expired window confirmed entry");
+    arm();
+    require(!detector.update(Input::OnFoot, singleTrigger, 2 * ms), "Single trigger confirmed entry");
+    arm();
+    require(!detector.update(Input::InteractPressed, driving, 2 * ms), "Same-tick feedback confirmed a new press");
+    require(!detector.update(Input::OnFoot, driving, 3 * ms), "Repeated feedback confirmed without a new transition");
+    arm();
+    require(!detector.update(Input::Inactive, {}, 2 * ms), "Loss of input capture confirmed entry");
+    require(!detector.update(Input::OnFoot, driving, 3 * ms), "Loss of input capture kept the pending window");
+    arm();
+    detector.cancel();
+    require(!detector.update(Input::InteractPressed, {}, 2 * ms), "Rearming after a manual cancel confirmed entry");
+    require(detector.update(Input::OnFoot, driving, 3 * ms), "Cancelling an attempt discarded its trigger baseline");
+    arm();
+    detector.reset();
+    require(!detector.update(Input::InteractPressed, {}, 2 * ms), "Rearming after a reset confirmed entry");
+    require(!detector.update(Input::OnFoot, driving, 3 * ms), "Session reset kept an old trigger baseline");
+    std::cout << "PS5_VEHICLE_ENTRY transition, deadline, stale feedback and reset passed\n";
+}
+
 int virtualInput(){
     using namespace veyra::remoteplay;
     if(!SDL_InitSubSystem(SDL_INIT_GAMEPAD))return 20;
@@ -746,6 +794,7 @@ int main(int argc,char** argv){
     if(!veyra::remoteplay::discoverLocalPs5(cancelled.get_token()).hosts.empty())return 6;
     veyra::source::RemotePlaySessionSourceTestAccess::mailbox();
     veyra::source::RemotePlaySessionSourceTestAccess::mouseLookDispatch();
+    vehicleEntryDetection();
     veyra::source::RemotePlaySessionSourceTestAccess::controlOnlyBoundary();
     if(!veyra::source::RemotePlaySessionSourceTestAccess::slowConsumer())return 44;
     veyra::source::RemotePlaySessionSource source;
