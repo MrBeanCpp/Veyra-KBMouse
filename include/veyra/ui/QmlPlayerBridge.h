@@ -38,6 +38,7 @@
 
 class QQmlEngine;
 namespace veyra::ui {
+enum class Ps5CalibrationKey;
 
 class MoonlightModel;
 class XboxModel;
@@ -210,6 +211,12 @@ class QmlPlayerBridge : public QObject {
     // forwarding and gyro calibration. `ps5` carries the form state.
     Q_PROPERTY(QVariantMap ps5 READ ps5 NOTIFY ps5Changed)
     Q_PROPERTY(QVariantList ps5Profiles READ ps5Profiles NOTIFY ps5Changed)
+    Q_PROPERTY(bool ps5KeyboardMouseEnabled READ ps5KeyboardMouseEnabled WRITE setPs5KeyboardMouseEnabled NOTIFY ps5KeyboardMouseChanged)
+    Q_PROPERTY(bool ps5KeyboardMouseCaptured READ ps5KeyboardMouseCaptured NOTIFY ps5KeyboardMouseChanged)
+    Q_PROPERTY(bool ps5KeyboardMouseDriving READ ps5KeyboardMouseDriving NOTIFY ps5KeyboardMouseChanged)
+    Q_PROPERTY(int ps5KeyboardMouseThrottleGear READ ps5KeyboardMouseThrottleGear NOTIFY ps5KeyboardMouseChanged)
+    Q_PROPERTY(QString ps5LookCalibrationHint READ ps5LookCalibrationHint NOTIFY ps5KeyboardMouseChanged)
+    Q_PROPERTY(bool ps5KeyboardMouseReady READ ps5KeyboardMouseReady NOTIFY snapshotChanged)
     // PS5 手柄控制 (采集卡对话框): a controller-only Remote Play session beside the
     // capture card, using the pairing selected in the PS5 dialog. {available,
     // enabled, background, state: off|starting|connected|pin|recovering|failed|
@@ -843,6 +850,16 @@ public:
 
     QVariantMap ps5() const;
     QVariantList ps5Profiles() const;
+    bool ps5KeyboardMouseEnabled() const;
+    void setPs5KeyboardMouseEnabled(bool enabled);
+    bool ps5KeyboardMouseCaptured() const;
+    bool ps5KeyboardMouseDriving() const;
+    int ps5KeyboardMouseThrottleGear() const;
+    QString ps5LookCalibrationHint() const;
+    void markPs5LookCalibration();
+    void markPs5LowLookCalibration(bool stationary);
+    bool ps5KeyboardMouseReady() const;
+    Q_INVOKABLE bool ps5KeyboardMouseCapture(bool on);
     QVariantMap ps5Control() const;
     QObject* moonlightModel() const;
     bool moonlightCaptured() const;
@@ -1525,6 +1542,8 @@ signals:
     void playlistRequested();
     void nodeAnchorsChanged();
     void ps5Changed();
+    void ps5KeyboardMouseChanged();
+    void ps5KeyboardMouseHelpRequested();
     void ps5ControlChanged();
     void moonlightUiChanged();
     void imageBatchChanged();
@@ -1638,6 +1657,12 @@ private:
     void tickImageBatch();
     void tickCapture();
     void tickPs5();
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    struct Ps5InputPollState;
+    void pollPs5Input(Ps5InputPollState& state);
+    bool canCalibratePs5Look(Ps5CalibrationKey key) const;
+    void cancelPs5LookCalibration();
+#endif
     void tickPs5Control(bool force = false);
     // restart: replace a running session (another pairing, or the user asked).
     void startPs5Control(bool restart);

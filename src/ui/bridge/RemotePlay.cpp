@@ -7,8 +7,20 @@ namespace {
 constexpr uint32_t kPs5Bitrates[] = {5000, 10000, 15000, 20000, 30000, 50000, 80000, 100000};
 #ifdef VEYRA_ENABLE_REMOTEPLAY
 std::filesystem::path ps5Settings() { return remoteplay::profileDirectory() / L"settings.ini"; }
+bool ps5AcceptingInput(const engine::PlayerSnapshot& s) {
+    return s.remotePlay && s.running && !s.failed && !s.remoteRecovering
+        && s.remoteStream.state == remoteplay::SessionState::Streaming;
+}
+
 #endif
 }
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+struct QmlPlayerBridge::Ps5InputPollState {
+    bool driving = false;
+    int throttleGear = 1;
+};
+#endif
+
 QVariantMap QmlPlayerBridge::ps5() const {
     QVariantMap out = impl_->ps5Form;
     out["status"] = impl_->ps5Status;
@@ -28,6 +40,206 @@ QVariantMap QmlPlayerBridge::ps5() const {
     return out;
 }
 QVariantList QmlPlayerBridge::ps5Profiles() const { return impl_->ps5ProfileList; }
+
+bool QmlPlayerBridge::ps5KeyboardMouseEnabled() const {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    return impl_->prefBool("ps5KeyboardMouseEnabled", false);
+#else
+    return false;
+#endif
+}
+void QmlPlayerBridge::setPs5KeyboardMouseEnabled(bool enabled) {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    if (ps5KeyboardMouseEnabled() != enabled)
+        setPreference(QStringLiteral("ps5KeyboardMouseEnabled"), enabled);
+#else
+    (void)enabled;
+#endif
+}
+bool QmlPlayerBridge::ps5KeyboardMouseCaptured() const {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    return impl_->ps5InputCapture && impl_->ps5InputCapture->captured();
+#else
+    return false;
+#endif
+}
+bool QmlPlayerBridge::ps5KeyboardMouseDriving() const {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    return ps5KeyboardMouseCaptured() && impl_->ps5KeyboardMouse.driving();
+#else
+    return false;
+#endif
+}
+int QmlPlayerBridge::ps5KeyboardMouseThrottleGear() const {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    return impl_->ps5KeyboardMouse.throttleGear();
+#else
+    return 3;
+#endif
+}
+bool QmlPlayerBridge::ps5KeyboardMouseReady() const {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    const auto& i = *impl_;
+    return i.controllerTimer && i.controllerTimer->isActive() && !i.openingSource && ps5AcceptingInput(i.snapshot);
+#else
+    return false;
+#endif
+}
+QString QmlPlayerBridge::ps5LookCalibrationHint() const {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    const auto& low = impl_->ps5KeyboardMouse.lowCalibration;
+    if (low.active()) {
+        QString action;
+        using Phase = Ps5LowLookCalibration::Phase;
+        if (low.phase == Phase::Position) action = tr("鼠标对准地标 A 左侧，F3 开始右转");
+        else if (low.phase == Phase::FirstMark)
+            action = low.step ? tr("地标 A 到正中按 F3；完全静止 2 秒后按 Shift+F3")
+                              : tr("地标 A 到正中按 F3");
+        else action = tr("同一地标 B 到正中按 F3");
+        return tr("低速校准 %1% · %2 · F10 取消").arg(qRound(100 * low.stick())).arg(action);
+    }
+    const auto& c = impl_->ps5KeyboardMouse.calibration;
+    if (c.active())
+        return tr("校准 %1% · %2 · F10 取消").arg(qRound(100 * Ps5LookCurve::stick[c.step]))
+            .arg(c.timing ? tr("同一地标转回时按 F2") : tr("地标经过画面中央时按 F2"));
+#endif
+    return {};
+}
+
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+bool QmlPlayerBridge::canCalibratePs5Look(Ps5CalibrationKey key) const {
+    const auto& m = impl_->ps5KeyboardMouse;
+    if (!impl_->presentation.fullscreen || !ps5KeyboardMouseCaptured() || !ps5KeyboardMouseReady()
+        || m.driving() || !m.freeLook()) return false;
+    switch (key) {
+    case Ps5CalibrationKey::TurnRate: return !m.lowCalibration.active();
+    case Ps5CalibrationKey::LowSpeed: return !m.calibration.active();
+    case Ps5CalibrationKey::Stationary: return m.lowCalibration.active();
+    }
+    return false;
+}
+
+void QmlPlayerBridge::cancelPs5LookCalibration() {
+    auto& i = *impl_;
+    auto& m = i.ps5KeyboardMouse;
+    if (!m.calibration.active() && !m.lowCalibration.active()) return;
+    m.reset();
+    i.engine.remotePlayController({});
+    emit ps5KeyboardMouseChanged();
+}
+#endif
+
+void QmlPlayerBridge::markPs5LookCalibration() {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    if (!canCalibratePs5Look(Ps5CalibrationKey::TurnRate)) return;
+    auto& i = *impl_;
+    auto& m = i.ps5KeyboardMouse;
+    auto& c = m.calibration;
+    if (!c.active()) m.reset();
+    using Result = Ps5LookCalibration::Result;
+    const auto result = c.mark(remoteplay::monotonic100ns() / 1e7);
+    if (result == Result::Wait) return;
+    if (result == Result::Complete) {
+        const auto& r = c.measured.rates;
+        QVariantList rates{r[0], r[1], r[2]};
+        if (m.lookCurve.lowRates) {
+            for (double low : *m.lookCurve.lowRates) rates.append(low * r[0] / m.lookCurve.rates[0]);
+        }
+        if (setPreference(QStringLiteral("ps5LookRates"), rates)) {
+            veyra::log::info("ps5-aim", std::format("calibrated deg/s at 40/70/100%: {:.2f}/{:.2f}/{:.2f}", r[0], r[1], r[2]));
+            emit notice(tr("环顾曲线已保存，徒步和驾驶共用"), false);
+        }
+    } else if (result == Result::Invalid) {
+        emit notice(tr("转速测量无效。按 F2 重试，每档标记同一地标连续经过的两次。"), true);
+    }
+    emit ps5KeyboardMouseChanged();
+#endif
+}
+void QmlPlayerBridge::markPs5LowLookCalibration(bool stationary) {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    if (!canCalibratePs5Look(stationary ? Ps5CalibrationKey::Stationary : Ps5CalibrationKey::LowSpeed)) return;
+    auto& i = *impl_;
+    auto& m = i.ps5KeyboardMouse;
+    const double now = remoteplay::monotonic100ns() / 1e7;
+    auto& low = m.lowCalibration;
+    if (!low.active()) {
+        m.reset();
+        low.begin(m.lookCurve, now);
+    } else {
+        const auto result = low.mark(now, stationary);
+        using Result = Ps5LowLookCalibration::Result;
+        if (result == Result::Wait) return;
+        if (result == Result::Retry)
+            emit notice(tr("请重测本档。保持原地，使用相同的 A、B 地标，留足起转距离。"), true);
+        if (result == Result::Complete) {
+            const auto& r = low.measured.rates;
+            QVariantList rates{r[0], r[1], r[2]};
+            const auto& sample = *low.measured.lowRates;
+            for (double v : sample) rates.append(v);
+            if (setPreference(QStringLiteral("ps5LookRates"), rates)) {
+                veyra::log::info("ps5-aim", std::format("low look calibration at 10/15/20/25/30/40% deg/s: {:.3f}/{:.3f}/{:.3f}/{:.3f}/{:.3f}/{:.3f}",
+                    sample[0],sample[1],sample[2],sample[3],sample[4],r[0]));
+                emit notice(tr("低速环顾曲线已保存。起步补偿调到 0% 即可按实测曲线使用。"), false);
+            }
+        }
+    }
+    emit ps5KeyboardMouseChanged();
+#else
+    (void)stationary;
+#endif
+}
+bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    auto& i = *impl_;
+    if (!on) return !i.ps5InputCapture || i.ps5InputCapture->capture(false);
+    if (!ps5KeyboardMouseEnabled() || !ps5KeyboardMouseReady() || !i.videoWindow || moonlightCaptured()) return false;
+    i.ps5KeyboardMouse.setLookSpeedPercent(i.prefInt("ps5MouseLookSpeed", 100));
+    i.ps5KeyboardMouse.setAimSpeedPercent(i.prefInt("ps5MouseAimSpeed", 100));
+    i.ps5KeyboardMouse.setPrecisionSmoothing(i.prefBool("ps5PrecisionSmoothing", true));
+    i.ps5KeyboardMouse.setMouseStartPercent(i.prefInt("ps5MouseStartPercent", 14));
+    applyPreference(QStringLiteral("ps5LookRates"));
+    if (!i.ps5InputCapture) {
+        i.ps5KeyboardMouse.restoreDrivingMode(i.prefBool("ps5KeyboardMouseLastDriving", false));
+        i.ps5InputCapture = std::make_unique<Ps5InputCapture>(i.ps5KeyboardMouse, [this](Ps5CalibrationKey key) {
+            return canCalibratePs5Look(key);
+        });
+        connect(this, &QmlPlayerBridge::mediaOpenRequested, i.ps5InputCapture.get(),
+                [capture = i.ps5InputCapture.get()] { capture->capture(false); });
+        connect(i.ps5InputCapture.get(), &StreamInputCapture::capturedChanged, this, [this](bool captured) {
+            auto& j = *impl_;
+            const bool driving = j.ps5KeyboardMouse.driving();
+            if (captured) j.controller.feedback({}, false);
+            else {
+                j.engine.remotePlayController({});
+                if (driving != j.prefBool("ps5KeyboardMouseLastDriving", false))
+                    setPreference(QStringLiteral("ps5KeyboardMouseLastDriving"), driving);
+            }
+            emit ps5KeyboardMouseChanged();
+        });
+        connect(i.ps5InputCapture.get(), &StreamInputCapture::releaseRequested, this, [this] {
+            emit notice(tr("已释放键鼠 · 可用手柄，点击画面重新接管"), false);
+        });
+        connect(i.ps5InputCapture.get(), &Ps5InputCapture::helpRequested,
+                this, &QmlPlayerBridge::ps5KeyboardMouseHelpRequested);
+        connect(i.ps5InputCapture.get(), &Ps5InputCapture::calibrationRequested, this, [this](Ps5CalibrationKey key) {
+            if (key == Ps5CalibrationKey::TurnRate) markPs5LookCalibration();
+            else markPs5LowLookCalibration(key == Ps5CalibrationKey::Stationary);
+        });
+        connect(i.ps5InputCapture.get(), &Ps5InputCapture::screenshotRequested,
+                this, &QmlPlayerBridge::takeScreenshot);
+    }
+    i.ps5InputCapture->setLocalShortcuts(shortcuts());
+    i.ps5InputCapture->setWindow(GetAncestor(i.videoWindow, GA_ROOT));
+    if (!i.ps5InputCapture->capture(true)) {
+        emit notice(tr("无法接管键鼠，请让 Veyra 窗口获得焦点后重试"), true);
+        return false;
+    }
+    return true;
+#else
+    (void)on;
+    return false;
+#endif
+}
 
 // --- PC streaming (Moonlight / Sunshine) -----------------------------------------------------------
 QObject* QmlPlayerBridge::moonlightModel() const {
@@ -158,6 +370,7 @@ void QmlPlayerBridge::moonlightCapture(bool on) {
         return;
     }
     if (!i.snapshot.moonlightActive || !i.videoWindow) return;
+    ps5KeyboardMouseCapture(false);
     i.moonlightCapture->setWindow(GetAncestor(i.videoWindow, GA_ROOT));
     // The tick keeps trying until the window is in the foreground (right after connecting it may not be yet).
     i.moonlightWantCapture = !i.moonlightCapture->capture(true);
@@ -421,6 +634,44 @@ void QmlPlayerBridge::ps5Pair(const QString& pinText) {
     Q_UNUSED(pinText);
 #endif
 }
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state) {
+    auto& i = *impl_;
+    const auto snapshot = i.engine.snapshot();
+    const bool focused = QGuiApplication::focusWindow() != nullptr;
+    const bool ready = focused && ps5AcceptingInput(snapshot);
+    if (!ready) ps5KeyboardMouseCapture(false);
+    const bool mouse = ps5KeyboardMouseCaptured();
+    const bool running = snapshot.remotePlay && (snapshot.running || snapshot.transport == engine::TransportState::Opening);
+    const bool driving = ps5KeyboardMouseDriving();
+    const int gear = ps5KeyboardMouseThrottleGear();
+    if (driving != state.driving || gear != state.throttleGear) {
+        state.driving = driving;
+        state.throttleGear = gear;
+        emit ps5KeyboardMouseChanged();
+    }
+    if (!running) {
+        i.engine.remotePlayController({});
+        i.releasePad(Impl::PadPs5);
+        i.controllerTimer->stop();
+        return;
+    }
+
+    auto& mapper = i.ps5KeyboardMouse;
+    const double now = remoteplay::monotonic100ns() / 1e7;
+    if (mouse && (mapper.calibration.expired(now) || mapper.lowCalibration.expired(now))) {
+        cancelPs5LookCalibration();
+        emit notice(tr("视角校准已超时"), false);
+    }
+    Ps5KeyboardMouse::MouseMotion motion;
+    const double pollSeconds = mouse ? i.ps5InputCapture->secondsSinceSample() : 0.0;
+    const auto pad = mouse ? mapper.sample(pollSeconds, &motion) : i.controller.poll(focused);
+    i.engine.remotePlayController(pad, motion.lookDelta ? &*motion.lookDelta : nullptr);
+    // Drain feedback even while muted so it cannot replay after F10.
+    i.controller.feedback(i.engine.remotePlayFeedback(), focused && !mouse);
+}
+#endif
+
 bool QmlPlayerBridge::ps5Connect() {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     auto& i = *impl_;
@@ -459,17 +710,11 @@ bool QmlPlayerBridge::ps5Connect() {
             if (!i.acquirePad(Impl::PadPs5)) veyra::log::warn("remoteplay-input", "SDL gamepad initialization failed");
             if (!i.controllerTimer) {
                 i.controllerTimer = new QTimer(this);
-                connect(i.controllerTimer, &QTimer::timeout, this, [this] {
-                    auto& j = *impl_;
-                    const auto s = j.engine.snapshot();
-                    if (s.remotePlay && (s.running || s.transport == engine::TransportState::Opening)) {
-                        const bool focused = QGuiApplication::focusWindow() != nullptr;
-                        j.engine.remotePlayController(j.controller.poll(focused));
-                        j.controller.feedback(j.engine.remotePlayFeedback(), focused);
-                    } else {
-                        j.engine.remotePlayController({}); j.releasePad(Impl::PadPs5); j.controllerTimer->stop();
-                    }
-                });
+                i.controllerTimer->setTimerType(Qt::PreciseTimer);
+                Ps5InputPollState poll;
+                poll.throttleGear = ps5KeyboardMouseThrottleGear();
+                connect(i.controllerTimer, &QTimer::timeout, this,
+                        [this, poll = std::move(poll)]() mutable { pollPs5Input(poll); });
             }
             i.controllerTimer->start(8);
         } else {

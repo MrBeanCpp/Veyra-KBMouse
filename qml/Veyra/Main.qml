@@ -328,6 +328,7 @@ Window {
         id: dialogs
         anchors.fill: parent
         onboardingActive: root.onboardingActive
+        onDialogChanged: if (dialog !== "" && veyra.ps5KeyboardMouseCaptured) veyra.ps5KeyboardMouseCapture(false)
         // The dialogs open the source through the bridge; show the picture.
         onStartPs5: if (root.page === "home") root.goPage("min")
         onStartMoonlight: if (root.page === "home") root.goPage("min")
@@ -701,11 +702,14 @@ Window {
         }
         return visit(root.contentItem.parent ? root.contentItem.parent : root.contentItem)
     }
+    readonly property bool ps5KeyboardMouseArmed: veyra.ps5KeyboardMouseEnabled && veyra.ps5KeyboardMouseReady
+        && !veyra.ps5KeyboardMouseCaptured && dialogs.dialog === "" && !root.onboardingActive
+
     TapHandler {
         id: pictureTap
         // Scaled game input deliberately catches mouse events instead of
         // forwarding wrong coordinates; they must not control the player either.
-        enabled: !root.fullLocked && !screenCrop.editing && !veyra.gameInputActive
+        enabled: !root.fullLocked && !screenCrop.editing && !veyra.gameInputActive && !root.ps5KeyboardMouseArmed
         // Judged where the press landed: by the release the page may already have changed.
         property bool pressOnCover: false
         property bool pressOnPicture: false
@@ -733,7 +737,7 @@ Window {
         }
     }
     TapHandler {
-        enabled: !root.fullLocked && !veyra.gameInputActive
+        enabled: !root.fullLocked && !veyra.gameInputActive && !root.ps5KeyboardMouseArmed
         property bool pressOnCover: false
         property bool pressOnPicture: false
         onPressedChanged: if (pressed) {
@@ -756,10 +760,10 @@ Window {
             root.toggleFullscreen()
         }
     }
-    // A click on the picture of a PC stream takes the keyboard and mouse back after a release
-    // (Ctrl+Alt+Shift+Z). While captured the clicks belong to the host and never get here.
+    // Capture on release so the first click is used only to focus the game.
     TapHandler {
-        enabled: veyra.moonlight && veyra.moonlight.state.streaming === true && !veyra.moonlightCaptured && dialogs.dialog === ""
+        enabled: root.ps5KeyboardMouseArmed
+            || (veyra.moonlight && veyra.moonlight.state.streaming === true && !veyra.moonlightCaptured && dialogs.dialog === "")
         property bool pressOnCover: false
         property bool pressOnPicture: false
         onPressedChanged: if (pressed) {
@@ -772,7 +776,13 @@ Window {
             if (root.page !== "min" && root.page !== "pro" && root.page !== "node") return
             if (p.x < videoHost.x || p.y < videoHost.y || p.x > videoHost.x + videoHost.width
                 || p.y > videoHost.y + videoHost.height) return
-            veyra.moonlightCapture(true)
+            if (root.ps5KeyboardMouseArmed) {
+                if (root.quickPanelShown || screenCrop.editing || veyra.protectionDrawShape.length > 0) return
+                root.contentItem.forceActiveFocus()
+                veyra.ps5KeyboardMouseCapture(true)
+            } else {
+                veyra.moonlightCapture(true)
+            }
         }
     }
     // Stream statistics on and off. While a PC stream has the keyboard, the capture filter sees the keys
@@ -788,6 +798,22 @@ Window {
         y: root.fullscreen ? 16 : 52
         z: 90
     }
+    Ps5InputGuide {
+        id: ps5InputGuide
+        fullscreen: root.fullscreen
+        captured: veyra.ps5KeyboardMouseCaptured
+        driving: veyra.ps5KeyboardMouseDriving
+        throttleGear: veyra.ps5KeyboardMouseThrottleGear
+        calibrationHint: veyra.ps5LookCalibrationHint
+        anchors.right: parent.right
+        anchors.rightMargin: 16
+        y: 16
+        z: 90
+        Connections {
+            target: veyra
+            function onPs5KeyboardMouseHelpRequested() { ps5InputGuide.toggleHelp() }
+        }
+    }
     PlaylistWindow {
         id: playlistWindow
         owner: root
@@ -802,7 +828,8 @@ Window {
         // an open dialog, which lives in the main window below it.
         cinema: root.cinema && !root.fullscreen
         pillTop: (root.maximized ? root.height : root.pictureHeight) - 46
-        shown: !root.onboardingActive && veyra.hasSource && !screenCrop.editing && !root.pillHidden && !veyra.gameInputActive && (root.fullscreen ? root.fullControls && !root.fullLocked
+        shown: !root.onboardingActive && veyra.hasSource && !screenCrop.editing && !root.pillHidden && !veyra.gameInputActive
+                && !veyra.ps5KeyboardMouseCaptured && (root.fullscreen ? root.fullControls && !root.fullLocked
                                                    : root.cinema && root.shownPage === "min"
                                                      && root.leavingPage === "" && dialogs.dialog === ""
                                                      && root.visibility !== Window.Minimized)

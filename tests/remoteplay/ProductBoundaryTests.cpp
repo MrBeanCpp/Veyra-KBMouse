@@ -1,5 +1,6 @@
 #include "veyra/source/RemotePlaySessionSource.h"
 #include "veyra/remoteplay/ControllerInput.h"
+#include "veyra/ui/Ps5KeyboardMouse.h"
 #include "veyra/remoteplay/Discovery.h"
 #include <string_view>
 #include <SDL3/SDL.h>
@@ -98,6 +99,7 @@ static void mailbox(){
 }
 static void mouseLookDispatch() {
     using Sender = remoteplay::MouseLookSender;
+    using Pad = remoteplay::ControllerState;
     const auto tick = Sender::tick;
     const auto start = (remoteplay::monotonic100ns() / tick + 1) * tick;
     const auto require = [](bool ok, const char* what) {
@@ -122,6 +124,241 @@ static void mouseLookDispatch() {
             require(std::abs(travel - move.xTravel) < 1e-9, "late first send dropped sub-cap travel");
             require(!end.x && !end.y, "late first send extended a sub-cap stop");
         }
+    }
+    for (const bool driving : {false, true}) {
+        RemotePlaySessionSource session;
+        ui::Ps5KeyboardMouse mouse;
+        if (driving) { mouse.key(VK_F6,true); mouse.key(VK_F6,false); }
+        auto now = start;
+        const auto poll = [&] {
+            ui::Ps5KeyboardMouse::MouseMotion motion;
+            const auto pad = mouse.sample(.008, &motion);
+            session.queueControllerLocked(pad, motion.lookDelta ? &*motion.lookDelta : nullptr, now);
+            return session.takeControllerLocked(now);
+        };
+        mouse.mouseMove(30,5);
+        require(poll().rightX > 0, "expected a pending camera move before H");
+        mouse.key('H',true);
+        for (int i=0; i<250; ++i) {
+            now += 2*tick;
+            mouse.mouseMove(12,-4);
+            const auto pad = poll();
+            require(pad.leftX == 32767 && pad.rightX == -32767 && !pad.leftY && !pad.rightY
+                    && !pad.buttons && !pad.l2 && !pad.r2, "H did not hold just the two inward axes");
+            require(session.takeControllerLocked(now+tick) == pad, "H was released between UI ticks");
+        }
+        mouse.key('H',false);
+        now += 2*tick;
+        const auto released = poll();
+        require(!released.leftX && !released.rightX && !released.rightY, "H replayed mouse motion on release");
+        mouse.mouseMove(-3,1);
+        now += 2*tick;
+        require(poll().rightX < 0, "releasing H did not restore mouse look");
+        mouse.key('H',true);
+        mouse.key(VK_F6,true);
+        now += 2*tick;
+        require(!poll().leftX, "switching mode left H held");
+        mouse.key('H',false);
+        mouse.key('H',true);
+        now += 2*tick;
+        require(poll().leftX == 32767, "fresh H did not re-engage");
+        mouse.reset();
+        session.queueControllerLocked({},nullptr,now+tick);
+        require(session.takeControllerLocked(now+tick) == Pad{}, "focus loss kept H active");
+    }
+    for (const int compensation : {0, 14, 30}) {
+        RemotePlaySessionSource session;
+        ui::Ps5KeyboardMouse mouse;
+        mouse.setLookSpeedPercent(300);
+        mouse.setMouseStartPercent(compensation);
+        const auto enqueue = [&](int x, int y, double seconds) {
+            mouse.mouseMove(x, y);
+            ui::Ps5KeyboardMouse::MouseMotion motion;
+            const auto pad = mouse.sample(seconds, &motion);
+            session.controller(pad, motion.lookDelta ? &*motion.lookDelta : nullptr);
+        };
+        RemotePlaySessionSource::AimDelivery info;
+        const auto read = [&](remoteplay::HostTime t) { return session.takeControllerLocked(t, &info); };
+        enqueue(1, 0, .0131);  // recorded lost pulse: neutral arrived before the owner read it
+        enqueue(0, 0, .0013);
+        auto pad = read(start);
+        require(pad.rightX > 0 && pad.rightY == 0, "single count overwritten");
+        require(std::abs(info.requestedDegrees - .06) < 1e-10, "wrong single-count target");
+        const double firstRate = info.lookRate;
+        pad = read(start + 51'000); // delayed intermediate send
+        require(pad.rightX > 0 && info.requestedDegrees == 0, "mouse displacement consumed twice");
+        const double angle = firstRate * .0051 + info.lookRate * .0029;
+        require(std::abs(angle - .06) < 1e-9, "single count modeled angle depends on producer jitter");
+        require(read(start + 2*tick).rightX == 0 && read(start + 3*tick).rightX == 0, "mouse stop replayed");
+
+        enqueue(1, -1, .004);
+        enqueue(2, -2, .012);
+        pad = read(start + 4*tick);
+        require(pad.rightX == -pad.rightY && pad.rightX > 0 &&
+                std::abs(info.requestedDegrees - .18*std::sqrt(2.)) < 1e-9, "coalesced diagonal displacement");
+        enqueue(-1, 0, .008);
+        require(read(start + 5*tick).rightX < 0, "reversal delayed behind previous direction");
+        session.controller({});
+        require(read(start + 6*tick) == Pad{}, "capture loss kept active mouse motion");
+        enqueue(6, 0, .008);
+        session.controller({});
+        require(read(start + 7*tick) == Pad{}, "capture loss kept unsent mouse motion");
+        enqueue(2, 0, .008);
+        mouse.mouseButton(3, true);
+        enqueue(0, 0, .008);
+        require(read(start + 8*tick).rightX == 0, "entering aim replayed free-look movement");
+    }
+    {
+        RemotePlaySessionSource session;
+        ui::Ps5KeyboardMouse mouse;
+        mouse.setMouseStartPercent(0);
+        remoteplay::MouseLookDelta aim;
+        aim.mode = remoteplay::MouseLookMode::Aim;
+        const double oneCountRate = .0003625 / .008;
+        const double microAt145 = aim.stickForRate(oneCountRate);
+        aim.smoothPrecision = false;
+        require(microAt145 > .21 && microAt145 < .22 && aim.stickForRate(oneCountRate) < .18,
+                "aim precision toggle did not select the expected fine response");
+        aim.smoothPrecision = true;
+        double previous = 0;
+        for (int i = 1; i <= 1000; ++i) {
+            const double rate = i / 1000.0;
+            const double value = aim.stickForRate(rate);
+            require(value > previous && (rate < .4 || std::abs(value-rate) < 1e-12), "aim curve lost ordering or fast gain");
+            previous = value;
+        }
+        const auto push = [&](int x, int y, double dt) {
+            ui::Ps5KeyboardMouse::MouseMotion motion;
+            mouse.mouseMove(x,y);
+            auto pad = mouse.sample(dt, &motion);
+            session.controller(pad,&motion.lookDelta.value());
+        };
+        const auto read = [&](int n) { return session.takeControllerLocked(start + n*tick); };
+        push(18,0,.008);
+        mouse.mouseButton(3,true);
+        push(0,1,.013);
+        push(0,0,.003);
+        auto pad = read(0);
+        require(!pad.l2 && !pad.rightX && !pad.rightY, "aim motion leaked across queued L2 press");
+        pad = read(1);
+        const auto micro = pad.rightY;
+        require(pad.l2 == 255 && !pad.rightX && micro > 4 * 1024 && micro < 6 * 1024, "vertical micro aim was lost or exaggerated");
+        require(read(2).rightY == micro && !read(3).rightY, "micro aim escaped its two sender ticks");
+        push(1,0,.005);
+        require(read(4).rightX == micro, "identical horizontal and vertical displacement had different gain");
+        push(-1,0,.009);
+        require(read(5).rightX == -micro, "aim reversal was delayed");
+        push(400,0,.008);
+        require(read(7).rightX == 32767 && !read(9).rightX, "saturated aim continued after stopping");
+        push(0,2,.008);
+        mouse.mouseButton(3,false);
+        push(-1,0,.008);
+        pad = read(10);
+        require(pad.l2 && !pad.rightY && !pad.rightX, "a queued aim edge used free-look movement");
+        pad = read(11);
+        require(!pad.l2 && pad.rightX < 0 && !pad.rightY, "leaving aim replayed old movement");
+        session.controller({});
+        require(read(12) == Pad{}, "aim capture release was not neutral");
+    }
+    // Decode the emitted 16-bit stick independently of the sender's rate telemetry.
+    const auto decodedFreeLookRate = [](double stick, bool precision) {
+        if (stick >= .7) return 90 + 188 * (stick - .7) / .3;
+        if (stick >= .4) return 42 + 48 * (stick - .4) / .3;
+        const double y = stick / .4;
+        if (!precision) return 42 * y;
+        // Invert y = (t + 6*t*(1-t)) / (1 + 6*t*(1-t)) on the first segment.
+        const double q = 6 * (1-y);
+        return 42 * (2*y) / (1+q + std::sqrt((1+q)*(1+q) - 4*q*y));
+    };
+    const auto sweepAngle = [&](int countsPerReport, bool driving, bool smoothing) {
+        RemotePlaySessionSource session;
+        ui::Ps5KeyboardMouse mouse;
+        mouse.setLookSpeedPercent(300);
+        mouse.setMouseStartPercent(0);
+        mouse.setPrecisionSmoothing(smoothing);
+        if (driving) { mouse.key(VK_F6, true); mouse.key(VK_F6, false); mouse.key('S', true); }
+        double degrees = 0;
+        auto now = start;
+        for (int counts = 0; counts < 24; counts += countsPerReport) {
+            ui::Ps5KeyboardMouse::MouseMotion motion;
+            mouse.mouseMove(countsPerReport, 0);
+            const auto pad = mouse.sample(.008, &motion);
+            // The queue and its mouse sender must use the same clock as the consumer.
+            session.queueControllerLocked(pad, &motion.lookDelta.value(), now);
+            for (int half = 0; half < 2; ++half) {
+                const auto sent = session.takeControllerLocked(now);
+                const double stick = sent.rightX / 32767.;
+                degrees += decodedFreeLookRate(stick, smoothing) * .004;
+                require(!driving || sent.l2 == 255, "vehicle brake lost during look");
+                now += tick;
+            }
+        }
+        for (int n = 0; smoothing && n < 4; ++n, now += tick) {
+            const double stick = session.takeControllerLocked(now).rightX / 32767.0;
+            require(stick >= 0 && stick <= .40, "unexpected tail after precision sweep");
+            degrees += decodedFreeLookRate(stick, true) * .004;
+        }
+        require(session.takeControllerLocked(now).rightX == 0, "unbounded tail after distance sweep");
+        return degrees;
+    };
+    for (bool driving : {false,true}) for (bool smoothing : {false,true}) {
+        const auto slow = sweepAngle(2, driving, smoothing);
+        const auto fast = sweepAngle(12, driving, smoothing);
+        require(std::abs(slow - 1.44) < .001 && std::abs(fast - 1.44) < .001, "slow/fast encoded target angle mismatch");
+    }
+    for (const auto mode : {remoteplay::MouseLookMode::OnFoot, remoteplay::MouseLookMode::Vehicle}) {
+        remoteplay::MouseLookDelta delta;
+        delta.mode = mode;
+        require(delta.stickForRate(0) == 0 && delta.stickForRate(.00001) < .00001,
+                "uncalibrated free look added a fixed starting jump");
+        const double single = delta.stickForRate(.06/.008);
+        require(single > .22 && single < .23, "one-count free look did not reach its tuned range");
+        double previous = 0;
+        for (int n=1; n<=2800; ++n) {
+            const double rate = n * .1;
+            const double output = delta.stickForRate(rate);
+            require(output >= previous && output <= 1, "uncalibrated free-look curve folded");
+            if (rate >= 42) require(output == delta.curve.deflection(rate,0), "fast turn gain changed");
+            previous = output;
+        }
+        delta.smoothPrecision = false;
+        require(delta.stickForRate(7.5) == delta.curve.deflection(7.5,0), "precision off lost old curve");
+        delta.smoothPrecision = true;
+        delta.startDeflection = .14;
+        require(delta.stickForRate(7.5) == delta.curve.deflection(7.5,.14), "manual compensation stacked");
+        delta.startDeflection = 0;
+        delta.curve.lowRates = std::array{0., 1., 3., 8., 19.};
+        require(delta.stickForRate(7.5) == delta.curve.deflection(7.5,0), "F3 calibration overridden");
+    }
+    // Constant 4000 counts/s at 300% is 240 deg/s, below the 278 deg/s
+    // game cap. A jittering producer must achieve the same steady-state
+    // gain as even 8 ms reports at every phase of the 4 ms sender clock.
+    for (int shortMs : {8, 7, 6, 4}) for (int phase = 0; phase < 4; ++phase) {
+        Sender jitter;
+        ui::Ps5KeyboardMouse mouse;
+        mouse.setLookSpeedPercent(300);
+        mouse.setMouseStartPercent(0);
+        int gap = shortMs, next = phase + gap;
+        double angle = 0;
+        for (int ms = 0; ms < 2016; ++ms) {
+            const auto t = start + ms * 10000LL;
+            if (ms == next) {
+                ui::Ps5KeyboardMouse::MouseMotion motion;
+                mouse.mouseMove(gap * 4, 0);
+                mouse.sample(gap / 1000., &motion);
+                jitter.add(*motion.lookDelta, t);
+                gap = 16-gap;
+                next += gap;
+            }
+            if (ms % 4 == 0) {
+                const auto out = jitter.sample(t);
+                const double stick = out.x / 32767.;
+                const double rate = stick <= .4 ? stick * 42/.4 :
+                    stick <= .7 ? 42 + (stick-.4)*48/.3 : 90 + (stick-.7)*188/.3;
+                if (ms >= 416) angle += rate * .004;
+            }
+        }
+        require(std::abs(angle/1.6 - 240) < .02, "sub-cap turn travel lost under input jitter");
     }
     // Check both clocks drifting. A late release must be accounted for
     // in the remaining swipe without emitting an opposite move at rest.
@@ -152,8 +389,212 @@ static void mouseLookDispatch() {
         }
         require(!heldRate && std::abs(sent - expected) < .15, "sender jitter changed sustained swipe distance");
     }
-    std::cout << "MOUSE_LOOK_SENDER timing and jitter passed\n";
+    // Constant speed and a rising input ramp under irregular GUI polling.
+    // Measure the encoded stick at the session's actual sender cadence.
+    for (bool constantSpeed : {false,true}) for (int phase = 0; phase < 4; ++phase) {
+        Sender ramp;
+        remoteplay::MouseLookDelta move;
+        constexpr std::array<int,8> intervals{8,16,4,24,4,4,8,12};
+        double fractional = .32, sentTravel = 0.0, stickSteps = 0.0;
+        double inputMoment = 0.0, outputMoment = 0.0;
+        int previousX = 0, counts = 0, allCounts = 0, samples = 0, pauses = 0;
+        int previousInput = 0, batch = phase, nextInput = phase + 1;
+        for (int ms = 1; ms <= 2096; ++ms) {
+            if (ms < 2000) {
+                const double countsPerSecond = constantSpeed ? 1000.0 : 100.0 + 2200.0 * std::min(ms,1800) / 1800;
+                fractional += countsPerSecond / 1000;
+                const int whole = static_cast<int>(fractional);
+                fractional -= whole;
+                counts += whole;
+                allCounts += whole;
+            }
+            const auto time = start + ms * 10000LL;
+            if (ms == nextInput) {
+                move.xTravel = counts * .06;
+                move.inputSeconds = (ms - previousInput) / 1000.0;
+                inputMoment += ms * move.xTravel;
+                ramp.add(move, time);
+                counts = 0;
+                previousInput = ms;
+                nextInput += intervals[++batch % intervals.size()];
+            }
+            if (ms % 4 != phase) continue;
+            const auto out = ramp.sample(time);
+            sentTravel += out.rate * .004;
+            outputMoment += ms * out.rate * .004;
+            if (ms > 80 && ms < 1850) {
+                stickSteps += std::abs(out.x - previousX) / 32767.0;
+                pauses += out.x == 0;
+                ++samples;
+            }
+            if (ms >= 2056) require(out.x == 0, "medium ramp continued after stopping");
+            previousX = out.x;
+        }
+        require(pauses == 0 && stickSteps / samples < (constantSpeed ? .061 : .050),
+                "medium motion produced neutral gaps or sharp steps");
+        require(std::abs(sentTravel - allCounts * .06) < .03, "medium ramp changed total travel");
+        const double sendDelayMs = outputMoment / sentTravel - inputMoment / (allCounts * .06);
+        require(sendDelayMs < (constantSpeed ? 15.5 : 13.3), "medium motion waited too long in the mouse sender");
+    }
+    // Reproduce irregular input delivery during a continuous aimed pan.
+    for (const int speed : {600, 800}) for (int phase = 0; phase < 4; ++phase) {
+        Sender sender;
+        remoteplay::MouseLookDelta aim;
+        aim.mode = remoteplay::MouseLookMode::Aim;
+        constexpr std::array<int,8> intervals{8,16,4,22,6,4,8,12};
+        double fraction = .32, requested = 0.0, delivered = 0.0, steps = 0.0;
+        int buffered = 0, lastInput = 0, index = phase, nextInput = phase+1, lastX = 0, measured = 0;
+        for (int ms = 1; ms <= 2056; ++ms) {
+            if (ms < 2000) {
+                fraction += speed / 1000.0;
+                const int counts = static_cast<int>(fraction);
+                fraction -= counts;
+                buffered += counts;
+            }
+            const auto now = start + ms * 10000LL;
+            if (ms == nextInput) {
+                aim.xTravel = std::exchange(buffered, 0) * .0003625;
+                aim.inputSeconds = (ms - lastInput) / 1000.0;
+                requested += aim.xTravel;
+                sender.add(aim, now);
+                lastInput = ms;
+                nextInput += intervals[++index % intervals.size()];
+            }
+            if (ms % 4 != phase) continue;
+            const auto out = sender.sample(now);
+            delivered += out.rate * .004;
+            if (ms >= 150 && ms < 1800) {
+                require(out.x > 0, "aim returned to neutral during a steady pan");
+                steps += std::abs(out.x - lastX) / 32767.0;
+                ++measured;
+            }
+            if (ms >= 2040) require(out.x == 0, "aim replayed motion after stop");
+            lastX = out.x;
+        }
+        require(steps / measured < (speed == 600 ? .025 : .10), "aim pan had sharp stick steps");
+        require(std::abs(delivered - requested) < .00001, "aim smoothing changed total sent travel");
+    }
+    Sender queued;
+    // One count every 20 ms at 0% offset. All timings use the production 4 ms
+    // sender cadence; the expected result is command travel, not game rotation.
+    for (const auto mode : {remoteplay::MouseLookMode::OnFoot, remoteplay::MouseLookMode::Aim}) {
+        {
+            Sender steady, original;
+            remoteplay::MouseLookDelta delta;
+            delta.mode = mode;
+            delta.xTravel = mode == remoteplay::MouseLookMode::Aim ? .0003625 : .06;
+            for (int i = 0; i < 30; ++i) {
+                const auto now = start + i*tick;
+                if (i < 20 && i%2 == 0) {
+                    delta.smoothPrecision = true; steady.add(delta, now);
+                    delta.smoothPrecision = false; original.add(delta, now);
+                }
+                const auto current = steady.sample(now), old = original.sample(now);
+                require(current.rate == old.rate && (current.x == 0) == (old.x == 0),
+                        "steady fine motion acquired extra lag");
+                if (mode == remoteplay::MouseLookMode::Aim)
+                    require(current.x >= old.x, "precision aim weakened a steady fine movement");
+            }
+        }
+        for (const bool smooth : {false, true}) {
+            Sender fine;
+            remoteplay::MouseLookDelta delta;
+            delta.mode = mode;
+            delta.smoothPrecision = smooth;
+            const double travel = mode == remoteplay::MouseLookMode::Aim ? .0003625 : .06;
+            double total = 0;
+            int pauses = 0;
+            for (int i = 0; i < 210; ++i) {
+                const auto now = start + i*tick;
+                if (i < 200 && i%5 == 0) {
+                    delta.xTravel = travel;
+                    fine.add(delta,now);
+                }
+                const auto out = fine.sample(now);
+                total += out.rate * .004;
+                if (i > 12 && i < 195 && !out.x) ++pauses;
+                if (i >= 203) require(!out.x, "precision motion replayed after its maximum tail");
+            }
+            require(std::abs(total - 40*travel) < 1e-8, "precision smoothing lost below-cap travel");
+            require(smooth ? pauses == 0 : pauses > 80, "precision smoothing did not bridge sparse counts");
+        }
+        for (const bool turnUp : {false,true}) {
+            Sender fine;
+            remoteplay::MouseLookDelta delta;
+            delta.mode = mode;
+            delta.xTravel = mode == remoteplay::MouseLookMode::Aim ? .0003625 : .06;
+            fine.add(delta,start);
+            fine.sample(start);
+            delta.xTravel *= 2; // uneven second sample actually puts travel in the filter
+            fine.add(delta,start+2*tick);
+            fine.sample(start+2*tick);
+            if (turnUp) { delta.yTravel = delta.xTravel; delta.xTravel = 0; }
+            else delta.xTravel *= -1;
+            fine.add(delta,start+3*tick);
+            const auto out = fine.sample(start+3*tick);
+            require(turnUp ? out.x == 0 && out.y > 0 : out.x < 0 && out.y == 0,
+                    "old precision travel leaked into a new direction");
+            require(!fine.sample(start+5*tick).rate, "reversal kept deferred precision travel");
+        }
+    }
+    remoteplay::MouseLookDelta large{4., 0.};
+    large.inputSeconds = .016;
+    queued.add(large, start);
+    require(queued.sample(start).x == 32767, "16 ms turn failed to reach full stick");
+    require(queued.sample(start+2*tick).x > 0, "valid turn clipped by output window");
+    require(queued.sample(start+4*tick).x == 0, "turn continued beyond bounded tail");
+    queued = {};
+    queued.add(large, start);
+    queued.sample(start);
+    queued.add({-.06,0.}, start+tick);
+    require(queued.sample(start+tick).x < 0 && queued.sample(start+3*tick).x == 0,
+            "reversal replayed saturated travel");
+
+    ui::Ps5LowLookCalibration calibration;
+    ui::Ps5LookCurve base;
+    double time = 1;
+    calibration.begin(base,time);
+    using LowResult = ui::Ps5LowLookCalibration::Result;
+    require(calibration.mark(time,true) == LowResult::Wait, "stationary reference accepted");
+    for (double target : {42., 0., 0., 3., 8., 19.}) {
+        calibration.mark(++time,false);
+        if (!target) { time += 2.5; calibration.mark(time,true); }
+        else {
+            calibration.mark(++time,false);
+            time += 42./target;
+            calibration.mark(time,false);
+        }
+    }
+    const auto& measured = calibration.measured;
+    require(!calibration.active() && measured.valid() && measured.lowRates.has_value(), "low calibration failed");
+    require(measured.deflection(0,0) == 0 && std::abs(measured.deflection(.00001,0)-.15)<.001,
+            "measured stationary threshold lost at zero extra compensation");
+    for (unsigned i=2; i<5; ++i)
+        require(std::abs(measured.deflection((*measured.lowRates)[i],0)-measured.lowStick[i])<1e-8,
+                "curve misses an observed low-speed anchor");
+    for (double offset : {0.,.14,.30}) {
+        double prev = 0;
+        for (double rate = .001; rate < 280; rate += .05) {
+            const auto stick = measured.deflection(rate,offset);
+            require(std::isfinite(stick) && stick >= prev-1e-12 && stick <= 1, "non-monotone measured curve");
+            if (rate >= 90) require(std::abs(stick-base.deflection(rate,offset))<1e-12, "fast curve changed");
+            prev = stick;
+        }
+    }
+    std::cout << "MOUSE_LOOK_REGRESSION 16 producer schedules delivered 240 deg/s; reversal, stop and measured low curve passed\n";
+    Sender sender;
+    remoteplay::MouseLookDelta delta{1000., 0.};
+    sender.add(delta, start);
+    require(sender.sample(start).x == 32767 && sender.sample(start + 2*tick).x == 0,
+            "saturated mouse swipe replayed beyond the window");
+    delta.xTravel = .06;
+    sender.add(delta, start + 3*tick);
+    require(sender.sample(start + 2'000'000).x == 0, "stale mouse displacement after stall");
+    std::cout << "MOUSE_LOOK_DISPATCH single-count, jitter, signed accumulation, reversal, release, aim and cap passed\n";
 }
+// PS5 手柄控制 (from PR #7): the same local validation boundary as a stream, an
+// owner loop that is over once the connect failed, and the shared pad queue.
+// No console is contacted.
 static void controlOnlyBoundary(){
     for(int i=0;i<3;++i){
         RemotePlaySessionSource s;RemotePlayConnectDesc request;

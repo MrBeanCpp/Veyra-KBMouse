@@ -197,6 +197,9 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         // Network sources (#48): seconds to collect before the first picture; -1 follows the buffer level.
         {"networkPrebuffer", {-1, 60}},
         {"networkTimeshift", {0, 600}},
+        {"ps5MouseLookSpeed", {50, 300}},
+        {"ps5MouseAimSpeed", {50, 300}},
+        {"ps5MouseStartPercent", {0, 30}},
         // Live recording: the target bitrate for the file, and the frame rate
         // cap (0 keeps the presented rate).
         {"recordBitrateMbps", {0, 400}},
@@ -210,8 +213,15 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "subtitleSecondLanguage", "audioForceStereo", "captureAudioMonitor", "holdCompare",
                                    "magewellLowLatency", "blackmagicNativeCapture", "captureShowAllFrameRates", "cinePillHidden", "exportStopsPlayback", "obsGameCapture", "autoResume", "fullscreenMemoryProtection", "prewarmEnhancement", "hdrFgCompatibility", "computeOnMonitorGpu", "deinterlace", "networkAutoReconnect",
                                    // 设置 → 外观 → 启动动画 / 启动音乐 / 剔除遮罩（2.1.9）
-                                   "introAnimation", "introMusic", "exclusionOverlay"};
+                                   "introAnimation", "introMusic", "exclusionOverlay",
+                                   "ps5KeyboardMouseEnabled", "ps5PrecisionSmoothing", "ps5KeyboardMouseLastDriving"};
     QVariant stored;
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    if (key == QLatin1String("ps5LookRates")) {
+        if (!value.canConvert<QVariantList>() || !Impl::decodeLookCurve(value.toList())) return false;
+        stored = value.toList();
+    } else
+#endif
     if (ranges.contains(key)) {
         bool ok = false; const int n = value.toInt(&ok);
         const auto [low, high] = ranges.value(key);
@@ -326,6 +336,35 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     return true;
 }
 void QmlPlayerBridge::applyPreference(const QString& key) {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    if (key == QLatin1String("ps5LookRates")) {
+        impl_->ps5KeyboardMouse.lookCurve = Impl::decodeLookCurve(impl_->prefs.value(key).toList()).value_or(Ps5LookCurve{});
+        return;
+    }
+    if (key == QLatin1String("ps5MouseAimSpeed")) {
+        impl_->ps5KeyboardMouse.setAimSpeedPercent(impl_->prefInt("ps5MouseAimSpeed", 100));
+        return;
+    }
+    if (key == QLatin1String("ps5PrecisionSmoothing")) {
+        impl_->ps5KeyboardMouse.setPrecisionSmoothing(impl_->prefBool("ps5PrecisionSmoothing", true));
+        return;
+    }
+    if (key == QLatin1String("ps5MouseLookSpeed")) {
+        impl_->ps5KeyboardMouse.setLookSpeedPercent(impl_->prefInt("ps5MouseLookSpeed", 100));
+        return;
+    }
+    if (key == QLatin1String("ps5MouseStartPercent")) {
+        impl_->ps5KeyboardMouse.setMouseStartPercent(impl_->prefInt("ps5MouseStartPercent", 14));
+        return;
+    }
+#endif
+    if (key == QLatin1String("ps5KeyboardMouseEnabled")) {
+        if (!ps5KeyboardMouseEnabled() && ps5KeyboardMouseCaptured())
+            ps5KeyboardMouseCapture(false);
+        else
+            emit ps5KeyboardMouseChanged();
+        return;
+    }
     if (key == QLatin1String("updateDownloadRoute")) {
         const auto route = portable::parseDownloadRoute(impl_->prefString("updateDownloadRoute"));
         static_cast<UpdateChecker*>(updates_)->setDownloadRoute(route.value_or(portable::DownloadRoute::GitHub));
@@ -526,6 +565,10 @@ QVariantMap QmlPlayerBridge::shortcuts() const {
 }
 void QmlPlayerBridge::applyGameHotkeys() {
     const auto keys = shortcuts();
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    if (impl_->ps5InputCapture)
+        impl_->ps5InputCapture->setLocalShortcuts(keys);
+#endif
     const auto key = [&keys](const char* action) { return ui::gameKey(QKeySequence(keys.value(action).toString(), QKeySequence::PortableText)); };
     impl_->game.setHotkeys(key("gamePanel"), key("gameExit"), key("screenshot"), key("record"), key("replay"));
     // At start and after every change: a field log then says which key each

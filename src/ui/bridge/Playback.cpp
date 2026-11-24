@@ -385,6 +385,7 @@ void QmlPlayerBridge::togglePlayPause() {
     veyra::log::info("ui-transport", pause ? "pause" : "resume");
 }
 void QmlPlayerBridge::stopPlayback() {
+    ps5KeyboardMouseCapture(false);
     impl_->screenCropPreview = false;
     flushHdrMemory();
     impl_->playlistSession = 0;

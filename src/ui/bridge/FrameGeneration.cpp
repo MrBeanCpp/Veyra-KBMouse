@@ -309,6 +309,9 @@ bool QmlPlayerBridge::fullscreenMemorySafe() const { return !impl_->prefBool("fu
 void QmlPlayerBridge::setPresentationFullscreen(bool value) {
     if(impl_->presentation.fullscreen==value)return;
     impl_->presentation.fullscreen=value;
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    if (!value) cancelPs5LookCalibration();
+#endif
     impl_->engine.requestPresentation(impl_->presentation);
     emit presentationChanged();
     // QML's visibility notification runs inside Qt's fullscreen transition.

@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <bitset>
+#include <cmath>
+#include <optional>
+#include <utility>
+#include <windows.h>
+
+#include "veyra/remoteplay/Types.h"
+#include "veyra/ui/Ps5LookCurve.h"
+
+namespace veyra::ui {
+
+// GTA's Classic layout. The game receives one ordinary DualSense input state
+// on each existing Remote Play controller tick.
+class Ps5KeyboardMouse {
+    using Pad = remoteplay::ControllerState;
+
+public:
+    struct MouseMotion {
+        double x = 0;
+        double y = 0;
+        bool saturated = false;
+        double pendingCounts = 0;
+        double discardedCounts = 0;
+        std::optional<remoteplay::MouseLookDelta> lookDelta;
+    };
+
+    void key(unsigned vk, bool down) {
+        if (vk == 'H') {
+            held_.set('H', down && !calibration.active() && !lowCalibration.active());
+            dx_ = dy_ = 0;
+            return;
+        }
+        if (vk >= 256 || calibration.active() || lowCalibration.active()) return;
+        if (vk == VK_LMENU && down && !held_[vk]) {
+            partnerSolo_ = held_.none() && !touchpadHeld_;
+            partnerWait_ = 0.30;
+        } else if (vk == VK_LMENU || down) {
+            cancelPendingPartner();
+        }
+        if ((vk == VK_MBUTTON || vk == VK_F6) && down && !held_[vk]) {
+            setDriving(!driving_);
+        }
+        if (vk == 'B' && driving_ && down && !held_[vk]) {
+            throttleGear_ = throttleGear_ == fullThrottleGear ? 1 : throttleGear_ + 1;
+        }
+        if (vk == 'F' && !down && driving_ && held_[vk]) {
+            // Keep Triangle's tap if F went down and up before the next tick.
+            const bool pendingExit = pressed_[vk];
+            setDriving(false);
+            pressed_.set(vk, pendingExit);
+        }
+        if (vk == 'Q' && driving_ && down != held_[vk]) {
+            radioHoldSeconds_ = 0.0;
+            clearScroll();
+            if (down) {
+                loadoutHoldSeconds_ = 0.0;
+                loadoutX_ = loadoutY_ = 0.0;
+            }
+        }
+        if (vk == VK_TAB && down && !held_[vk]) {
+            loadoutHoldSeconds_ = 0.0;
+            loadoutX_ = loadoutY_ = 0.0;
+        }
+        if (vk == VK_RBUTTON && down != held_[vk]) {
+            if (!driving_) dx_ = dy_ = 0;
+        }
+        if (down && !held_[vk]) pressed_.set(vk);
+        held_.set(vk, down);
+    }
+
+    void mouseMove(int dx, int dy) {
+        if (held_['H'] || calibration.active() || lowCalibration.turning()) return;
+        if (held_[VK_TAB] && loadoutHoldSeconds_ >= menuHoldSeconds) {
+            loadoutX_ += dx;
+            loadoutY_ += dy;
+            const double distance = std::hypot(loadoutX_, loadoutY_);
+            if (distance > loadoutRadius) {
+                loadoutX_ *= loadoutRadius / distance;
+                loadoutY_ *= loadoutRadius / distance;
+            }
+            return;
+        }
+        // Preserve small opposite HID reports as net displacement. A
+        // saturated burst still waiting in this tick yields to a reversal.
+        const double tickCapacity = (freeLook() ? lookCurve.rates.back() / degreesPerCount() : aimCountsPerSecond()) * lastLookSeconds_;
+        if (dx_ * dx < 0 && std::abs(dx_) >= tickCapacity) dx_ = 0;
+        if (dy_ * dy < 0 && std::abs(dy_) >= tickCapacity) dy_ = 0;
+        dx_ += dx;
+        dy_ += dy;
+    }
+
+    void mouseButton(int button, bool down) {
+        constexpr unsigned keys[] = {0, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2};
+        if (button >= 1 && button <= 5) key(keys[button], down);
+    }
+
+    void cancelPendingPartner() { partnerSolo_ = false; }
+
+    void touchpadButton(bool down) {
+        if (calibration.active() || lowCalibration.active()) return;
+        if (down) cancelPendingPartner();
+        if (down && !touchpadHeld_) touchpadPressed_ = true;
+        touchpadHeld_ = down;
+    }
+
+    void scroll(int delta) {
+        if (calibration.active() || lowCalibration.active()) return;
+        if (delta) cancelPendingPartner();
+        // High-resolution wheels can send fractions of one detent.
+        const int total = scrollRemainder_ + delta;
+        const int steps = total / WHEEL_DELTA;
+        scrollRemainder_ = total % WHEEL_DELTA;
+        const bool tuningRadio = driving_ && held_['Q'];
+        const auto previous = tuningRadio ? Pad::L1 : Pad::Up;
+        const auto next = tuningRadio ? Pad::R1 : Pad::Down;
+        const auto button = steps > 0 ? previous : next;
+        for (int i = 0; i < std::abs(steps) && scrollCount_ < scrollQueue_.size(); ++i) {
+            scrollQueue_[scrollCount_++] = button;
+        }
+    }
+
+    void setLookSpeedPercent(int percent) {
+        lookSpeedPercent_ = std::clamp(percent, 50, 300);
+    }
+
+    void setAimSpeedPercent(int percent) { aimSpeedPercent_ = std::clamp(percent, 50, 300); }
+    void setPrecisionSmoothing(bool enabled) { smoothPrecision_ = enabled; }
+
+    void setMouseStartPercent(int percent) {
+        // Keep the low-speed segment below the first measured anchor (40%).
+        startDeflection_ = std::clamp(percent, 0, 30) / 100.0;
+    }
+
+    Ps5LookCurve lookCurve;
+    Ps5LookCalibration calibration;
+    Ps5LowLookCalibration lowCalibration;
+    // Driving L2 is the brake. Only the on-foot right mouse button enters aim.
+    bool freeLook() const { return driving_ || (!held_[VK_RBUTTON] && !pressed_[VK_RBUTTON]); }
+    void reset() {
+        const int lookSpeed = lookSpeedPercent_;
+        const int aimSpeed = aimSpeedPercent_;
+        const bool smoothing = smoothPrecision_;
+        const auto curve = lookCurve;
+        const double start = startDeflection_;
+        const bool driving = driving_;
+        *this = {};
+        lookSpeedPercent_ = lookSpeed;
+        aimSpeedPercent_ = aimSpeed;
+        smoothPrecision_ = smoothing;
+        lookCurve = curve;
+        startDeflection_ = start;
+        driving_ = driving;
+    }
+    bool driving() const { return driving_; }
+    int throttleGear() const { return throttleGear_; }
+    void restoreDrivingMode(bool driving) { setDriving(driving); }
+
+    remoteplay::ControllerState sample(double seconds, MouseMotion* motion = nullptr) {
+        Pad pad;
+        pad.inputActive = true;
+        if (calibration.active() || lowCalibration.turning()) {
+            const double stick = lowCalibration.turning() ? lowCalibration.stick() : Ps5LookCurve::stick[calibration.step];
+            dx_ = dy_ = 0;
+            pad.rightX = static_cast<int16_t>(std::lround(32767 * stick));
+            if (motion) *motion = {};
+            return pad;
+        }
+
+        // Preserve a press even if it was released between two controller ticks.
+        const bool useFreeLook = freeLook();
+        const auto keys = held_ | pressed_;
+        const bool tuningRadio = driving_ && held_['Q'];
+        if (tuningRadio && !pressed_['Q'])
+            radioHoldSeconds_ = std::min(menuHoldSeconds, radioHoldSeconds_ + seconds);
+        if (!tuningRadio && held_[VK_TAB] && !pressed_[VK_TAB])
+            loadoutHoldSeconds_ = std::min(menuHoldSeconds, loadoutHoldSeconds_ + seconds);
+        const bool loadout = loadoutHoldSeconds_ >= menuHoldSeconds;
+        if (!held_[VK_TAB]) loadoutHoldSeconds_ = 0.0;
+        if (partnerButtonDown(seconds)) pad.buttons |= Pad::Right;
+        pressed_.reset();
+        constexpr std::pair<unsigned, Pad::Button> buttons[] = {
+            {VK_RETURN, Pad::Cross}, {'T', Pad::Cross}, {VK_BACK, Pad::Circle}, {'F', Pad::Triangle},
+            {VK_XBUTTON1, Pad::Circle}, {VK_XBUTTON2, Pad::Square},
+            {VK_TAB, Pad::L1}, {'C', Pad::R3}, {'Z', Pad::Down},
+            {'V', Pad::Touchpad}, {VK_ESCAPE, Pad::Options},
+            {VK_UP, Pad::Up}, {VK_DOWN, Pad::Down}, {VK_LEFT, Pad::Left}, {VK_RIGHT, Pad::Right}
+        };
+        for (const auto& [vk, button] : buttons) {
+            if (keys[vk]) pad.buttons |= button;
+        }
+        // Give a quick touchpad tap time to reach the game even after the finger lifts.
+        if (std::exchange(touchpadPressed_, false)) touchpadTimeLeft_ = 0.040;
+        else touchpadTimeLeft_ = std::max(0.0, touchpadTimeLeft_ - seconds);
+        if (touchpadHeld_ || touchpadTimeLeft_ > 0.0) pad.buttons |= Pad::Touchpad;
+        if (keys[VK_CAPITAL]) pad.buttons |= Pad::L3 | Pad::R3;
+        if (!tuningRadio || radioHoldSeconds_ >= menuHoldSeconds)
+            pad.buttons |= sampleScroll(seconds);
+        if (driving_) {
+            pad.l2 = keys['S'] ? 255 : 0;
+            pad.r2 = keys['W'] ? throttleByGear[throttleGear_ - 1] : 0;
+            if (keys[VK_RBUTTON]) pad.buttons |= Pad::Up;
+            if (keys[VK_SPACE]) pad.buttons |= Pad::Cross;
+            if (keys['E'] || keys['G']) pad.buttons |= Pad::L3;
+            if (keys['X']) pad.buttons |= Pad::Square;
+            if (keys[VK_LBUTTON]) pad.buttons |= Pad::R1;
+            if (keys['1'] || keys['Q']) pad.buttons |= Pad::Left;
+            if (keys['3']) pad.buttons |= Pad::Right;
+            // Aircraft yaw is on the face buttons in Classic. Keep it separate
+            // from the shared A/D left-stick input for ground steering.
+            if (keys[VK_NUMPAD7] || keys['U']) pad.buttons |= Pad::Square;
+            if (keys[VK_NUMPAD9] || keys['O']) pad.buttons |= Pad::Circle;
+        } else {
+            pad.l2 = keys[VK_RBUTTON] ? 255 : 0;
+            pad.r2 = keys[VK_LBUTTON] ? 255 : 0;
+            if (keys['Q']) pad.buttons |= Pad::R1;
+            if (keys['E']) pad.buttons |= Pad::Triangle;
+            if (keys[VK_SHIFT] || keys[VK_LSHIFT] || keys[VK_RSHIFT]) pad.buttons |= Pad::Cross;
+            if (keys[VK_SPACE]) pad.buttons |= Pad::Square;
+            if (keys[VK_CONTROL] || keys[VK_LCONTROL] || keys[VK_RCONTROL]) pad.buttons |= Pad::L3;
+            if (keys['G'] || keys['R']) pad.buttons |= Pad::Circle;
+        }
+
+        // The minigame requires absolute stick positions for as long as H is held.
+        // With no mouse delta the session submits these axes directly.
+        if (held_['H']) {
+            pad.leftX = 32767;
+            pad.rightX = -32767;
+            if (motion) *motion = {};
+            return pad;
+        }
+        const bool left = keys['A'] || (driving_ && (keys[VK_NUMPAD4] || keys['J']));
+        const bool right = keys['D'] || (driving_ && (keys[VK_NUMPAD6] || keys['L']));
+        const int x = int(right) - int(left);
+        const bool forward = driving_ ? keys[VK_NUMPAD8] || keys['I'] || keys[VK_LSHIFT] : keys['W'];
+        const bool backward = driving_ ? keys[VK_NUMPAD5] || keys['K'] || keys[VK_LCONTROL] : keys['S'];
+        const int y = int(backward) - int(forward);
+        constexpr int stickMax = 32767;
+        constexpr int diagonal = 23170; // 32767 / sqrt(2)
+        const int walk = x && y ? diagonal : stickMax;
+        pad.leftX = static_cast<int16_t>(x * walk);
+        pad.leftY = static_cast<int16_t>(y * walk);
+
+        const double rawX = std::exchange(dx_, 0.0);
+        const double rawY = std::exchange(dy_, 0.0);
+        if (loadout) {
+            // Send the same absolute stick direction on the L1 release that selects the slot.
+            pad.rightX = static_cast<int16_t>(std::lround(stickMax * loadoutX_ / loadoutRadius));
+            pad.rightY = static_cast<int16_t>(std::lround(stickMax * loadoutY_ / loadoutRadius));
+            if (motion) *motion = {};
+            return pad;
+        }
+        if (motion) *motion = {rawX, rawY};
+        using Mode = remoteplay::MouseLookMode;
+        const auto mode = driving_ ? Mode::Vehicle : (useFreeLook ? Mode::OnFoot : Mode::Aim);
+        const double perCount = useFreeLook ? degreesPerCount() : 1.0 / aimCountsPerSecond();
+        const remoteplay::MouseLookDelta delta{rawX * perCount, rawY * perCount, lookCurve, startDeflection_, mode, seconds, smoothPrecision_};
+        if (motion) motion->lookDelta = delta; // An idle report also identifies the active mode.
+        if (!(seconds > 0.0)) return pad;
+        lastLookSeconds_ = seconds;
+        const double distance = std::hypot(rawX, rawY);
+        if (distance > 0.0) {
+            const double rate = distance * perCount / seconds;
+            const double radius = stickMax * delta.stickForRate(rate);
+            pad.rightX = static_cast<int16_t>(std::lround(radius * rawX / distance));
+            pad.rightY = static_cast<int16_t>(std::lround(radius * rawY / distance));
+            if (motion) {
+                motion->saturated = rate >= delta.maxRate();
+                motion->discardedCounts = std::max(0.0, distance - seconds * delta.maxRate() / perCount);
+            }
+        }
+        return pad;
+    }
+
+private:
+    // The stream supplies controller inputs, so menu entry follows the game's default hold gesture.
+    static constexpr double menuHoldSeconds = 0.50;
+    static constexpr double loadoutRadius = 128.0;
+    // R2 values for 35%, 65%, and 100% throttle.
+    static constexpr std::array<uint8_t, 3> throttleByGear{89, 166, 255};
+    static constexpr int fullThrottleGear = static_cast<int>(throttleByGear.size());
+
+    bool partnerButtonDown(double seconds) {
+        // Keep short Alt chords local, and give a committed hold time to reach the game.
+        partnerMinLeft_ = std::max(0.0, partnerMinLeft_ - seconds);
+        if (partnerSolo_ && partnerWait_ > 0.0 && !pressed_[VK_LMENU]) {
+            partnerWait_ = std::max(0.0, partnerWait_ - seconds);
+            if (partnerWait_ == 0.0) partnerMinLeft_ = 0.65;
+        }
+        return (partnerSolo_ && partnerWait_ == 0.0) || partnerMinLeft_ > 0.0;
+    }
+
+    double aimCountsPerSecond() const { return 4000.0 * 100.0 / aimSpeedPercent_; }
+    double degreesPerCount() const { return 0.02 * lookSpeedPercent_ / 100.0; }
+
+    void clearScroll() {
+        scrollCount_ = 0;
+        scrollRemainder_ = 0;
+        scrollButton_ = 0;
+        scrollTimeLeft_ = 0.0;
+    }
+
+    std::uint32_t sampleScroll(double seconds) {
+        constexpr double pulseSeconds = 0.040;
+        scrollTimeLeft_ = std::max(0.0, scrollTimeLeft_ - seconds);
+        if (scrollTimeLeft_ > 0.0) return scrollButton_;
+
+        // Give the game time to see both the press and the release between detents.
+        if (scrollButton_) {
+            scrollButton_ = 0;
+            scrollTimeLeft_ = pulseSeconds;
+        } else if (scrollCount_ > 0) {
+            scrollButton_ = scrollQueue_.front();
+            std::shift_left(scrollQueue_.begin(), scrollQueue_.begin() + scrollCount_, 1);
+            --scrollCount_;
+            scrollTimeLeft_ = pulseSeconds;
+        }
+        return scrollButton_;
+    }
+
+    void setDriving(bool driving) {
+        const auto previousHeld = held_;
+        held_.reset();
+        held_.set(VK_MBUTTON, previousHeld[VK_MBUTTON]);
+        held_.set(VK_F6, previousHeld[VK_F6]);
+        pressed_.reset();
+        partnerSolo_ = false;
+        partnerMinLeft_ = 0.0;
+        clearScroll();
+        radioHoldSeconds_ = loadoutHoldSeconds_ = 0.0;
+        loadoutX_ = loadoutY_ = 0.0;
+        dx_ = dy_ = 0;
+        driving_ = driving;
+        throttleGear_ = fullThrottleGear;
+    }
+
+    std::bitset<256> held_, pressed_;
+    double dx_ = 0;
+    double dy_ = 0;
+    double lastLookSeconds_ = 0.008;
+    double startDeflection_ = 0.14;
+    int lookSpeedPercent_ = 100;
+    int aimSpeedPercent_ = 100;
+    bool smoothPrecision_ = true;
+    double radioHoldSeconds_ = 0.0;
+    double loadoutHoldSeconds_ = 0.0;
+    double loadoutX_ = 0.0, loadoutY_ = 0.0;
+    std::array<Pad::Button, 8> scrollQueue_{};
+    std::size_t scrollCount_ = 0;
+    int scrollRemainder_ = 0;
+    std::uint32_t scrollButton_ = 0;
+    double scrollTimeLeft_ = 0.0;
+    double touchpadTimeLeft_ = 0.0;
+    bool touchpadPressed_ = false;
+    bool touchpadHeld_ = false;
+    bool partnerSolo_ = false;
+    double partnerWait_ = 0.0;
+    double partnerMinLeft_ = 0.0;
+    bool driving_ = false;
+    int throttleGear_ = fullThrottleGear;
+};
+
+} // namespace veyra::ui

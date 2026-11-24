@@ -92,6 +92,8 @@
 #include "veyra/remoteplay/Discovery.h"
 #include "veyra/remoteplay/ProfileStore.h"
 #include "veyra/source/RemotePlaySource.h"
+#include "veyra/ui/Ps5InputCapture.h"
+#include "veyra/ui/Ps5KeyboardMouse.h"
 #endif
 #ifdef VEYRA_ENABLE_XBOX
 #include "veyra/ui/XboxModel.h"
@@ -485,6 +487,24 @@ struct QmlPlayerBridge::Impl {
     bool ps5ControlNoPair = false;           // switched on without a pairing; cleared once pairings exist
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     remoteplay::ControllerInput controller;
+    Ps5KeyboardMouse ps5KeyboardMouse;
+    static std::optional<Ps5LookCurve> decodeLookCurve(const QVariantList& rates) {
+        Ps5LookCurve curve;
+        if (rates.empty()) return curve;
+        if (rates.size() != 3 && rates.size() != 8) return {};
+        curve.rates = {rates[0].toDouble(), rates[1].toDouble(), rates[2].toDouble()};
+        if (rates.size() == 8) {
+            curve.lowRates.emplace();
+            for (std::size_t i = 0; i < curve.lowStick.size(); ++i) {
+                bool ok = false;
+                (*curve.lowRates)[i] = rates[3+i].toDouble(&ok);
+                if (!ok) return {};
+            }
+        }
+        if (!curve.valid()) return {};
+        return curve;
+    }
+    std::unique_ptr<Ps5InputCapture> ps5InputCapture;
     // One SDL pad reader shared by PS5 stream, PS5 手柄控制, PC and Xbox streaming.
     // Each user acquires it and only the last release stops it, so the timer of a
     // source that just ended never cuts off the pad the next source started using.
