@@ -22,7 +22,7 @@ static bool slowConsumer(){
     for(int tick=0;tick<625;++tick){
         const auto now=base+tick*80000LL;
         remoteplay::ControllerState held;held.inputActive=true;held.r2=255;held.rightX=int16_t(tick%100);
-        s.controller(held);s.controllerStamp_=now;s.pendingControllers_.back().first=now;
+        s.controller(held);s.controllerStamp_=now;s.pendingControllers_.back().timestamp=now;
         highWater=std::max(highWater,s.pendingControllers_.size());
         if(tick%2==0){const auto out=s.takeControllerLocked(now);if(!out.inputActive||out.r2!=255)++neutral;if(out.rightX!=held.rightX)++lagged;}
     }
@@ -49,7 +49,7 @@ static bool slowConsumer(){
         motion.motionTimestampUs=i;motion.motionSamples[0].timestampUs=i;
         s.controller(motion);
     }
-    const auto sensor=s.pendingControllers_.back().second;
+    const auto sensor=s.pendingControllers_.back().state;
     const bool ordered=sensor.motionSampleCount==16&&sensor.motionSamples[0].timestampUs==5&&sensor.motionSamples[15].timestampUs==20;
     s.pendingControllers_.clear();auto released=current;released.r2=0;
     s.controller(released);s.controller(current);s.controller(released);
@@ -96,9 +96,64 @@ static void mailbox(){
     s.publishDecoded(raw,packet,info);packet.sequence=2;packet.flags=0;s.publishDecoded(raw,packet,info);av_frame_free(&raw);
     if(s.read(out,&frame)!=SourceReadStatus::Frame||out.sequence!=4||out.sourceEpoch!=(uint64_t(1)<<32)||!pipeline::hasFrameFlag(out.flags,pipeline::FrameFlagBits::Discontinuity))throw std::runtime_error("reconnect keeps application sequence and pending clock reset across mailbox overwrite");
 }
-// PS5 手柄控制 (from PR #7): the same local validation boundary as a stream, an
-// owner loop that is over once the connect failed, and the shared pad queue.
-// No console is contacted.
+static void mouseLookDispatch() {
+    using Sender = remoteplay::MouseLookSender;
+    const auto tick = Sender::tick;
+    const auto start = (remoteplay::monotonic100ns() / tick + 1) * tick;
+    const auto require = [](bool ok, const char* what) {
+        if (!ok) { std::cerr << what << '\n'; throw std::runtime_error(what); }
+    };
+    // A delayed first send still closes on the same 4 ms grid. The
+    // release may be shorter, but the sub-cap travel must be preserved.
+    for (const auto mode : {remoteplay::MouseLookMode::OnFoot, remoteplay::MouseLookMode::Vehicle,
+                            remoteplay::MouseLookMode::Aim}) {
+        for (const auto firstOffset : {0, 16'000, 30'000}) {
+            Sender sender;
+            remoteplay::MouseLookDelta move;
+            move.mode = mode;
+            move.xTravel = mode == remoteplay::MouseLookMode::Aim ? .00036 : .06;
+            move.inputSeconds = .008;
+            move.smoothPrecision = false;
+            sender.add(move, start + firstOffset);
+            const auto first = sender.sample(start + firstOffset);
+            const auto second = sender.sample(start + tick + 9'000);
+            const auto end = sender.sample(start + 2*tick);
+            const double travel = (first.rate * (tick + 9'000 - firstOffset) + second.rate * (tick - 9'000)) / 1e7;
+            require(std::abs(travel - move.xTravel) < 1e-9, "late first send dropped sub-cap travel");
+            require(!end.x && !end.y, "late first send extended a sub-cap stop");
+        }
+    }
+    // Check both clocks drifting. A late release must be accounted for
+    // in the remaining swipe without emitting an opposite move at rest.
+    {
+        Sender sender;
+        remoteplay::MouseLookDelta delta;
+        constexpr std::array<remoteplay::HostTime, 12> delay{16'000, 0, 0, 18'000, 4'000, 12'000,
+                                                            0, 1'000, 28'000, 2'000, 7'000, 25'000};
+        int inputSlot = 0, inputGap = 2;
+        double expected = 0, sent = 0, heldRate = 0;
+        auto last = start;
+        for (int slot = 0; slot < 1012; ++slot) {
+            const auto scheduled = start + slot * tick;
+            if (slot == inputSlot && slot < 1000) {
+                delta.inputSeconds = .004 * inputGap;
+                delta.xTravel = 235 * delta.inputSeconds;
+                expected += delta.xTravel;
+                sender.add(delta, scheduled);
+                inputGap = inputGap == 1 ? 3 : 1;
+                inputSlot += inputGap;
+            }
+            const auto now = scheduled + delay[slot % delay.size()];
+            sent += heldRate * double(now - last) / 1e7;
+            const auto out = sender.sample(now);
+            require(out.x >= 0, "sender jitter created an opposite movement");
+            heldRate = out.rate;
+            last = now;
+        }
+        require(!heldRate && std::abs(sent - expected) < .15, "sender jitter changed sustained swipe distance");
+    }
+    std::cout << "MOUSE_LOOK_SENDER timing and jitter passed\n";
+}
 static void controlOnlyBoundary(){
     for(int i=0;i<3;++i){
         RemotePlaySessionSource s;RemotePlayConnectDesc request;
@@ -249,6 +304,7 @@ int main(int argc,char** argv){
     std::stop_source cancelled;cancelled.request_stop();
     if(!veyra::remoteplay::discoverLocalPs5(cancelled.get_token()).hosts.empty())return 6;
     veyra::source::RemotePlaySessionSourceTestAccess::mailbox();
+    veyra::source::RemotePlaySessionSourceTestAccess::mouseLookDispatch();
     veyra::source::RemotePlaySessionSourceTestAccess::controlOnlyBoundary();
     if(!veyra::source::RemotePlaySessionSourceTestAccess::slowConsumer())return 44;
     veyra::source::RemotePlaySessionSource source;

@@ -214,7 +214,14 @@ void EngineController::openRemotePlay(HWND window,source::RemotePlayConnectDesc 
 }
 // A PS5 stream (activeRemote_) takes precedence; otherwise PS5 手柄控制.
 remoteplay::ControllerFeedback EngineController::remotePlayFeedback(){std::lock_guard lock(mutex_);if(activeRemote_)return activeRemote_->takeFeedback();return controlRemote_?controlRemote_->takeFeedback():remoteplay::ControllerFeedback{};}
-void EngineController::remotePlayController(const remoteplay::ControllerState& state){std::lock_guard lock(mutex_);if(activeRemote_)activeRemote_->controller(state);else if(controlRemote_)controlRemote_->controller(state);}
+void EngineController::remotePlayController(const remoteplay::ControllerState& state) {
+    remotePlayController(state, nullptr);
+}
+void EngineController::remotePlayController(const remoteplay::ControllerState& state, const remoteplay::MouseLookDelta* look) {
+    std::lock_guard lock(mutex_);
+    if (activeRemote_) activeRemote_->controller(state, look);
+    else if (controlRemote_) controlRemote_->controller(state, look);
+}
 void EngineController::remotePlayLoginPin(std::string pin){std::lock_guard lock(mutex_);if(activeRemote_)activeRemote_->loginPin(std::move(pin));else if(controlRemote_)controlRemote_->loginPin(std::move(pin));}
 void EngineController::startRemoteControl(source::RemotePlayConnectDesc desc){
     desc.controlOnly=true;desc.request.viewOnly=false;
@@ -511,7 +518,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
     // A GPU hang is reported before Windows resets the GPU (field logs: 13 s later). DRED can
     // only name the stopped command list after the removal, so teardown checks once more.
     bool gpuFailureAwaitingRemoval=false;
-    sink::AudioPipeline audioPipe;sink::AudioRenderer audio;VideoPresenter presenter;
+    sink::AudioPipeline audioPipe;sink::AudioRenderer audio;
+    VideoPresenter presenter;
     presenter.setCapture(&captures_);presenter.setDisplayStates(&displayStates_);
     auto& coreCache=gpu->core;auto& recentGraphCache=gpu->recent;auto& graph=gpu->graph;
     auto& graphBytes=gpu->graphBytes;auto cacheBudgetPolledAt=Clock::now();

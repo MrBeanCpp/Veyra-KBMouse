@@ -1,5 +1,6 @@
 #pragma once
 #include "RemotePlaySource.h"
+#include "veyra/remoteplay/MouseLook.h"
 #include "veyra/sink/CaptureAudioSession.h"
 #include <atomic>
 #include <condition_variable>
@@ -22,7 +23,7 @@ public:
     SourceReadStatus read(pipeline::FramePacket&, const AVFrame**) override;
     bool seek(const pipeline::Rational&) override { return false; }
     void close() noexcept override;
-    void controller(remoteplay::ControllerState state);
+    void controller(remoteplay::ControllerState state, const remoteplay::MouseLookDelta* look = nullptr);
     void loginPin(std::string pin);
     remoteplay::ControllerFeedback takeFeedback();
     remoteplay::SessionInbox::Snapshot sessionSnapshot() const;
@@ -40,7 +41,16 @@ private:
     friend struct RemotePlaySessionSourceTestAccess;
     void publishDecoded(const AVFrame*,pipeline::FramePacket,const SourceInfo&);
     void run(std::stop_token, RemotePlayConnectDesc);
-    remoteplay::ControllerState takeControllerLocked(remoteplay::HostTime now);
+    struct AimDelivery {
+        double requestedDegrees = 0, lookRate = 0;
+    };
+    struct ControllerUpdate {
+        remoteplay::HostTime timestamp;
+        remoteplay::ControllerState state;
+        std::optional<remoteplay::MouseLookMode> mouseLook;
+    };
+    void queueControllerLocked(remoteplay::ControllerState state, const remoteplay::MouseLookDelta* look, remoteplay::HostTime now);
+    remoteplay::ControllerState takeControllerLocked(remoteplay::HostTime now, AimDelivery* aim = nullptr);
     struct Frame { std::shared_ptr<AVFrame> frame; pipeline::FramePacket packet; SourceInfo info; };
     mutable std::mutex mutex_;
     std::condition_variable ready_;
@@ -53,7 +63,9 @@ private:
     remoteplay::SessionInbox::Snapshot snapshot_;
     std::shared_ptr<const remoteplay::SessionInbox> telemetryInbox_;
     remoteplay::ControllerState controller_;
-    std::deque<std::pair<remoteplay::HostTime,remoteplay::ControllerState>> pendingControllers_;
+    remoteplay::MouseLookSender mouseLook_;
+    std::optional<remoteplay::MouseLookMode> controllerMouseLook_;
+    std::deque<ControllerUpdate> pendingControllers_;
     remoteplay::HostTime controllerStamp_=0;
     std::string pin_;
     uint64_t skipped_=0;
