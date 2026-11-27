@@ -131,6 +131,7 @@ static void mouseLookDispatch() {
     const auto require = [](bool ok, const char* what) {
         if (!ok) { std::cerr << what << '\n'; throw std::runtime_error(what); }
     };
+    const remoteplay::MouseLookCurve measuredCurve{{15.5, 85.4, 288.2}, std::array{0.0, .71, 1.67, 3.60, 6.00}};
     // A delayed first send still closes on the same 4 ms grid. The
     // release may be shorter, but the sub-cap travel must be preserved.
     for (const auto mode : {remoteplay::MouseLookMode::OnFoot, remoteplay::MouseLookMode::Vehicle,
@@ -253,6 +254,29 @@ static void mouseLookDispatch() {
             require(value > previous && (rate < .4 || std::abs(value-rate) < 1e-12), "aim curve lost ordering or fast gain");
             previous = value;
         }
+        auto calibratedAim = aim;
+        calibratedAim.curve = measuredCurve;
+        const double calibratedMicro = calibratedAim.stickForRate(oneCountRate);
+        require(calibratedMicro > microAt145 + .005 && calibratedMicro < microAt145 + .035,
+                "measured low-speed shape made micro aim too weak or too strong");
+        require(calibratedAim.stickForRate(0.0) == 0.0 && calibratedAim.stickForRate(1e-7) < .001,
+                "aim inherited the free-look deadzone floor");
+        previous = 0;
+        for (int i = 1; i <= 1000; ++i) {
+            const double rate = i / 1000.0;
+            const double baseline = aim.stickForRate(rate);
+            const double value = calibratedAim.stickForRate(rate);
+            require(value > previous && value >= baseline && (rate < .4 || value == baseline),
+                    "calibrated aim folded, weakened light input or changed fast gain");
+            previous = value;
+        }
+        calibratedAim.smoothPrecision = aim.smoothPrecision = false;
+        require(calibratedAim.stickForRate(oneCountRate) == aim.stickForRate(oneCountRate),
+                "aim precision switch no longer restores the original fine response");
+        calibratedAim.smoothPrecision = aim.smoothPrecision = true;
+        calibratedAim.startDeflection = aim.startDeflection = .14;
+        require(calibratedAim.stickForRate(oneCountRate) == aim.stickForRate(oneCountRate),
+                "measured aim assistance changed manual start compensation");
         const auto push = [&](int x, int y, double dt) {
             ui::Ps5KeyboardMouse::MouseMotion motion;
             mouse.mouseMove(x,y);
@@ -463,10 +487,11 @@ static void mouseLookDispatch() {
         require(sendDelayMs < (constantSpeed ? 15.5 : 13.3), "medium motion waited too long in the mouse sender");
     }
     // Reproduce irregular input delivery during a continuous aimed pan.
-    for (const int speed : {600, 800}) for (int phase = 0; phase < 4; ++phase) {
+    for (const bool calibrated : {false, true}) for (const int speed : {600, 800}) for (int phase = 0; phase < 4; ++phase) {
         Sender sender;
         remoteplay::MouseLookDelta aim;
         aim.mode = remoteplay::MouseLookMode::Aim;
+        if (calibrated) aim.curve = measuredCurve;
         constexpr std::array<int,8> intervals{8,16,4,22,6,4,8,12};
         double fraction = .32, requested = 0.0, delivered = 0.0, steps = 0.0;
         int buffered = 0, lastInput = 0, index = phase, nextInput = phase+1, lastX = 0, measured = 0;

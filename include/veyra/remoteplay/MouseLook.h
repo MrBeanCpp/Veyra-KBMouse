@@ -43,6 +43,17 @@ struct MouseLookCurve {
         return 1.0;
     }
 
+    // Express the measured low-speed shape on a 0–1 scale, excluding the
+    // stationary stick floor before borrowing it for a different camera mode.
+    double lowSpeedShape(double fraction) const {
+        if (!lowRates || fraction <= 0.0 || fraction >= 1.0) return fraction;
+        double stationaryStick = 0.0;
+        for (std::size_t i = 0; i < lowStick.size() && (*lowRates)[i] == 0.0; ++i)
+            stationaryStick = lowStick[i];
+        const double measured = measuredDeflection(fraction * rates.front(), 0.0);
+        return std::clamp((measured - stationaryStick) / (stick.front() - stationaryStick), 0.0, 1.0);
+    }
+
 private:
     double measuredDeflection(double rate, double start) const {
         // Measured stationary points form one dead zone. A positive rate
@@ -93,8 +104,9 @@ struct MouseLookDelta {
     double stickForRate(double rate) const {
         if (rate <= 0.0) return 0.0;
         if (mode == MouseLookMode::Aim) {
-            const double gain = smoothPrecision && startDeflection == 0.0 ? 9.0 : 6.0;
-            return std::lerp(startDeflection, 1.0, fineStick(std::min(rate, 1.0), gain));
+            const bool precision = smoothPrecision && startDeflection == 0.0;
+            const double normalized = precision ? aimPrecisionRate(rate) : std::min(rate, 1.0);
+            return std::lerp(startDeflection, 1.0, fineStick(normalized, precision ? 9.0 : 6.0));
         }
         const double stick = curve.deflection(rate, startDeflection);
         // Until F3 supplies low-speed measurements, the line below the 40% anchor
@@ -105,8 +117,19 @@ struct MouseLookDelta {
     }
 
 private:
+    double aimPrecisionRate(double rate) const {
+        constexpr double knee = MouseLookCurve::stick.front();
+        if (!curve.lowRates || rate >= knee) return std::min(rate, 1.0);
+        const double fraction = rate / knee;
+        const double rise = std::max(0.0, curve.lowSpeedShape(fraction) - fraction);
+        // ADS still uses its own scale. Borrow a small part of the measured
+        // free-look shape only at low speeds, tapering back to the ADS knee.
+        const double taper = 1.0 - fraction;
+        return rate + knee * 0.18 * taper * taper * rise;
+    }
+
     static double fineStick(double value, double gain) {
-        constexpr double knee = .40;
+        constexpr double knee = MouseLookCurve::stick.front();
         if (value >= knee) return value;
         const double t = value / knee;
         // Continuous from zero; rejoins the original response with unit slope.
