@@ -667,6 +667,36 @@ static void controlOnlyBoundary(){
 };
 }
 
+static void vehicleFlightBindings() {
+    using Pad = veyra::remoteplay::ControllerState;
+    const auto sample = [](unsigned key, bool driving) {
+        veyra::ui::Ps5KeyboardMouse mouse;
+        mouse.restoreDrivingMode(driving);
+        mouse.key(key, true);
+        return mouse.sample(.008);
+    };
+    for (const unsigned key : {unsigned(VK_NUMPAD7), unsigned('U')}) {
+        const auto pad = sample(key, true);
+        if (pad.leftX != 0 || pad.buttons != Pad::Square) throw std::runtime_error("left yaw moved the roll axis");
+    }
+    for (const unsigned key : {unsigned(VK_NUMPAD9), unsigned('O')}) {
+        const auto pad = sample(key, true);
+        if (pad.leftX != 0 || pad.buttons != Pad::Circle) throw std::runtime_error("right yaw moved the roll axis");
+    }
+    for (const unsigned key : {unsigned(VK_NUMPAD4), unsigned('A'), unsigned('J')}) {
+        const auto pad = sample(key, true);
+        if (pad.leftX != -32767 || pad.buttons != 0) throw std::runtime_error("left steer/roll changed");
+    }
+    for (const unsigned key : {unsigned(VK_NUMPAD6), unsigned('D'), unsigned('L')}) {
+        const auto pad = sample(key, true);
+        if (pad.leftX != 32767 || pad.buttons != 0) throw std::runtime_error("right steer/roll changed");
+    }
+    for (const unsigned key : {VK_NUMPAD4, VK_NUMPAD6, VK_NUMPAD7, VK_NUMPAD9}) {
+        const auto pad = sample(key, false);
+        if (pad.leftX != 0 || pad.buttons != 0) throw std::runtime_error("flight binding leaked into on-foot controls");
+    }
+}
+
 static void vehicleEntryDetection() {
     using Detector = veyra::ui::Ps5VehicleEntryDetector;
     using Input = Detector::Input;
@@ -850,6 +880,7 @@ int main(int argc,char** argv){
     veyra::source::RemotePlaySessionSourceTestAccess::mailbox();
     veyra::source::RemotePlaySessionSourceTestAccess::aimDispatchTrace();
     veyra::source::RemotePlaySessionSourceTestAccess::mouseLookDispatch();
+    vehicleFlightBindings();
     vehicleEntryDetection();
     veyra::source::RemotePlaySessionSourceTestAccess::controlOnlyBoundary();
     if(!veyra::source::RemotePlaySessionSourceTestAccess::slowConsumer())return 44;

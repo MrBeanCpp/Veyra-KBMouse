@@ -66,6 +66,8 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
         endExclusionMove(false);impl_->exclusionSelected=-1;beginProtectionDraw(QString{});
         emit protectionChanged();
     });
+    connect(this, &QmlPlayerBridge::snapshotChanged, this, &QmlPlayerBridge::ps5KeyboardMouseReadyChanged);
+    connect(this, &QmlPlayerBridge::ps5ControlChanged, this, &QmlPlayerBridge::ps5KeyboardMouseReadyChanged);
     auto* vrrProfile = new NvidiaVrrProfileController(impl_->dataDir, this);
     nvidiaVrrProfile_ = vrrProfile;
     connect(vrrProfile, &NvidiaVrrProfileController::notice, this, &QmlPlayerBridge::notice);

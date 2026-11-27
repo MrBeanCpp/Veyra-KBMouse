@@ -211,7 +211,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(bool ps5KeyboardMouseDriving READ ps5KeyboardMouseDriving NOTIFY ps5KeyboardMouseChanged)
     Q_PROPERTY(int ps5KeyboardMouseThrottleGear READ ps5KeyboardMouseThrottleGear NOTIFY ps5KeyboardMouseChanged)
     Q_PROPERTY(QString ps5LookCalibrationHint READ ps5LookCalibrationHint NOTIFY ps5KeyboardMouseChanged)
-    Q_PROPERTY(bool ps5KeyboardMouseReady READ ps5KeyboardMouseReady NOTIFY snapshotChanged)
+    Q_PROPERTY(bool ps5KeyboardMouseReady READ ps5KeyboardMouseReady NOTIFY ps5KeyboardMouseReadyChanged)
     // PS5 手柄控制 (采集卡对话框): a controller-only Remote Play session beside the
     // capture card, using the pairing selected in the PS5 dialog. {available,
     // enabled, background, state: off|starting|connected|pin|recovering|failed|
@@ -1549,6 +1549,7 @@ signals:
     void nodeAnchorsChanged();
     void ps5Changed();
     void ps5KeyboardMouseChanged();
+    void ps5KeyboardMouseReadyChanged();
     void ps5KeyboardMouseHelpRequested();
     void ps5ControlChanged();
     void moonlightUiChanged();
@@ -1659,7 +1660,7 @@ private:
     void tickPs5();
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     struct Ps5InputPollState;
-    void pollPs5Input(Ps5InputPollState& state);
+    void pollPs5Input(Ps5InputPollState& state, bool controlOnly);
     bool canCalibratePs5Look(Ps5CalibrationKey key) const;
     void cancelPs5LookCalibration();
 #endif

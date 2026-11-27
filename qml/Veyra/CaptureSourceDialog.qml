@@ -518,6 +518,17 @@ DialogLayer {
         }
         VRow {
             visible: captureDialog.pcOn
+            label: qsTr("键鼠模拟手柄（实验）")
+            hint: qsTr("适配 GTA VI「经典 2/3」键位。PS5 手柄控制连接后点击画面接管，F1 查看键位，F10 释放。")
+            hintBelow: true
+            VSwitch {
+                objectName: "capture-ps5-keyboard-mouse-switch"
+                checked: veyra.ps5KeyboardMouseEnabled
+                onToggled: checked => veyra.ps5KeyboardMouseEnabled = checked
+            }
+        }
+        VRow {
+            visible: captureDialog.pcOn
             label: qsTr("后台也转发手柄")
             hint: qsTr("再串流时建议打开：Veyra 不在前台也继续转发。打开后在这台电脑上用别的程序时，手柄也会操作 PS5")
             VSwitch {

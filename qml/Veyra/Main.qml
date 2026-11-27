@@ -602,7 +602,10 @@ Window {
     }
     Connections {
         target: veyra
-        function onMediaOpenRequested() { screenCrop.editing = false }
+        function onMediaOpenRequested() {
+            root.ps5CaptureAfterReconnect = false
+            screenCrop.editing = false
+        }
     }
     MouseArea {
         id: maskInput
@@ -670,12 +673,53 @@ Window {
         }
         return visit(root.contentItem.parent ? root.contentItem.parent : root.contentItem)
     }
-    readonly property bool ps5KeyboardMouseArmed: veyra.ps5KeyboardMouseEnabled && veyra.ps5KeyboardMouseReady
+    readonly property bool ps5PlayerPage: page === "min" || page === "pro" || page === "node"
+    readonly property bool ps5MouseCanRequest: ps5PlayerPage && veyra.ps5KeyboardMouseEnabled
         && !veyra.ps5KeyboardMouseCaptured && dialogs.dialog === "" && !root.onboardingActive
+        && !root.fullLocked && !root.quickPanelShown && !screenCrop.editing && veyra.protectionDrawShape.length === 0
+    readonly property bool ps5KeyboardMouseArmed: ps5MouseCanRequest && veyra.ps5KeyboardMouseReady
+    readonly property string ps5CaptureControlState: veyra.sourceKind === "capture" && veyra.running && !veyra.openingSource
+        && veyra.ps5Control.enabled === true ? veyra.ps5Control.state : ""
+    readonly property bool ps5ReconnectOnClick: ps5MouseCanRequest && ps5CaptureControlState === "failed"
+    readonly property bool ps5ReconnectFocused: active && visible && visibility !== Window.Minimized
+        && Qt.application.state === Qt.ApplicationActive
+    property bool ps5CaptureAfterReconnect: false
+    readonly property bool ps5PictureAction: ps5KeyboardMouseArmed || ps5ReconnectOnClick || ps5CaptureAfterReconnect
+    readonly property bool ps5ReacquireReady: ps5CaptureAfterReconnect && ps5KeyboardMouseArmed && ps5CaptureControlState === "connected"
+
+    function requestPs5KeyboardMouse() {
+        if (ps5CaptureAfterReconnect) return
+        root.contentItem.forceActiveFocus()
+        if (ps5KeyboardMouseArmed) {
+            veyra.ps5KeyboardMouseCapture(true)
+        } else if (ps5ReconnectOnClick && ps5ReconnectFocused) {
+            ps5CaptureAfterReconnect = true
+            veyra.ps5ControlRestart()
+            if (ps5CaptureControlState === "failed") ps5CaptureAfterReconnect = false
+        }
+    }
+    function finishPs5Reconnect() {
+        if (!ps5ReacquireReady || !ps5ReconnectFocused) return
+        ps5CaptureAfterReconnect = false
+        root.contentItem.forceActiveFocus()
+        veyra.ps5KeyboardMouseCapture(true)
+    }
+    onPs5ReacquireReadyChanged: if (ps5ReacquireReady) Qt.callLater(root.finishPs5Reconnect)
+    onPs5ReconnectFocusedChanged: if (!ps5ReconnectFocused) ps5CaptureAfterReconnect = false
+    onPs5MouseCanRequestChanged: if (!ps5MouseCanRequest) ps5CaptureAfterReconnect = false
+    onPs5CaptureControlStateChanged: {
+        if (ps5CaptureControlState !== "starting" && ps5CaptureControlState !== "recovering" && ps5CaptureControlState !== "connected")
+            ps5CaptureAfterReconnect = false
+    }
+    Shortcut {
+        sequence: "F10"
+        enabled: root.ps5CaptureAfterReconnect
+        onActivated: root.ps5CaptureAfterReconnect = false
+    }
 
     TapHandler {
         id: pictureTap
-        enabled: !root.fullLocked && !screenCrop.editing && !root.ps5KeyboardMouseArmed
+        enabled: !root.fullLocked && !screenCrop.editing && !root.ps5PictureAction
         // Judged where the press landed: by the release the page may already have changed.
         property bool pressOnCover: false
         property bool pressOnPicture: false
@@ -701,7 +745,7 @@ Window {
         }
     }
     TapHandler {
-        enabled: !root.fullLocked && !root.ps5KeyboardMouseArmed
+        enabled: !root.fullLocked && !root.ps5PictureAction
         property bool pressOnCover: false
         property bool pressOnPicture: false
         onPressedChanged: if (pressed) {
@@ -726,7 +770,8 @@ Window {
     }
     // Capture on release so the first click is used only to focus the game.
     TapHandler {
-        enabled: root.ps5KeyboardMouseArmed
+        objectName: "stream-input-picture-tap"
+        enabled: root.ps5PictureAction
             || (veyra.moonlight && veyra.moonlight.state.streaming === true && !veyra.moonlightCaptured && dialogs.dialog === "")
         property bool pressOnCover: false
         property bool pressOnPicture: false
@@ -740,10 +785,8 @@ Window {
             if (root.page !== "min" && root.page !== "pro" && root.page !== "node") return
             if (p.x < videoHost.x || p.y < videoHost.y || p.x > videoHost.x + videoHost.width
                 || p.y > videoHost.y + videoHost.height) return
-            if (root.ps5KeyboardMouseArmed) {
-                if (root.quickPanelShown || screenCrop.editing || veyra.protectionDrawShape.length > 0) return
-                root.contentItem.forceActiveFocus()
-                veyra.ps5KeyboardMouseCapture(true)
+            if (root.ps5PictureAction) {
+                root.requestPs5KeyboardMouse()
             } else {
                 veyra.moonlightCapture(true)
             }
@@ -765,13 +808,17 @@ Window {
     Ps5InputGuide {
         id: ps5InputGuide
         fullscreen: root.fullscreen
-        captured: veyra.ps5KeyboardMouseCaptured
+        armed: root.ps5KeyboardMouseArmed
+        connectionHint: root.ps5CaptureAfterReconnect ? qsTr("正在重连 PS5 手柄控制…")
+            : root.ps5ReconnectOnClick ? qsTr("PS5 手柄控制已断开 · 点击画面重连") : ""
+        captured: root.ps5PlayerPage && veyra.ps5KeyboardMouseCaptured
         driving: veyra.ps5KeyboardMouseDriving
         throttleGear: veyra.ps5KeyboardMouseThrottleGear
         calibrationHint: veyra.ps5LookCalibrationHint
-        anchors.right: parent.right
-        anchors.rightMargin: 16
-        y: 16
+        availableWidth: Math.max(0, videoHost.width - 32)
+        x: videoHost.x + videoHost.width - width - 16
+        y: expanded && !fullscreen ? Math.max(0, Math.min(videoHost.y + 16, parent.height - height - 16))
+                                    : videoHost.y + 16
         z: 90
         Connections {
             target: veyra

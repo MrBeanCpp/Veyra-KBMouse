@@ -11,6 +11,9 @@ bool ps5AcceptingInput(const engine::PlayerSnapshot& s) {
     return s.remotePlay && s.running && !s.failed && !s.remoteRecovering
         && s.remoteStream.state == remoteplay::SessionState::Streaming;
 }
+bool ps5ControlAcceptingInput(const engine::EngineController::RemoteControlStatus& s) {
+    return s.alive && s.connected && !s.starting && !s.recovering && !s.failed;
+}
 
 // Log bounded summaries of stick output while the experiment is enabled.
 // Raw input is reduced to movement totals; no buttons or event history are stored.
@@ -220,7 +223,11 @@ int QmlPlayerBridge::ps5KeyboardMouseThrottleGear() const {
 bool QmlPlayerBridge::ps5KeyboardMouseReady() const {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     const auto& i = *impl_;
-    return i.controllerTimer && i.controllerTimer->isActive() && !i.openingSource && ps5AcceptingInput(i.snapshot);
+    if (i.openingSource) return false;
+    if (i.snapshot.remotePlay)
+        return i.controllerTimer && i.controllerTimer->isActive() && ps5AcceptingInput(i.snapshot);
+    return i.ps5ControlTimer && i.ps5ControlTimer->isActive() && i.prefBool("ps5CaptureControl", false)
+        && captureCardLive() && ps5ControlAcceptingInput(i.engine.remoteControlStatus());
 #else
     return false;
 #endif
@@ -790,27 +797,44 @@ void QmlPlayerBridge::ps5Pair(const QString& pinText) {
 #endif
 }
 #ifdef VEYRA_ENABLE_REMOTEPLAY
-void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state) {
+void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state, bool controlOnly) {
     auto& i = *impl_;
     const auto snapshot = i.engine.snapshot();
+    const auto control = controlOnly && !snapshot.remotePlay ? i.engine.remoteControlStatus()
+                                                             : engine::EngineController::RemoteControlStatus{};
+    const bool running = controlOnly ? control.requested
+        : snapshot.remotePlay && (snapshot.running || snapshot.transport == engine::TransportState::Opening);
+    if (!running) {
+        state.aimLog.finish();
+        // An old timer can fire once during a source change. Leave the new owner alone.
+        const bool otherOwnsInput = controlOnly ? snapshot.remotePlay : i.engine.remoteControlRequested();
+        if (!otherOwnsInput) {
+            ps5KeyboardMouseCapture(false);
+            i.ps5KeyboardMouse.clearVehicleFeedback();
+            if (!controlOnly) i.engine.remotePlayController({});
+        }
+        i.releasePad(controlOnly ? Impl::PadPs5Control : Impl::PadPs5);
+        (controlOnly ? i.ps5ControlTimer : i.controllerTimer)->stop();
+        return;
+    }
     const bool focused = QGuiApplication::focusWindow() != nullptr;
-    const bool ready = focused && ps5AcceptingInput(snapshot);
+    const bool controlReady = ps5ControlAcceptingInput(control);
+    const bool ready = focused && (controlOnly
+        ? controlReady && !i.openingSource && captureCardLive() && i.prefBool("ps5CaptureControl", false)
+        : ps5AcceptingInput(snapshot));
+    const bool padFocused = focused || (controlOnly && i.prefBool("ps5ControlBackground", false));
     if (!ready) ps5KeyboardMouseCapture(false);
     const bool mouse = ps5KeyboardMouseCaptured();
-    const bool running = snapshot.remotePlay && (snapshot.running || snapshot.transport == engine::TransportState::Opening);
-    if (state.feedbackSession != snapshot.sessionId || !running || snapshot.remoteRecovering || snapshot.failed) {
+    const bool feedbackValid = controlOnly ? controlReady : !snapshot.remoteRecovering && !snapshot.failed;
+    if (state.feedbackSession != snapshot.sessionId || !feedbackValid) {
         state.feedbackSession = snapshot.sessionId;
         i.ps5KeyboardMouse.clearVehicleFeedback();
     }
 
-    remoteplay::ControllerFeedback feedback;
-    const auto timestamp = running ? remoteplay::monotonic100ns() : 0;
-    if (running) {
-        feedback = i.engine.remotePlayFeedback();
-        if (!snapshot.remoteRecovering && !snapshot.failed
-            && i.ps5KeyboardMouse.updateVehicleFeedback(feedback, timestamp, mouse))
-            veyra::log::info("ps5-vehicle-feedback", "event=entered_driving");
-    }
+    const auto timestamp = remoteplay::monotonic100ns();
+    auto feedback = i.engine.remotePlayFeedback();
+    if (feedbackValid && i.ps5KeyboardMouse.updateVehicleFeedback(feedback, timestamp, mouse))
+        veyra::log::info("ps5-vehicle-feedback", "event=entered_driving");
     const bool driving = ps5KeyboardMouseDriving();
     const int gear = ps5KeyboardMouseThrottleGear();
     if (driving != state.driving || gear != state.throttleGear) {
@@ -818,14 +842,6 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state) {
         state.throttleGear = gear;
         emit ps5KeyboardMouseChanged();
     }
-    if (!running) {
-        state.aimLog.finish();
-        i.engine.remotePlayController({});
-        i.releasePad(Impl::PadPs5);
-        i.controllerTimer->stop();
-        return;
-    }
-
     auto& mapper = i.ps5KeyboardMouse;
     const double now = timestamp / 1e7;
     if (mouse && (mapper.calibration.expired(now) || mapper.lowCalibration.expired(now))) {
@@ -834,7 +850,7 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state) {
     }
     Ps5KeyboardMouse::MouseMotion motion;
     const double pollSeconds = mouse ? i.ps5InputCapture->secondsSinceSample() : 0.0;
-    const auto pad = mouse ? mapper.sample(pollSeconds, &motion) : i.controller.poll(focused);
+    const auto pad = mouse ? mapper.sample(pollSeconds, &motion) : i.controller.poll(padFocused);
     remoteplay::HostTime aimSweep = 0;
     if (ready && ps5KeyboardMouseEnabled() && (!mouse || motion.lookDelta)
         && !mapper.calibration.active() && !mapper.lowCalibration.active())
@@ -842,7 +858,7 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state) {
     else state.aimLog.finish();
     i.engine.remotePlayController(pad, aimSweep, motion.lookDelta ? &*motion.lookDelta : nullptr);
     // Drain feedback even while muted so it cannot replay after F10.
-    i.controller.feedback(std::move(feedback), focused && !mouse);
+    i.controller.feedback(std::move(feedback), padFocused && !mouse);
 }
 #endif
 
@@ -888,7 +904,7 @@ bool QmlPlayerBridge::ps5Connect() {
                 Ps5InputPollState poll;
                 poll.throttleGear = ps5KeyboardMouseThrottleGear();
                 connect(i.controllerTimer, &QTimer::timeout, this,
-                        [this, poll = std::move(poll)]() mutable { pollPs5Input(poll); });
+                        [this, poll = std::move(poll)]() mutable { pollPs5Input(poll, false); });
             }
             i.controllerTimer->start(8);
         } else {
@@ -1104,22 +1120,18 @@ void QmlPlayerBridge::startPs5Control(bool restart) {
     i.ps5ControlProfile = profile;
     i.ps5ControlNoticed.clear();
     i.ps5ControlNoPair = false;
+    ps5KeyboardMouseCapture(false);
     i.engine.startRemoteControl(std::move(desc));
     // The pad is read on the UI thread every 8 ms, as for the PS5 stream (the
     // session sends one state per 4 ms and queues the rest).
     if (!i.acquirePad(Impl::PadPs5Control)) veyra::log::warn("remoteplay-input", "SDL gamepad initialization failed");
     if (!i.ps5ControlTimer) {
         i.ps5ControlTimer = new QTimer(this);
-        connect(i.ps5ControlTimer, &QTimer::timeout, this, [this] {
-            auto& j = *impl_;
-            // A PS5 stream polls the pad with its own timer and takes the slot.
-            if (j.snapshot.remotePlay || !j.engine.remoteControlRequested()) {
-                j.ps5ControlTimer->stop(); j.releasePad(Impl::PadPs5Control); return;
-            }
-            const bool focused = QGuiApplication::focusWindow() != nullptr || j.prefBool("ps5ControlBackground", false);
-            j.engine.remotePlayController(j.controller.poll(focused));
-            j.controller.feedback(j.engine.remotePlayFeedback(), focused);
-        });
+        i.ps5ControlTimer->setTimerType(Qt::PreciseTimer);
+        Ps5InputPollState poll;
+        poll.throttleGear = ps5KeyboardMouseThrottleGear();
+        connect(i.ps5ControlTimer, &QTimer::timeout, this,
+                [this, poll = std::move(poll)]() mutable { pollPs5Input(poll, true); });
     }
     i.ps5ControlTimer->start(8);
     tickPs5Control(true);
@@ -1131,6 +1143,7 @@ void QmlPlayerBridge::stopPs5Control() {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     auto& i = *impl_;
     if (!i.engine.remoteControlRequested()) return;
+    if (!i.snapshot.remotePlay) ps5KeyboardMouseCapture(false);
     veyra::log::info("remoteplay-control", "stop");
     i.engine.stopRemoteControl();
     i.ps5ControlProfile.clear();

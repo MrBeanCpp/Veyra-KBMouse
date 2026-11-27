@@ -6,8 +6,11 @@ Rectangle {
     id: guide
     objectName: "ps5-input-mode-badge"
     readonly property bool videoCover: true
+    readonly property bool passiveVideoCover: (armed || connectionHint.length > 0) && !captured
     readonly property real coverRadius: radius
     property bool fullscreen: false
+    property bool armed: false
+    property string connectionHint: ""
     property bool captured: false
     property bool driving: false
     property int throttleGear: 3
@@ -15,14 +18,14 @@ Rectangle {
     property bool expanded: false
     property bool entryHintShown: false
     property bool trackingMode: false
-    readonly property bool eligible: fullscreen && captured
+    readonly property bool eligible: captured && availableWidth > 0
     readonly property string modeLabel: driving ? qsTr("驾驶") : qsTr("徒步")
     readonly property color modeColor: driving ? Theme.accent : Theme.ok
     readonly property int paddingY: expanded ? 10 : 7
-    readonly property real availableWidth: parent ? Math.max(0, parent.width - 32) : Infinity
+    property real availableWidth: parent ? Math.max(0, parent.width - 32) : Infinity
 
-    visible: eligible
-    width: Math.min(availableWidth, expanded ? (driving ? 474 : 320) : Math.max(96, header.implicitWidth + 24))
+    visible: eligible || passiveVideoCover && availableWidth > 0
+    width: Math.min(availableWidth, expanded ? (fullscreen && driving ? 474 : 320) : Math.max(96, header.implicitWidth + 24))
     height: content.implicitHeight + paddingY * 2
     radius: expanded ? 11 : height / 2
     color: Theme.card
@@ -159,13 +162,13 @@ Rectangle {
                 Layout.preferredWidth: 6
                 Layout.preferredHeight: 6
                 radius: 3
-                color: guide.calibrationHint ? Theme.warn : guide.modeColor
+                color: guide.calibrationHint || guide.connectionHint ? Theme.warn : guide.modeColor
             }
             Text {
                 id: mode
                 objectName: "ps5-input-guide-mode"
                 Layout.fillWidth: true
-                text: guide.calibrationHint || guide.modeLabel
+                text: guide.connectionHint || (guide.armed ? qsTr("点击画面接管键鼠") : guide.calibrationHint || guide.modeLabel)
                 color: Theme.t1
                 font.family: Theme.fontUi
                 font.pixelSize: 13
@@ -173,7 +176,7 @@ Rectangle {
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             }
             Rectangle {
-                visible: guide.driving
+                visible: guide.captured && guide.driving
                 implicitWidth: gearText.implicitWidth + 12
                 implicitHeight: gearText.implicitHeight + 6
                 radius: 4
@@ -190,6 +193,7 @@ Rectangle {
                 }
             }
             Rectangle {
+                visible: guide.captured
                 implicitWidth: f1.implicitWidth + 12
                 implicitHeight: f1.implicitHeight + 6
                 radius: 4
@@ -204,7 +208,7 @@ Rectangle {
                 }
             }
             Text {
-                visible: guide.expanded || entryHint.running
+                visible: guide.captured && (guide.expanded || entryHint.running)
                 text: guide.expanded ? qsTr("收起") : qsTr("键位")
                 color: Theme.t2
                 font.family: Theme.fontUi
@@ -226,10 +230,11 @@ Rectangle {
                 [qsTr("瞄准 / 开火"), qsTr("鼠标右键 / 左键")],
                 [qsTr("掩护 / 互动"), qsTr("Q / F 或 E")],
                 [qsTr("换弹 / 近战"), "R / G"],
-                [qsTr("武器轮盘"), qsTr("长按 Tab + 鼠标")],
+                [qsTr("武器轮盘"), qsTr("长按 Tab + 鼠标")]
+            ].concat(guide.fullscreen ? [
                 [qsTr("瞄准时调倍率 / 换肩"), "滚轮 / ←"],
                 [qsTr("转速 / 低速校准"), "F2 / F3"]
-            ]
+            ] : [])
         }
         GridLayout {
             visible: guide.expanded && guide.driving
@@ -241,34 +246,36 @@ Rectangle {
             KeyGroup {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
-                heading: qsTr("地面与水上")
+                heading: guide.fullscreen ? qsTr("地面与水上") : ""
                 entries: [
                     [qsTr("油门 / 刹车"), "W / S"],
                     [qsTr("油门换挡"), "B"],
                     [qsTr("转向 / 手刹"), qsTr("A/D / 空格")],
+                    [qsTr("离开载具"), "F"]
+                ].concat(guide.fullscreen ? [
                     [qsTr("前倾 / 后仰"), qsTr("左 Shift / 左 Ctrl")],
                     [qsTr("喇叭 / 车灯"), "E / X"],
                     [qsTr("左灯 / 右灯"), "1 / 3"],
                     [qsTr("电台 / 载具菜单"), qsTr("长按 Q · 滚轮切台")],
                     [qsTr("拔／收枪 · 开火"), qsTr("点按 Tab · 左键")],
-                    [qsTr("车内互动"), qsTr("长按鼠标右键")],
-                    [qsTr("离开载具"), "F"]
-                ]
+                    [qsTr("车内互动"), qsTr("长按鼠标右键")]
+                ] : [])
             }
             KeyGroup {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
                 heading: qsTr("飞行")
                 entries: [
+                    [qsTr("横滚"), qsTr("小键盘 4/6 · A/D · J/L")],
+                    [qsTr("偏航"), qsTr("小键盘 7/9 · U/O")]
+                ].concat(guide.fullscreen ? [
                     [qsTr("俯仰"), qsTr("小键盘 8/5 · I/K")],
-                    [qsTr("横滚"), qsTr("小键盘 4/6 · J/L")],
-                    [qsTr("偏航"), qsTr("小键盘 7/9 · U/O")],
                     [qsTr("起落架"), "G"]
-                ]
+                ] : [])
             }
         }
         KeyGroup {
-            visible: guide.expanded
+            visible: guide.expanded && guide.fullscreen
             Layout.fillWidth: true
             heading: qsTr("通用")
             entries: [
