@@ -1,0 +1,27 @@
+# Building Veyra KBMouse 2.2.1-kbm
+
+This Windows x64 fork builds from the same application source baseline as [Veyra 2.2.1](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1). Use the upstream [build instructions](BUILD_2.2.1.md) for source pins, FFmpeg patches and vendor SDK locations.
+
+## Release configuration
+
+The fork uses MSVC, Ninja, Qt 6.11.1 and Inno Setup 7.1.1. Configure a Release build with these options in addition to the upstream dependency paths.
+
+```text
+VEYRA_DISPLAY_VERSION=2.2.1-kbm
+VEYRA_BUILD_QML_UI=ON
+VEYRA_ENABLE_REMOTEPLAY=ON
+VEYRA_ENABLE_MOONLIGHT=ON
+VEYRA_ENABLE_XBOX=ON
+VEYRA_BUILD_VIRTUALCAM_COMPONENTS=OFF
+VEYRA_UPDATE_PUBLIC_KEY=
+VEYRA_UPDATE_TEST_PORT=
+VEYRA_MANUAL_RELEASE_URL=https://github.com/MrBeanCpp/Veyra-KBMouse/releases
+```
+
+Xbox video and audio need libdatachannel with WebSocket and SRTP support. With vcpkg, install `libdatachannel[ws,srtp]` and `nlohmann-json` with a static x64 triplet and the static MSVC runtime. For optional RIFE support, set `VEYRA_ORT_DML_ROOT` to the header directory described in [RIFE DirectML](RIFE_DIRECTML.md).
+
+Build `veyra_qml_ui`, `veyra_portable_launcher` and `veyra_update_worker`. Deploy the QML files and shaders next to the player. Run `windeployqt` from the same Qt installation as the one used to build. See the package manifest for the shipped runtime inventory and corresponding source locations.
+
+For the installer, run `scripts/package-windows-installer.py --kbm --artifact-root <output-root>` with the staged vendor payload, build directory, Inno Setup compiler, output directory, work directory and log. The two GPU editions each have a separate installation ID. The portable folder uses the same launcher and keeps its versioned payload under `versions/2.2.1`.
+
+The in-app update button opens this fork's release page for manual downloads. The Windows installers are unsigned.

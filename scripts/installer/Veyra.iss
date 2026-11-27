@@ -2,17 +2,27 @@
   #error Build this installer with scripts/package-windows-installer.py.
 #endif
 
-#define DisplayName "Veyra (" + Flavor + ")"
-#define InstallId "Veyra.Win64." + Flavor
+#ifdef KbmRelease
+  #define ProductName "Veyra KBMouse"
+  #define DisplayVersion AppVersion + "-kbm"
+  #define InstallId "VeyraKBMouse.Win64." + Flavor
+  #define ProjectUrl "https://github.com/MrBeanCpp/Veyra-KBMouse"
+#else
+  #define ProductName "Veyra"
+  #define DisplayVersion AppVersion
+  #define InstallId "Veyra.Win64." + Flavor
+  #define ProjectUrl "https://github.com/Likely7/Veyra-NRVideo"
+#endif
+#define DisplayName ProductName + " (" + Flavor + ")"
 
 [Setup]
 AppId={#InstallId}
 AppName={#DisplayName}
-AppVersion={#AppVersion}
+AppVersion={#DisplayVersion}
 AppPublisher=Veyra
-AppPublisherURL=https://github.com/Likely7/Veyra-NRVideo
-AppSupportURL=https://github.com/Likely7/Veyra-NRVideo/issues
-AppUpdatesURL=https://github.com/Likely7/Veyra-NRVideo/releases
+AppPublisherURL={#ProjectUrl}
+AppSupportURL={#ProjectUrl}/issues
+AppUpdatesURL={#ProjectUrl}/releases
 DefaultDirName={localappdata}\Programs\{#DisplayName}
 DefaultGroupName={#DisplayName}
 PrivilegesRequired=lowest
@@ -44,9 +54,9 @@ Compression=lzma2/fast
 SolidCompression=yes
 LZMANumBlockThreads=1
 OutputDir={#OutputDir}
-OutputBaseFilename=Veyra-{#AppVersion}-{#Flavor}-win64-setup
+OutputBaseFilename=Veyra-{#DisplayVersion}-{#Flavor}-win64-setup
 VersionInfoVersion={#AppVersion}.0
-VersionInfoProductName=Veyra
+VersionInfoProductName={#ProductName}
 VersionInfoDescription=Veyra Setup ({#Flavor})
 VersionInfoCompany=Veyra
 #ifdef PublisherSigning
@@ -130,9 +140,9 @@ ru.VersionWriteFailed=Не удалось сохранить активную в
 ru.InstalledVersion=Уже используется более новая версия Veyra.
 
 [Messages]
-en.WelcomeLabel2=This will install Veyra {#AppVersion} for your Windows account.%n%nYou can choose an installation folder and whether to add a desktop shortcut.
-zhcn.WelcomeLabel2=此向导将为当前 Windows 用户安装 Veyra {#AppVersion}。%n%n你可以选择安装位置，以及是否创建桌面快捷方式。
-zhtw.WelcomeLabel2=此精靈將為目前的 Windows 使用者安裝 Veyra {#AppVersion}。%n%n你可以選擇安裝位置，以及是否建立桌面捷徑。
+en.WelcomeLabel2=This will install {#ProductName} {#DisplayVersion} for your Windows account.%n%nYou can choose an installation folder and whether to add a desktop shortcut.
+zhcn.WelcomeLabel2=此向导将为当前 Windows 用户安装 {#ProductName} {#DisplayVersion}。%n%n你可以选择安装位置，以及是否创建桌面快捷方式。
+zhtw.WelcomeLabel2=此精靈將為目前的 Windows 使用者安裝 {#ProductName} {#DisplayVersion}。%n%n你可以選擇安裝位置，以及是否建立桌面捷徑。
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

@@ -36,22 +36,28 @@ UpdateChecker::~UpdateChecker() {
     }
 }
 void UpdateChecker::startAutomaticCheck() {
+#ifndef VEYRA_MANUAL_RELEASE_URL
     if (automaticScheduled_ || QCoreApplication::arguments().contains(QStringLiteral("--portable-update-probe"))) return;
     automaticScheduled_ = true;
     QTimer::singleShot(2500, this, [this] {
         // A manual check made during startup already fulfils this run's check.
         if (!checking() && !manual_) check(false);
     });
+#endif
 }
 void UpdateChecker::setDownloadRoute(veyra::portable::DownloadRoute route) {
     route_ = route;
     portable_.setDownloadRoute(route);
 }
 void UpdateChecker::check(bool manual) {
+#ifdef VEYRA_MANUAL_RELEASE_URL
+    if (manual) QDesktopServices::openUrl(QUrl(QStringLiteral(VEYRA_MANUAL_RELEASE_URL)));
+#else
     if (checking()) { manual_ = manual_ || manual; return; }
     manual_ = manual;
     request(endpoint_ == veyra::portable::releaseApiUrl() ? veyra::portable::releaseApiUrl(route_) : endpoint_);
     emit checkingChanged();
+#endif
 }
 void UpdateChecker::request(const QUrl& url) {
     usingMirror_ = url != endpoint_;

@@ -28,7 +28,7 @@ portable = load_packaging_module("portable_package", "package-portable-update.py
 qml = load_packaging_module("qml_package", "package-qml-release.py")
 
 
-def read_stage(stage, build, local_test):
+def read_stage(stage, build, local_test, without_virtual_camera=False):
     metadata_path = stage / "package-manifest.json"
     metadata = json.loads(metadata_path.read_bytes())
     version = portable.canonical_version(metadata["version"])
@@ -53,8 +53,11 @@ def read_stage(stage, build, local_test):
                 or portable.digest(source) != row["sha256"].lower()):
             raise ValueError(f"Stage file failed the publisher audit: {name}")
         payload[name] = source
-    missing = (qml.REQUIRED | {"virtualcam/veyra-camera-setup.exe", "virtualcam/veyra-virtualcam32.dll",
-                               "virtualcam/veyra-virtualcam64.dll"}) - payload.keys()
+    required = qml.REQUIRED
+    if not without_virtual_camera:
+        required = required | {"virtualcam/veyra-camera-setup.exe", "virtualcam/veyra-virtualcam32.dll",
+                               "virtualcam/veyra-virtualcam64.dll"}
+    missing = required - payload.keys()
     if missing:
         raise ValueError("Required files missing: " + ", ".join(sorted(missing)))
     if portable.digest(payload[portable.PLAYER]) != portable.digest(build / portable.PLAYER):
@@ -96,8 +99,11 @@ def installer_file(source, folder, name=None):
 
 
 def build_setup(args):
-    version, flavor, payload, metadata = read_stage(args.stage, args.build, args.local_test)
-    output_name = f"Veyra-{version}-{flavor}-win64-setup.exe"
+    version, flavor, payload, metadata = read_stage(args.stage, args.build, args.local_test,
+                                                    without_virtual_camera=args.kbm)
+    display_version = version + "-kbm" if args.kbm else version
+    install_id = f"VeyraKBMouse.Win64.{flavor}" if args.kbm else f"Veyra.Win64.{flavor}"
+    output_name = f"Veyra-{display_version}-{flavor}-win64-setup.exe"
     destination = args.output / output_name
     args.output.mkdir(parents=True, exist_ok=True)
     if destination.exists():
@@ -109,7 +115,7 @@ def build_setup(args):
         temp_output.mkdir()
         panel, icon = compose_branding(directory)
         (directory / "portable-package.txt").write_bytes(f"VEYRA_PORTABLE_V1\n{flavor}\n".encode("ascii"))
-        (directory / "veyra-installation.txt").write_bytes(f"Veyra.Win64.{flavor}".encode("ascii"))
+        (directory / "veyra-installation.txt").write_bytes(install_id.encode("ascii"))
         version_dir = rf"\versions\{version}"
         files = [
             installer_file(args.build / "veyra_portable_launcher.exe", "", "Veyra.exe"),
@@ -131,6 +137,8 @@ def build_setup(args):
                        PayloadList=file_list, AppIcon=ROOT / "assets/veyra.ico",
                        BrandBackground=ROOT / "qml/Veyra/backdrop-dusk.png",
                        BrandPanel=panel, BrandIcon=icon)
+        if args.kbm:
+            defines["KbmRelease"] = "1"
         command = [str(args.iscc), "/Qp"]
         if args.sign_tool:
             defines["PublisherSigning"] = "1"
@@ -159,9 +167,11 @@ def main():
     for item in ("stage", "build", "iscc", "output", "work-dir", "log"):
         parser.add_argument("--" + item, type=lambda value: Path(value).resolve(), required=True)
     parser.add_argument("--local-test", action="store_true")
+    parser.add_argument("--kbm", action="store_true", help="Build the separate KBMouse edition without a virtual camera")
+    parser.add_argument("--artifact-root", type=Path, default=ARTIFACTS)
     parser.add_argument("--sign-tool", help="Inno Setup SignTool command for Setup and its uninstaller")
     args = parser.parse_args()
-    if not all(path.is_relative_to(ARTIFACTS.resolve()) for path in (args.output, args.work_dir, args.log)):
+    if not all(path.is_relative_to(args.artifact_root.resolve()) for path in (args.output, args.work_dir, args.log)):
         parser.error("Installer build files must stay in the Veyra artifact tree")
     args.work_dir.mkdir(parents=True, exist_ok=True)
     args.log.parent.mkdir(parents=True, exist_ok=True)
