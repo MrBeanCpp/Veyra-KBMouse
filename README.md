@@ -21,7 +21,7 @@
 <!-- veyra-creator-and-tutorials:end -->
 
 <!-- veyra-main-pr-integration -->
-**Veyra 2.2.1** · [Download and release notes](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1)
+**Veyra KBMouse 2.2.1-kbm** · [Fork releases](https://github.com/MrBeanCpp/Veyra-KBMouse/releases) · [Upstream Veyra 2.2.1](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1)
 
 
 ### Real-time GPU Video Enhancement for Windows
@@ -81,15 +81,27 @@ I've received creator fees from a community-created Veyra token. These contribut
 
 <br>
 
-[**⬇ Download Latest Release**](https://github.com/Likely7/Veyra-NRVideo/releases/latest)
+[**⬇ Download Veyra KBMouse**](https://github.com/MrBeanCpp/Veyra-KBMouse/releases)
 &nbsp;&nbsp;·&nbsp;&nbsp;
 [**📖 User Guide / Wiki**](https://github.com/Likely7/Veyra-NRVideo/wiki)
 &nbsp;&nbsp;·&nbsp;&nbsp;
 [**🇨🇳 简体中文**](README_CN.md)
 &nbsp;&nbsp;·&nbsp;&nbsp;
-[**🐛 Report an Issue**](https://github.com/Likely7/Veyra-NRVideo/issues)
+[**🐛 Report a KBMouse Issue**](https://github.com/MrBeanCpp/Veyra-KBMouse/issues)
 
 </div>
+
+## PS5 keyboard and mouse
+
+This Veyra 2.2.1 fork adds an experimental controller mapping tuned for GTA VI's **Classic (2/3)** layout. It works with PS5 Remote Play and with HDMI capture paired with a PS5 Remote Play controller connection.
+
+1. Select Classic (2/3) in the game. In Veyra's PS5 source settings, enable **Keyboard and Mouse Controller**. For HDMI capture, use the matching switch in the capture source's PS5 control section and pair the console.
+2. Click the video to capture input. Press **F1** for the key guide and **F10** to release the keyboard and mouse. Switching away from Veyra also releases input.
+3. Press the middle mouse button or **F6** to switch between on-foot and vehicle controls. The on-screen badge shows the active mode. The key guide includes aircraft controls.
+
+The shared mouse settings dialog provides separate look and aim speed controls, fine-movement settings, and a read-only look-curve graph. In fullscreen on foot, **F2** measures turn speeds and **F3** measures low-speed response. The built-in curve works without calibration. The game still controls the maximum turn speed because mouse motion is sent as right-stick input.
+
+With a capture card, HDMI carries video and audio. Veyra sends the emulated controller input over the local network.
 
 <br>
 

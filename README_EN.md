@@ -17,7 +17,7 @@
 <!-- veyra-creator-and-tutorials:end -->
 
 <!-- veyra-main-pr-integration -->
-**Veyra 2.2.1** · [Download and release notes](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1)
+**Veyra KBMouse 2.2.1-kbm** · [Fork releases](https://github.com/MrBeanCpp/Veyra-KBMouse/releases) · [Upstream Veyra 2.2.1](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1)
 
 
 The English README is now the [repository homepage](README.md).

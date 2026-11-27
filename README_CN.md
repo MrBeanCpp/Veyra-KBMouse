@@ -17,7 +17,17 @@
 <!-- veyra-creator-and-tutorials:end -->
 
 <!-- veyra-main-pr-integration -->
-**Veyra 2.2.1 已发布** · [下载和完整更新](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1)
+**Veyra KBMouse 2.2.1-kbm** · [本分支下载和更新说明](https://github.com/MrBeanCpp/Veyra-KBMouse/releases) · [上游 Veyra 2.2.1](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1)
+
+## PS5 键鼠模拟手柄
+
+本分支基于 Veyra 2.2.1，新增适配 GTA VI「经典 2/3」键位的实验性键鼠映射。可以直接用于 PS5 串流，也可以用采集卡接收 HDMI 画面、用 PS5 遥控连接回传键鼠操作。
+
+1. 游戏内选择「经典 2/3」。串流时，在 PS5 来源设置打开「键鼠模拟手柄（实验）」。用采集卡时，在采集来源的 PS5 控制区打开同一开关并连接主机。
+2. 点击画面接管键鼠，按 **F1** 看键位，按 **F10** 或切到其他窗口释放。
+3. 用鼠标中键或 **F6** 在徒步和车船键位间切换。画面上的标识会显示当前模式，飞行键位可在指南里查看。
+
+两处入口共用一个鼠标设置窗口。可以分别调环顾与举枪速度、调节慢移手感，以及查看当前环顾曲线。默认曲线开箱可用。全屏徒步时可用 **F2** 校准转速、**F3** 校准低速响应。鼠标模拟右摇杆，镜头最高转速仍由游戏决定。
 
 
 <p align="center"><img src="assets/veyra-wordmark-sun.gif" alt="Veyra NR · 透明字标与太阳动效" width="480"></p>
@@ -62,7 +72,7 @@ I've received creator fees from a community-created Veyra token. These contribut
 
 **Veyra Windows 免安装软件包累计下载 17.8 万+ 次**（截至 2026-11-18 美西时间，178,996 次，包含早期 `.7z` 软件包及虚拟摄像头版本）；**GitHub Release 全部附件累计下载 21.4 万+ 次**（214,277 次，包含源码包、校验文件及图片等）。[GitHub Releases](https://github.com/Likely7/Veyra-NRVideo/releases) · 下载次数不是独立用户数。
 
-[下载 Veyra 2.2.1](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1) · [📖 英文使用文档 / GitHub Wiki](https://github.com/Likely7/Veyra-NRVideo/wiki) · [完整更新（中文/English）](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1) · [反馈](https://github.com/Likely7/Veyra-NRVideo/issues)
+[下载 Veyra KBMouse](https://github.com/MrBeanCpp/Veyra-KBMouse/releases) · [📖 上游使用文档](https://github.com/Likely7/Veyra-NRVideo/wiki) · [键鼠功能反馈](https://github.com/MrBeanCpp/Veyra-KBMouse/issues)
 
 
 **本机新增效果开销示例：** RTX5070，4K标准测试抗锯齿FXAA约0.15ms、SMAA/MLAA约0.30ms；最终网格美颜一张脸1080p约0.93ms、4K约1.42ms。不同素材/显卡会变化；AMD新模型没有本机实卡性能百分比。[条件与限制](docs/history/releases/RELEASE_NOTES_2.1.0.md)。
