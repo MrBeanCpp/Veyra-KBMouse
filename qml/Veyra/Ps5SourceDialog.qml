@@ -22,7 +22,9 @@ DialogLayer {
     }
     Connections {
         target: dialogHost
-        function onDialogChanged() { if (dialogHost.dialog === "ps5") veyra.ps5Load() }
+        function onDialogChanged() {
+            if (dialogHost.dialog === "ps5" && dialogHost.ps5InputParent !== "ps5") veyra.ps5Load()
+        }
     }
     readonly property var qualities: [{ id: "0", label: "720p · 30 fps" }, { id: "1", label: "720p · 60 fps" }, { id: "2", label: "1080p · 30 fps" }, { id: "3", label: "1080p · 60 fps" }]
     readonly property var bitrates: [5, 10, 15, 20, 30, 50, 80, 100].map((m, i) => ({ id: String(i), label: m + " Mbps" }))
@@ -151,91 +153,22 @@ DialogLayer {
         visible: veyra.ps5.available === true
         VRow {
             label: qsTr("键鼠模拟手柄（实验）")
-            hint: qsTr("点击画面接管键鼠。F1 查看键位，中键或 F6 切换徒步／驾驶，F10 释放。")
+            hint: qsTr("适配 GTA VI「经典 2/3」键位。串流连接后点击画面接管，F1 查看键位，F10 释放。")
             hintBelow: true
-            VSwitch {
-                objectName: "ps5-keyboard-mouse-switch"
-                checked: veyra.ps5KeyboardMouseEnabled
-                enabled: veyra.ps5.viewOnly !== true
-                onToggled: checked => veyra.ps5KeyboardMouseEnabled = checked
+            RowLayout {
+                spacing: 10
+                VButton {
+                    objectName: "ps5-open-mouse-settings"
+                    text: qsTr("鼠标设置"); ghost: true
+                    onClicked: dialogHost.openPs5InputSettings()
+                }
+                VSwitch {
+                    objectName: "ps5-keyboard-mouse-switch"
+                    checked: veyra.ps5KeyboardMouseEnabled
+                    enabled: veyra.ps5.viewOnly !== true
+                    onToggled: checked => veyra.ps5KeyboardMouseEnabled = checked
+                }
             }
-        }
-        VRow {
-            label: qsTr("鼠标环顾速度")
-            hint: qsTr("徒步和驾驶共用。全屏徒步时 F2 校准转速，F3 校准低速，F10 取消。")
-            value: Math.round(ps5LookSpeed.displayedValue) + "%"
-            VSlider {
-                id: ps5LookSpeed
-                objectName: "ps5-mouse-look-speed"
-                implicitWidth: 190
-                from: 50
-                to: 300
-                stepSize: 5
-                value: veyra.preferences.ps5MouseLookSpeed ?? 100
-                valueFromModel: true
-                resettable: true
-                defaultValue: 100
-                live: false
-                enabledControl: veyra.ps5KeyboardMouseEnabled && veyra.ps5.viewOnly !== true
-                onMoved: value => veyra.setPreference("ps5MouseLookSpeed", Math.round(value))
-            }
-        }
-        VRow {
-            label: qsTr("鼠标瞄准速度")
-            hint: qsTr("徒步按住右键时生效，水平和垂直共用。")
-            value: Math.round(ps5AimSpeed.displayedValue) + "%"
-            VSlider {
-                id: ps5AimSpeed
-                objectName: "ps5-mouse-aim-speed"
-                implicitWidth: 190
-                from: 50
-                to: 300
-                stepSize: 5
-                value: veyra.preferences.ps5MouseAimSpeed ?? 100
-                valueFromModel: true
-                resettable: true
-                defaultValue: 100
-                live: false
-                enabledControl: veyra.ps5KeyboardMouseEnabled && veyra.ps5.viewOnly !== true
-                onMoved: value => veyra.setPreference("ps5MouseAimSpeed", Math.round(value))
-            }
-        }
-        VRow {
-            label: qsTr("鼠标起步补偿")
-            hint: qsTr("0% 使用环顾曲线本身的起步推量。全屏徒步时按 F3，用同一对左右地标测量轻移速度。")
-            value: Math.round(ps5MouseStart.displayedValue) + "%"
-            VSlider {
-                id: ps5MouseStart
-                objectName: "ps5-mouse-start-percent"
-                implicitWidth: 190
-                from: 0
-                to: 30
-                stepSize: 1
-                value: veyra.preferences.ps5MouseStartPercent ?? 14
-                valueFromModel: true
-                resettable: true
-                defaultValue: 14
-                live: false
-                enabledControl: veyra.ps5KeyboardMouseEnabled && veyra.ps5.viewOnly !== true
-                onMoved: value => veyra.setPreference("ps5MouseStartPercent", Math.round(value))
-            }
-        }
-        VRow {
-            label: qsTr("精准慢移平滑")
-            hint: qsTr("0% 补偿时平滑慢移。未做 F3 低速校准时，也会提高徒步和驾驶环顾的轻推力度。关闭可对比。")
-            hintBelow: true
-            VSwitch {
-                objectName: "ps5-precision-smoothing"
-                checked: veyra.preferences.ps5PrecisionSmoothing ?? true
-                enabled: veyra.ps5KeyboardMouseEnabled && veyra.ps5.viewOnly !== true
-                         && (veyra.preferences.ps5MouseStartPercent ?? 14) === 0
-                onToggled: checked => veyra.setPreference("ps5PrecisionSmoothing", checked)
-            }
-        }
-        VRow {
-            visible: (veyra.preferences.ps5LookRates || []).length >= 3
-            label: qsTr("环顾曲线")
-            VButton { text: qsTr("恢复默认曲线"); ghost: true; onClicked: veyra.setPreference("ps5LookRates", []) }
         }
     }
     DialogSection { text: qsTr("登录 PIN") }

@@ -29,7 +29,7 @@ DialogLayer {
     Connections {
         target: dialogHost
         function onDialogChanged() {
-            if (dialogHost.dialog !== "capture" || captureDialog.onboardingActive) return
+            if (dialogHost.dialog !== "capture" || dialogHost.ps5InputParent === "capture" || captureDialog.onboardingActive) return
             veyra.refreshCaptureDevices()
             // The PS5 手柄控制 host list is the PS5 dialog's saved pairings.
             if (veyra.ps5Control.available === true) veyra.ps5Load()
@@ -521,10 +521,18 @@ DialogLayer {
             label: qsTr("键鼠模拟手柄（实验）")
             hint: qsTr("适配 GTA VI「经典 2/3」键位。PS5 手柄控制连接后点击画面接管，F1 查看键位，F10 释放。")
             hintBelow: true
-            VSwitch {
-                objectName: "capture-ps5-keyboard-mouse-switch"
-                checked: veyra.ps5KeyboardMouseEnabled
-                onToggled: checked => veyra.ps5KeyboardMouseEnabled = checked
+            RowLayout {
+                spacing: 10
+                VButton {
+                    objectName: "capture-open-mouse-settings"
+                    text: qsTr("鼠标设置"); ghost: true
+                    onClicked: dialogHost.openPs5InputSettings()
+                }
+                VSwitch {
+                    objectName: "capture-ps5-keyboard-mouse-switch"
+                    checked: veyra.ps5KeyboardMouseEnabled
+                    onToggled: checked => veyra.ps5KeyboardMouseEnabled = checked
+                }
             }
         }
         VRow {

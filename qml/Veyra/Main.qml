@@ -892,7 +892,8 @@ Window {
     Shortcut { sequences: ["F11", "Alt+Return", "Alt+Enter"]; onActivated: root.toggleFullscreen() }
     Shortcut {
         sequence: "Esc"
-        enabled: root.fullscreen && !screenCrop.editing && !maskInput.moving && !dialogs.captureGuideOpen && dialogs.dialog !== "screen"
+        enabled: root.fullscreen && !screenCrop.editing && !maskInput.moving && !dialogs.captureGuideOpen
+                 && dialogs.dialog !== "screen" && dialogs.dialog !== "ps5-input"
         onActivated: {
             // Visible editing operations own the first Escape. Hidden pages and
             // the hidden playlist must never compete with fullscreen's shortcut.

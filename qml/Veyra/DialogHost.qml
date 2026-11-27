@@ -11,6 +11,7 @@ Item {
     z: 100
 
     property string dialog: ""
+    property string ps5InputParent: ""
     property bool onboardingActive: false
     readonly property alias captureSettings: captureDialog
     readonly property bool captureGuideOpen: captureGuide.visible
@@ -22,6 +23,7 @@ Item {
     }
 
     function open(key) {
+        if (key !== "ps5-input") ps5InputParent = ""
         if (key === "save") saveDialog.resetForOpen()
         if (key === "manage") {
             manageDialog.mode = veyra.nodeMode === 1 ? "node" : "list"
@@ -30,7 +32,15 @@ Item {
         veyra.logUi("ui-dialog", "open " + key + " (was " + (host.dialog || "none") + ")")
         host.dialog = key
     }
-    function close() { host.dialog = "" }
+    function openPs5InputSettings() {
+        if (host.dialog === "ps5-input") return
+        ps5InputParent = host.dialog
+        open("ps5-input")
+    }
+    function close() {
+        host.dialog = host.dialog === "ps5-input" ? ps5InputParent : ""
+        ps5InputParent = ""
+    }
 
     signal startPs5()
     signal startMoonlight()
@@ -90,7 +100,11 @@ Item {
     // %LOCALAPPDATA%\Veyra\remoteplay and shared with 1.4.4.
     Ps5SourceDialog {
         id: ps5Dialog
-        dialogHost: host    }
+        dialogHost: host
+    }
+    Ps5InputSettingsDialog {
+        dialogHost: host
+    }
 
     // --- PC 串流（Sunshine / GameStream） ----------------------------------
     // Hosts, pairing, the host's apps and the stream-core settings. The effect chain is not here: once

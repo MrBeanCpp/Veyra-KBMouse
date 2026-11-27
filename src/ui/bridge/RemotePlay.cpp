@@ -232,6 +232,53 @@ bool QmlPlayerBridge::ps5KeyboardMouseReady() const {
     return false;
 #endif
 }
+QVariantMap QmlPlayerBridge::ps5MouseDefaults() const {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    return {{QStringLiteral("lookSpeed"), Ps5MouseDefaults::lookSpeed},
+            {QStringLiteral("aimSpeed"), Ps5MouseDefaults::aimSpeed},
+            {QStringLiteral("startPercent"), Ps5MouseDefaults::startPercent},
+            {QStringLiteral("precisionSmoothing"), Ps5MouseDefaults::precisionSmoothing}};
+#else
+    return {};
+#endif
+}
+QVariantMap QmlPlayerBridge::ps5LookCurvePreview() const {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    const auto& i = *impl_;
+    const auto storedRates = i.prefs.value(QStringLiteral("ps5LookRates")).toList();
+    const auto decoded = Impl::decodeLookCurve(storedRates);
+    const remoteplay::MouseLookDelta mapping{
+        .curve = decoded.value_or(Ps5MouseDefaults::lookCurve),
+        .startDeflection = std::clamp(i.prefInt("ps5MouseStartPercent", Ps5MouseDefaults::startPercent), 0, 30) / 100.0,
+        .smoothPrecision = i.prefBool("ps5PrecisionSmoothing", Ps5MouseDefaults::precisionSmoothing),
+    };
+    const auto& curve = mapping.curve;
+    QVariantList points;
+    const auto addPoint = [&](double rate) {
+        points.append(QPointF(rate, mapping.stickForRate(rate) * 100.0));
+    };
+    addPoint(0.0);
+    // Include the right-hand limit to show the jump from a neutral stick.
+    addPoint(1e-9);
+    double previous = 0.0;
+    const auto addSegment = [&](double end) {
+        if (end <= previous) return;
+        constexpr int intervals = 32;
+        for (int step = 1; step <= intervals; ++step)
+            addPoint(std::lerp(previous, end, double(step) / intervals));
+        previous = end;
+    };
+    if (curve.lowRates) for (double rate : *curve.lowRates) addSegment(rate);
+    for (double rate : curve.rates) addSegment(rate);
+    const int calibration = decoded && !storedRates.isEmpty() ? (curve.lowRates ? 2 : 1) : 0;
+    return {{QStringLiteral("points"), std::move(points)},
+            {QStringLiteral("lowRate"), curve.rates.front()},
+            {QStringLiteral("maxRate"), mapping.maxRate()},
+            {QStringLiteral("calibration"), calibration}};
+#else
+    return {};
+#endif
+}
 QString QmlPlayerBridge::ps5LookCalibrationHint() const {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     const auto& low = impl_->ps5KeyboardMouse.lowCalibration;
@@ -289,8 +336,10 @@ void QmlPlayerBridge::markPs5LookCalibration() {
     if (result == Result::Complete) {
         const auto& r = c.measured.rates;
         QVariantList rates{r[0], r[1], r[2]};
-        if (m.lookCurve.lowRates) {
-            for (double low : *m.lookCurve.lowRates) rates.append(low * r[0] / m.lookCurve.rates[0]);
+        const auto storedRates = i.prefs.value(QStringLiteral("ps5LookRates")).toList();
+        const auto previous = Impl::decodeLookCurve(storedRates);
+        if (!storedRates.isEmpty() && previous && previous->lowRates) {
+            for (double low : *previous->lowRates) rates.append(low * r[0] / previous->rates[0]);
         }
         if (setPreference(QStringLiteral("ps5LookRates"), rates)) {
             veyra::log::info("ps5-aim", std::format("calibrated deg/s at 40/70/100%: {:.2f}/{:.2f}/{:.2f}", r[0], r[1], r[2]));
@@ -340,10 +389,10 @@ bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
     auto& i = *impl_;
     if (!on) return !i.ps5InputCapture || i.ps5InputCapture->capture(false);
     if (!ps5KeyboardMouseEnabled() || !ps5KeyboardMouseReady() || !i.videoWindow || moonlightCaptured()) return false;
-    i.ps5KeyboardMouse.setLookSpeedPercent(i.prefInt("ps5MouseLookSpeed", 100));
-    i.ps5KeyboardMouse.setAimSpeedPercent(i.prefInt("ps5MouseAimSpeed", 100));
-    i.ps5KeyboardMouse.setPrecisionSmoothing(i.prefBool("ps5PrecisionSmoothing", true));
-    i.ps5KeyboardMouse.setMouseStartPercent(i.prefInt("ps5MouseStartPercent", 14));
+    applyPreference(QStringLiteral("ps5MouseLookSpeed"));
+    applyPreference(QStringLiteral("ps5MouseAimSpeed"));
+    applyPreference(QStringLiteral("ps5PrecisionSmoothing"));
+    applyPreference(QStringLiteral("ps5MouseStartPercent"));
     applyPreference(QStringLiteral("ps5LookRates"));
     if (!i.ps5InputCapture) {
         i.ps5KeyboardMouse.restoreDrivingMode(i.prefBool("ps5KeyboardMouseLastDriving", false));

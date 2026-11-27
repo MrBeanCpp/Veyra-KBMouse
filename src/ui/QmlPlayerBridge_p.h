@@ -507,7 +507,7 @@ struct QmlPlayerBridge::Impl {
     Ps5KeyboardMouse ps5KeyboardMouse;
     static std::optional<Ps5LookCurve> decodeLookCurve(const QVariantList& rates) {
         Ps5LookCurve curve;
-        if (rates.empty()) return curve;
+        if (rates.empty()) return Ps5MouseDefaults::lookCurve;
         if (rates.size() != 3 && rates.size() != 8) return {};
         curve.rates = {rates[0].toDouble(), rates[1].toDouble(), rates[2].toDouble()};
         if (rates.size() == 8) {

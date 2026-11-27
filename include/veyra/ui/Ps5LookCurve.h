@@ -7,6 +7,18 @@ namespace veyra::ui {
 
 using Ps5LookCurve = remoteplay::MouseLookCurve;
 
+struct Ps5MouseDefaults {
+    static constexpr int lookSpeed = 300;
+    static constexpr int aimSpeed = 145;
+    static constexpr int startPercent = 0;
+    static constexpr bool precisionSmoothing = true;
+    static constexpr Ps5LookCurve lookCurve{
+        .rates = {15.469432896879827, 85.41923749784294, 288.17802484342417},
+        .lowRates = std::array{0.0, 0.7071821490118161, 1.6720691769127107,
+                               3.6017795650995876, 5.99843880221432},
+    };
+};
+
 // Mark the same landmark on two successive passes. Measuring a complete
 // revolution excludes spin-up and cancels a constant stream/display delay.
 struct Ps5LookCalibration {

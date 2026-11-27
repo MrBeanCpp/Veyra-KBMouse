@@ -355,23 +355,23 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
 void QmlPlayerBridge::applyPreference(const QString& key) {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     if (key == QLatin1String("ps5LookRates")) {
-        impl_->ps5KeyboardMouse.lookCurve = Impl::decodeLookCurve(impl_->prefs.value(key).toList()).value_or(Ps5LookCurve{});
+        impl_->ps5KeyboardMouse.lookCurve = Impl::decodeLookCurve(impl_->prefs.value(key).toList()).value_or(Ps5MouseDefaults::lookCurve);
         return;
     }
     if (key == QLatin1String("ps5MouseAimSpeed")) {
-        impl_->ps5KeyboardMouse.setAimSpeedPercent(impl_->prefInt("ps5MouseAimSpeed", 100));
+        impl_->ps5KeyboardMouse.setAimSpeedPercent(impl_->prefInt("ps5MouseAimSpeed", Ps5MouseDefaults::aimSpeed));
         return;
     }
     if (key == QLatin1String("ps5PrecisionSmoothing")) {
-        impl_->ps5KeyboardMouse.setPrecisionSmoothing(impl_->prefBool("ps5PrecisionSmoothing", true));
+        impl_->ps5KeyboardMouse.setPrecisionSmoothing(impl_->prefBool("ps5PrecisionSmoothing", Ps5MouseDefaults::precisionSmoothing));
         return;
     }
     if (key == QLatin1String("ps5MouseLookSpeed")) {
-        impl_->ps5KeyboardMouse.setLookSpeedPercent(impl_->prefInt("ps5MouseLookSpeed", 100));
+        impl_->ps5KeyboardMouse.setLookSpeedPercent(impl_->prefInt("ps5MouseLookSpeed", Ps5MouseDefaults::lookSpeed));
         return;
     }
     if (key == QLatin1String("ps5MouseStartPercent")) {
-        impl_->ps5KeyboardMouse.setMouseStartPercent(impl_->prefInt("ps5MouseStartPercent", 14));
+        impl_->ps5KeyboardMouse.setMouseStartPercent(impl_->prefInt("ps5MouseStartPercent", Ps5MouseDefaults::startPercent));
         return;
     }
 #endif
