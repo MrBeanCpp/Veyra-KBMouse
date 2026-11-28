@@ -209,6 +209,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(bool ps5KeyboardMouseEnabled READ ps5KeyboardMouseEnabled WRITE setPs5KeyboardMouseEnabled NOTIFY ps5KeyboardMouseChanged)
     Q_PROPERTY(bool ps5KeyboardMouseCaptured READ ps5KeyboardMouseCaptured NOTIFY ps5KeyboardMouseChanged)
     Q_PROPERTY(bool ps5KeyboardMouseDriving READ ps5KeyboardMouseDriving NOTIFY ps5KeyboardMouseChanged)
+    Q_PROPERTY(bool ps5KeyboardMouseMapMenu READ ps5KeyboardMouseMapMenu NOTIFY ps5KeyboardMouseChanged)
     Q_PROPERTY(int ps5KeyboardMouseThrottleGear READ ps5KeyboardMouseThrottleGear NOTIFY ps5KeyboardMouseChanged)
     Q_PROPERTY(QString ps5LookCalibrationHint READ ps5LookCalibrationHint NOTIFY ps5KeyboardMouseChanged)
     Q_PROPERTY(QVariantMap ps5LookCurvePreview READ ps5LookCurvePreview NOTIFY preferencesChanged)
@@ -852,6 +853,7 @@ public:
     void setPs5KeyboardMouseEnabled(bool enabled);
     bool ps5KeyboardMouseCaptured() const;
     bool ps5KeyboardMouseDriving() const;
+    bool ps5KeyboardMouseMapMenu() const;
     int ps5KeyboardMouseThrottleGear() const;
     QString ps5LookCalibrationHint() const;
     QVariantMap ps5LookCurvePreview() const;

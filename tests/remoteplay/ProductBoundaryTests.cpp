@@ -667,6 +667,228 @@ static void controlOnlyBoundary(){
 };
 }
 
+static void keyboardMapBindings() {
+    using Pad = veyra::remoteplay::ControllerState;
+    veyra::ui::Ps5KeyboardMouse mouse;
+    const auto expectButtons = [&](double elapsed, std::uint32_t expected, const char* message) {
+        if (mouse.sample(elapsed).buttons != expected) throw std::runtime_error(message);
+    };
+    for (const bool driving : {false, true}) {
+        mouse.restoreDrivingMode(driving);
+        if (driving) {
+            mouse.key('B', true);
+            mouse.key('B', false);
+            mouse.sample(.008);
+        }
+        const int previousGear = mouse.throttleGear();
+        mouse.key('V', true);
+        mouse.key('V', false);
+        expectButtons(.008, Pad::Touchpad, "V must preserve a quick touchpad tap");
+        expectButtons(.008, 0, "V must release without confirming a menu");
+
+        mouse.key('M', true);
+        if (!driving) mouse.key('M', false);
+        expectButtons(.008, Pad::Options, "M must start by pressing Options");
+        expectButtons(.032, Pad::Options, "M must hold Options long enough to reach the game");
+        expectButtons(.022, 0, "M must release Options before confirming");
+        mouse.key(VK_RETURN, true);
+        mouse.key(VK_RETURN, false);
+        expectButtons(.591, 0, "M must wait before pressing Cross even if Enter is tapped");
+        expectButtons(.008, Pad::Cross, "M must confirm after roughly 650 ms");
+        expectButtons(.079, Pad::Cross, "M must hold Cross for the game to read it");
+        expectButtons(.004, 0, "M must release Cross");
+        expectButtons(.500, 0, "Holding M must not repeat the shortcut");
+        if (!mouse.mapMenu()) throw std::runtime_error("M must enter map controls after confirming");
+        if (driving) mouse.key('M', false);
+
+        mouse.mouseButton(1, true);
+        mouse.mouseButton(1, false);
+        const auto waypoint = mouse.sample(.008);
+        if (waypoint.buttons != Pad::Cross || waypoint.r2 || waypoint.l2)
+            throw std::runtime_error("A quick map click must confirm without firing or zooming");
+        expectButtons(.008, 0, "A released map click must not repeat");
+
+        mouse.key('W', true);
+        mouse.key(VK_F6, true);
+        mouse.mouseMove(12, -6);
+        const auto mapMove = mouse.sample(.008);
+        if (mapMove.leftX <= 0 || mapMove.leftY >= 0 || mapMove.rightX != 0 || mapMove.rightY != 0
+            || mapMove.buttons != Pad::Up || mapMove.l2 != 0 || mapMove.r2 != 0 || mouse.driving() != driving)
+            throw std::runtime_error("Map mouse motion must pan, and W must only send D-pad Up");
+        mouse.key(VK_F6, false);
+        mouse.key('W', false);
+        mouse.key('S', true);
+        mouse.key('S', false);
+        const auto mapStop = mouse.sample(.008);
+        if (mapStop.leftX != 0 || mapStop.leftY != 0 || mapStop.buttons != Pad::Down)
+            throw std::runtime_error("Map mouse stop must center the stick, and S must send D-pad Down");
+
+        const auto expectZoom = [&](double elapsed, int l2, int r2, const char* message) {
+            const auto pad = mouse.sample(elapsed);
+            if (pad.l2 != l2 || pad.r2 != r2 || pad.buttons != 0) throw std::runtime_error(message);
+        };
+        mouse.scroll(WHEEL_DELTA);
+        expectZoom(.008, 0, 255, "Map wheel up must press only R2");
+        expectZoom(.069, 0, 255, "A single map wheel step must have a readable duration");
+        mouse.scroll(-WHEEL_DELTA);
+        expectZoom(.008, 255, 0, "Reverse scrolling must immediately replace R2 with L2");
+        expectZoom(.080, 0, 0, "Map zoom must release after the last step");
+
+        mouse.scroll(WHEEL_DELTA);
+        expectZoom(.008, 0, 255, "A new map zoom must start immediately");
+        expectZoom(.096, 0, 0, "An isolated map wheel step must release without a long hold");
+        mouse.scroll(WHEEL_DELTA);
+        expectZoom(.008, 0, 255, "A fast repeat must restart R2 as soon as it arrives");
+        expectZoom(.128, 0, 255, "Fast repeats must bridge gaps longer than the previous hold cap");
+        mouse.scroll(WHEEL_DELTA);
+        expectZoom(.008, 0, 255, "Repeating at the same cadence must keep R2 held");
+        expectZoom(.161, 0, 0, "Stopping the wheel must release the trigger within the repeat hold");
+        mouse.scroll(5 * WHEEL_DELTA);
+        mouse.scroll(-WHEEL_DELTA);
+        expectZoom(.008, 255, 0, "A direction change must discard earlier queued zoom steps");
+
+        mouse.key('W', true);
+        mouse.mouseButton(1, true);
+        const unsigned close = driving ? VK_ESCAPE : 'M';
+        mouse.key(close, true);
+        expectButtons(.008, Pad::Circle, "M or Esc must exit the map with Circle");
+        expectButtons(.079, Pad::Circle, "The game must have time to read the exit press");
+        expectButtons(.004, 0, "Exiting the map must release Circle");
+        const auto restored = mouse.sample(.008);
+        if (mouse.mapMenu() || mouse.driving() != driving || mouse.throttleGear() != previousGear
+            || restored.leftY != 0 || restored.r2 != 0 || restored.buttons != 0)
+            throw std::runtime_error("Exiting the map must restore the old mode without carrying held keys");
+        mouse.key(close, false);
+        mouse.mouseButton(1, false);
+        mouse.mouseButton(1, true);
+        const auto fire = mouse.sample(.008);
+        if (fire.buttons != (driving ? Pad::R1 : 0) || fire.r2 != (driving ? 0 : 255))
+            throw std::runtime_error("A fresh click after map exit must use the gameplay binding");
+        mouse.mouseButton(1, false);
+        mouse.key('W', false);
+        mouse.key('W', true);
+        const auto gameplay = mouse.sample(.008);
+        if (driving ? gameplay.r2 == 0 || gameplay.leftY != 0 : gameplay.leftY != -32767 || gameplay.r2 != 0)
+            throw std::runtime_error("A fresh W press must use the restored mapping");
+        mouse.key('W', false);
+    }
+
+    mouse.key('M', true);
+    expectButtons(.008, Pad::Options, "A new M press must start the shortcut again");
+    mouse.reset();
+    expectButtons(1.000, 0, "Releasing input capture must cancel confirmation");
+}
+
+static void keyboardWheelSteps() {
+    using Pad = veyra::remoteplay::ControllerState;
+    enum class Context { OnFoot, Aim, Radio };
+    for (auto context : {Context::OnFoot, Context::Aim, Context::Radio}) {
+        veyra::ui::Ps5KeyboardMouse mouse;
+        const bool radio = context == Context::Radio;
+        const auto up = radio ? Pad::L1 : Pad::Up;
+        const auto down = radio ? Pad::R1 : Pad::Down;
+        if (radio) {
+            mouse.restoreDrivingMode(true);
+            mouse.key('Q', true);
+        } else if (context == Context::Aim) {
+            mouse.mouseButton(3, true);
+        }
+        const auto expect = [&](double seconds, std::uint32_t wheel, const char* message) {
+            const auto pad = mouse.sample(seconds);
+            if (pad.buttons != (wheel | (radio ? Pad::Left : 0)) || pad.l2 != (context == Context::Aim ? 255 : 0))
+                throw std::runtime_error(message);
+        };
+        expect(.008, 0, "No wheel output before scrolling");
+        mouse.scroll(WHEEL_DELTA);
+        if (radio) expect(.400, 0, "Wait for the radio menu before tuning");
+        expect(.100, up, "An isolated detent must start one press");
+        mouse.scroll(6 * WHEEL_DELTA);
+        mouse.scroll(-WHEEL_DELTA);
+        expect(.016, up, "Reversing must let the active press finish");
+        expect(.024, 0, "Reversing must release the old direction");
+        expect(.030, 0, "Keep the gap between opposite presses");
+        expect(.012, down, "The next press must immediately use the new direction");
+        expect(.040, 0, "Release the reverse step");
+        expect(.040, 0, "A reversal must not replay older steps");
+
+        mouse.scroll(-WHEEL_DELTA);
+        expect(.008, down, "Slow scrolling must preserve individual steps");
+        mouse.scroll(-12 * WHEEL_DELTA);
+        for (int i = 0; i < 2; ++i) {
+            expect(.040, 0, "Separate repeated presses");
+            expect(.040, down, "Allow two pending detents during a burst");
+        }
+        expect(.040, 0, "Release the last burst step");
+        expect(.040, 0, "A stopped wheel must not replay a long burst");
+
+        mouse.scroll(8 * WHEEL_DELTA);
+        mouse.scroll(-WHEEL_DELTA / 2);
+        expect(.008, 0, "An opposite half-detent must discard the backlog without a phantom press");
+        mouse.scroll(-WHEEL_DELTA / 2);
+        expect(.008, down, "Two matching half-detents must produce a step");
+        mouse.scroll(-2 * WHEEL_DELTA);
+        if (radio) mouse.key('Q', false);
+        else if (context == Context::Aim) mouse.mouseButton(3, false);
+        else mouse.reset();
+        for (int i = 0; i < 5; ++i) {
+            if (mouse.sample(.040).buttons) throw std::runtime_error("Scroll input leaked into the next context");
+        }
+    }
+}
+
+static void keyboardWeaponWheel() {
+    using Pad = veyra::remoteplay::ControllerState;
+    using Mapper = veyra::ui::Ps5KeyboardMouse;
+    Mapper mouse;
+    Mapper::MouseMotion motion;
+
+    mouse.key(VK_TAB, true);
+    mouse.mouseMove(128, 0);
+    const auto pending = mouse.sample(.008, &motion);
+    if (pending.buttons != Pad::L1 || pending.rightX || pending.rightY || motion.lookDelta)
+        throw std::runtime_error("An early weapon gesture must not move the camera");
+    mouse.key(VK_TAB, false);
+    const auto tap = mouse.sample(.008, &motion);
+    if (tap.buttons || tap.rightX || tap.rightY || !motion.lookDelta || motion.x || motion.y)
+        throw std::runtime_error("Tapping Tab must release L1 without replaying the gesture");
+
+    mouse.key(VK_TAB, true);
+    mouse.mouseMove(0, -128);
+    mouse.sample(.008);
+    for (int i = 0; i < 60; ++i) {
+        const auto waiting = mouse.sample(.008, &motion);
+        if (waiting.buttons != Pad::L1 || waiting.rightX || waiting.rightY || motion.lookDelta)
+            throw std::runtime_error("The weapon direction must wait for the long press");
+    }
+    const auto open = mouse.sample(.024, &motion);
+    if (open.buttons != Pad::L1 || open.rightX || open.rightY != -32767 || motion.lookDelta)
+        throw std::runtime_error("The wheel must open with the direction chosen before it appeared");
+    mouse.mouseMove(-128, 128);
+    const auto adjusted = mouse.sample(.008);
+    mouse.key(VK_TAB, false);
+    mouse.mouseMove(3, 0);
+    const auto selected = mouse.sample(.008, &motion);
+    if (adjusted.buttons != Pad::L1 || adjusted.rightX != -32767 || adjusted.rightY ||
+        selected.buttons || selected.rightX != adjusted.rightX || selected.rightY || motion.lookDelta)
+        throw std::runtime_error("Releasing L1 must select the final adjusted direction");
+    const auto look = mouse.sample(.008, &motion);
+    if (look.rightX <= 0 || !motion.lookDelta || motion.x != 3 || motion.y)
+        throw std::runtime_error("Fresh mouse travel after releasing Tab must return to camera control");
+
+    mouse.key(VK_TAB, true);
+    mouse.mouseMove(0, 128);
+    mouse.reset();
+    const auto neutral = mouse.sample(.008);
+    if (neutral.buttons || neutral.rightX || neutral.rightY)
+        throw std::runtime_error("Releasing capture must clear a pending weapon gesture");
+    mouse.restoreDrivingMode(true);
+    mouse.key(VK_TAB, true);
+    mouse.mouseMove(12, 0);
+    const auto driving = mouse.sample(.008, &motion);
+    if (driving.buttons != Pad::L1 || driving.rightX <= 0 || !motion.lookDelta)
+        throw std::runtime_error("Tapping Tab in a vehicle must preserve camera control");
+}
+
 static void vehicleFlightBindings() {
     using Pad = veyra::remoteplay::ControllerState;
     const auto sample = [](unsigned key, bool driving) {
@@ -880,6 +1102,9 @@ int main(int argc,char** argv){
     veyra::source::RemotePlaySessionSourceTestAccess::mailbox();
     veyra::source::RemotePlaySessionSourceTestAccess::aimDispatchTrace();
     veyra::source::RemotePlaySessionSourceTestAccess::mouseLookDispatch();
+    keyboardMapBindings();
+    keyboardWheelSteps();
+    keyboardWeaponWheel();
     vehicleFlightBindings();
     vehicleEntryDetection();
     veyra::source::RemotePlaySessionSourceTestAccess::controlOnlyBoundary();

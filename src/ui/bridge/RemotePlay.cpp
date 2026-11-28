@@ -213,6 +213,13 @@ bool QmlPlayerBridge::ps5KeyboardMouseDriving() const {
     return false;
 #endif
 }
+bool QmlPlayerBridge::ps5KeyboardMouseMapMenu() const {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    return ps5KeyboardMouseCaptured() && impl_->ps5KeyboardMouse.mapMenu();
+#else
+    return false;
+#endif
+}
 int QmlPlayerBridge::ps5KeyboardMouseThrottleGear() const {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     return impl_->ps5KeyboardMouse.throttleGear();
@@ -304,7 +311,7 @@ QString QmlPlayerBridge::ps5LookCalibrationHint() const {
 bool QmlPlayerBridge::canCalibratePs5Look(Ps5CalibrationKey key) const {
     const auto& m = impl_->ps5KeyboardMouse;
     if (!impl_->presentation.fullscreen || !ps5KeyboardMouseCaptured() || !ps5KeyboardMouseReady()
-        || m.driving() || !m.freeLook()) return false;
+        || m.driving() || m.mapShortcutActive() || !m.freeLook()) return false;
     switch (key) {
     case Ps5CalibrationKey::TurnRate: return !m.lowCalibration.active();
     case Ps5CalibrationKey::LowSpeed: return !m.calibration.active();
@@ -899,7 +906,9 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state, bool controlOnly) {
     }
     Ps5KeyboardMouse::MouseMotion motion;
     const double pollSeconds = mouse ? i.ps5InputCapture->secondsSinceSample() : 0.0;
+    const bool mapMenuBefore = mapper.mapMenu();
     const auto pad = mouse ? mapper.sample(pollSeconds, &motion) : i.controller.poll(padFocused);
+    if (mapMenuBefore != mapper.mapMenu()) emit ps5KeyboardMouseChanged();
     remoteplay::HostTime aimSweep = 0;
     if (ready && ps5KeyboardMouseEnabled() && (!mouse || motion.lookDelta)
         && !mapper.calibration.active() && !mapper.lowCalibration.active())

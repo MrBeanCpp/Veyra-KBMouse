@@ -13,19 +13,20 @@ Rectangle {
     property string connectionHint: ""
     property bool captured: false
     property bool driving: false
+    property bool mapMenu: false
     property int throttleGear: 3
     property string calibrationHint: ""
     property bool expanded: false
     property bool entryHintShown: false
     property bool trackingMode: false
     readonly property bool eligible: captured && availableWidth > 0
-    readonly property string modeLabel: driving ? qsTr("驾驶") : qsTr("徒步")
-    readonly property color modeColor: driving ? Theme.accent : Theme.ok
+    readonly property string modeLabel: mapMenu ? qsTr("地图") : driving ? qsTr("驾驶") : qsTr("徒步")
+    readonly property color modeColor: driving && !mapMenu ? Theme.accent : Theme.ok
     readonly property int paddingY: expanded ? 10 : 7
     property real availableWidth: parent ? Math.max(0, parent.width - 32) : Infinity
 
     visible: eligible || passiveVideoCover && availableWidth > 0
-    width: Math.min(availableWidth, expanded ? (fullscreen && driving ? 474 : 320) : Math.max(96, header.implicitWidth + 24))
+    width: Math.min(availableWidth, expanded ? (fullscreen && driving && !mapMenu ? 474 : 320) : Math.max(96, header.implicitWidth + 24))
     height: content.implicitHeight + paddingY * 2
     radius: expanded ? 11 : height / 2
     color: Theme.card
@@ -176,7 +177,7 @@ Rectangle {
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             }
             Rectangle {
-                visible: guide.captured && guide.driving
+                visible: guide.captured && guide.driving && !guide.mapMenu
                 implicitWidth: gearText.implicitWidth + 12
                 implicitHeight: gearText.implicitHeight + 6
                 radius: 4
@@ -223,21 +224,21 @@ Rectangle {
             color: Theme.stroke2
         }
         KeyGroup {
-            visible: guide.expanded && !guide.driving
+            visible: guide.expanded && !guide.driving && !guide.mapMenu
             Layout.fillWidth: true
             entries: [
                 [qsTr("移动 / 奔跑 / 蹲下"), "WASD / Shift / Ctrl"],
                 [qsTr("瞄准 / 开火"), qsTr("鼠标右键 / 左键")],
                 [qsTr("掩护 / 互动"), qsTr("Q / F 或 E")],
                 [qsTr("换弹 / 近战"), "R / G"],
-                [qsTr("武器轮盘"), qsTr("长按 Tab + 鼠标")]
+                [qsTr("武器轮盘"), qsTr("按住 Tab 划向武器，松开选中")]
             ].concat(guide.fullscreen ? [
                 [qsTr("瞄准时调倍率 / 换肩"), "滚轮 / ←"],
                 [qsTr("转速 / 低速校准"), "F2 / F3"]
             ] : [])
         }
         GridLayout {
-            visible: guide.expanded && guide.driving
+            visible: guide.expanded && guide.driving && !guide.mapMenu
             Layout.fillWidth: true
             columns: guide.width >= 390 ? 2 : 1
             columnSpacing: 16
@@ -275,14 +276,25 @@ Rectangle {
             }
         }
         KeyGroup {
-            visible: guide.expanded && guide.fullscreen
+            visible: guide.expanded && guide.mapMenu
+            Layout.fillWidth: true
+            entries: [
+                [qsTr("平移 / 缩放"), qsTr("移动鼠标 / 滚轮")],
+                [qsTr("十字键上 / 下"), "W / S"],
+                [qsTr("设目的地 / 放标记"), qsTr("左键或 Enter / 空格")],
+                [qsTr("切换页签"), "Tab / Q"]
+            ]
+        }
+        KeyGroup {
+            visible: guide.expanded && guide.fullscreen && !guide.mapMenu
             Layout.fillWidth: true
             heading: qsTr("通用")
             entries: [
                 [qsTr("确认（×）"), "T / Enter"],
                 [qsTr("十字键"), qsTr("方向键 · 滚轮上下")],
                 [qsTr("十字键下 / 右"), qsTr("Z / 长按左 Alt")],
-                [qsTr("暂停 / 触摸板"), "Esc / V"],
+                [qsTr("暂停 / 地图快捷键"), "Esc / M"],
+                [qsTr("触摸板"), "V"],
                 [qsTr("双摇杆按下"), "Caps Lock"],
                 [qsTr("接线"), qsTr("长按 H")]
             ]
@@ -296,7 +308,8 @@ Rectangle {
         Text {
             visible: guide.expanded
             Layout.fillWidth: true
-            text: qsTr("中键 / F6 切换模式  ·  F10 释放键鼠")
+            text: guide.mapMenu ? qsTr("M / Esc 退出地图  ·  F10 释放键鼠")
+                                : qsTr("中键 / F6 切换模式  ·  F10 释放键鼠")
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             color: Theme.t2
             font.family: Theme.fontUi

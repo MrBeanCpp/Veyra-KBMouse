@@ -99,6 +99,10 @@ This Veyra 2.2.1 fork adds an experimental controller mapping tuned for GTA VI's
 2. Click the video to capture input. Press **F1** for the key guide and **F10** to release the keyboard and mouse. Switching away from Veyra also releases input.
 3. Press the middle mouse button or **F6** to switch between on-foot and vehicle controls. The on-screen badge shows the active mode. The key guide includes aircraft controls.
 
+Press **M** during gameplay to open the pause menu and confirm the default Map entry after about 650 ms. Move the mouse to pan and scroll to zoom. Center the map on a location, then **left-click** or press **Enter** to set a waypoint. **Space** places a marker. **W / S** send D-pad up and down. **M** or **Esc** closes the map and restores your previous on-foot or driving controls. **V** presses the DualSense touch pad, which can be set to Map or Camera in the game's controller settings.
+
+On foot, hold **Tab** and move the mouse toward a weapon straight away. You can adjust the direction once the wheel opens. Release **Tab** to select, or tap it to draw or holster.
+
 The shared mouse settings dialog provides separate look and aim speed controls, fine-movement settings, and a read-only look-curve graph. In fullscreen on foot, **F2** measures turn speeds and **F3** measures low-speed response. The built-in curve works without calibration. The game still controls the maximum turn speed because mouse motion is sent as right-stick input.
 
 With a capture card, HDMI carries video and audio. Veyra sends the emulated controller input over the local network.

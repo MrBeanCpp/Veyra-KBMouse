@@ -37,6 +37,11 @@ public:
             return;
         }
         if (vk >= 256 || calibration.active() || lowCalibration.active()) return;
+        if (mapShortcutActive()) {
+            if (down && !held_[vk]) pressed_.set(vk);
+            held_.set(vk, down);
+            return;
+        }
         if (vk == VK_LMENU && down && !held_[vk]) {
             partnerSolo_ = held_.none() && !touchpadHeld_;
             partnerWait_ = 0.30;
@@ -66,17 +71,24 @@ public:
         if (vk == VK_TAB && down && !held_[vk]) {
             loadoutHoldSeconds_ = 0.0;
             loadoutX_ = loadoutY_ = 0.0;
+            if (!driving_) dx_ = dy_ = 0.0;
         }
-        if (vk == VK_RBUTTON && down != held_[vk]) {
-            if (!driving_) dx_ = dy_ = 0;
+        if (vk == VK_RBUTTON && !driving_ && down != held_[vk]) {
+            dx_ = dy_ = 0;
+            clearScroll(); // Scope steps and regular D-pad presses belong to different game actions.
         }
         if (down && !held_[vk]) pressed_.set(vk);
         held_.set(vk, down);
     }
 
     void mouseMove(int dx, int dy) {
-        if (held_['H'] || calibration.active() || lowCalibration.turning()) return;
-        if (held_[VK_TAB] && loadoutHoldSeconds_ >= menuHoldSeconds) {
+        if (mapStep_ == MapStep::Menu) {
+            dx_ += dx;
+            dy_ += dy;
+            return;
+        }
+        if (mapShortcutActive() || held_['H'] || calibration.active() || lowCalibration.turning()) return;
+        if (held_[VK_TAB] && (!driving_ || loadoutHoldSeconds_ >= menuHoldSeconds)) {
             loadoutX_ += dx;
             loadoutY_ += dy;
             const double distance = std::hypot(loadoutX_, loadoutY_);
@@ -110,19 +122,23 @@ public:
     }
 
     void scroll(int delta) {
-        if (calibration.active() || lowCalibration.active()) return;
-        if (delta) cancelPendingPartner();
-        // High-resolution wheels can send fractions of one detent.
-        const int total = scrollRemainder_ + delta;
-        const int steps = total / WHEEL_DELTA;
-        scrollRemainder_ = total % WHEEL_DELTA;
-        const bool tuningRadio = driving_ && held_['Q'];
-        const auto previous = tuningRadio ? Pad::L1 : Pad::Up;
-        const auto next = tuningRadio ? Pad::R1 : Pad::Down;
-        const auto button = steps > 0 ? previous : next;
-        for (int i = 0; i < std::abs(steps) && scrollCount_ < scrollQueue_.size(); ++i) {
-            scrollQueue_[scrollCount_++] = button;
+        if (!delta || calibration.active() || lowCalibration.active()) return;
+        cancelPendingPartner();
+        if (mapStep_ == MapStep::Menu) {
+            const int total = mapZoomRemainder_ + delta;
+            const int steps = total / WHEEL_DELTA;
+            mapZoomRemainder_ = total % WHEEL_DELTA;
+            if (!steps) return;
+            if ((mapZoomSteps_ > 0) != (steps > 0)) mapZoomSteps_ = 0;
+            mapZoomSteps_ = std::clamp(mapZoomSteps_ + steps, -2, 2);
+            return;
         }
+        // The first opposite report drops unissued travel, even on a high-resolution wheel.
+        // A new press still needs a full detent, and an active pulse finishes normally.
+        if ((pendingScrollDelta_ < 0) != (delta < 0)) pendingScrollDelta_ = 0;
+        constexpr int limit = 2 * WHEEL_DELTA;
+        const int boundedDelta = std::clamp(delta, -limit, limit);
+        pendingScrollDelta_ = std::clamp(pendingScrollDelta_ + boundedDelta, -limit, limit);
     }
 
     void setLookSpeedPercent(int percent) {
@@ -161,6 +177,8 @@ public:
         driving_ = driving;
     }
     bool driving() const { return driving_; }
+    bool mapMenu() const { return mapStep_ == MapStep::Menu || mapStep_ == MapStep::Close; }
+    bool mapShortcutActive() const { return mapStep_ != MapStep::Idle; }
     int throttleGear() const { return throttleGear_; }
     void restoreDrivingMode(bool driving) { setDriving(driving); }
 
@@ -170,7 +188,7 @@ public:
                                remoteplay::HostTime now, bool captured) {
         using Input = Ps5VehicleEntryDetector::Input;
         auto input = Input::Inactive;
-        if (captured && !driving_ && !calibration.active() && !lowCalibration.active()) {
+        if (captured && !mapShortcutActive() && !driving_ && !calibration.active() && !lowCalibration.active()) {
             input = (pressed_['F'] || pressed_['E']) ? Input::InteractPressed : Input::OnFoot;
         }
         if (!vehicleEntry_.update(input, feedback, now)) return false;
@@ -185,6 +203,43 @@ public:
             const double stick = lowCalibration.turning() ? lowCalibration.stick() : Ps5LookCurve::stick[calibration.step];
             dx_ = dy_ = 0;
             pad.rightX = static_cast<int16_t>(std::lround(32767 * stick));
+            if (motion) *motion = {};
+            return pad;
+        }
+
+        if (const auto mapButtons = sampleMapShortcut(seconds)) {
+            // Keep movement and other keyboard inputs from moving the menu selection.
+            pressed_.reset();
+            clearScroll();
+            touchpadPressed_ = false;
+            touchpadTimeLeft_ = 0.0;
+            dx_ = dy_ = 0.0;
+            if (motion) *motion = {};
+            pad.buttons = *mapButtons;
+            return pad;
+        }
+        if (mapMenu()) {
+            const auto keys = held_ | pressed_;
+            pressed_.reset();
+            constexpr std::pair<unsigned, Pad::Button> buttons[] = {
+                {VK_LBUTTON, Pad::Cross}, {VK_RETURN, Pad::Cross}, {'T', Pad::Cross},
+                {VK_SPACE, Pad::Square}, {VK_XBUTTON2, Pad::Square},
+                {VK_TAB, Pad::L1}, {'Q', Pad::R1}, {'C', Pad::R3},
+                {VK_CONTROL, Pad::L3}, {VK_LCONTROL, Pad::L3}, {VK_RCONTROL, Pad::L3},
+                {'W', Pad::Up}, {'S', Pad::Down},
+                {VK_UP, Pad::Up}, {VK_DOWN, Pad::Down}, {VK_LEFT, Pad::Left}, {VK_RIGHT, Pad::Right}
+            };
+            for (const auto& [vk, button] : buttons) {
+                if (keys[vk]) pad.buttons |= button;
+            }
+            sampleMapZoom(pad, seconds);
+            const double mouseX = std::exchange(dx_, 0.0);
+            const double mouseY = std::exchange(dy_, 0.0);
+            constexpr double fullStickCountsPerSecond = 1800.0;
+            const double scale = stickMax / std::max(std::hypot(mouseX, mouseY),
+                                                     fullStickCountsPerSecond * std::max(seconds, 0.004));
+            pad.leftX = static_cast<int16_t>(std::lround(mouseX * scale));
+            pad.leftY = static_cast<int16_t>(std::lround(mouseY * scale));
             if (motion) *motion = {};
             return pad;
         }
@@ -217,7 +272,7 @@ public:
         if (touchpadHeld_ || touchpadTimeLeft_ > 0.0) pad.buttons |= Pad::Touchpad;
         if (keys[VK_CAPITAL]) pad.buttons |= Pad::L3 | Pad::R3;
         if (!tuningRadio || radioHoldSeconds_ >= menuHoldSeconds)
-            pad.buttons |= sampleScroll(seconds);
+            pad.buttons |= sampleScroll(seconds, tuningRadio);
         if (driving_) {
             pad.l2 = keys['S'] ? 255 : 0;
             pad.r2 = keys['W'] ? throttleByGear[throttleGear_ - 1] : 0;
@@ -257,21 +312,23 @@ public:
         const bool forward = driving_ ? keys[VK_NUMPAD8] || keys['I'] || keys[VK_LSHIFT] : keys['W'];
         const bool backward = driving_ ? keys[VK_NUMPAD5] || keys['K'] || keys[VK_LCONTROL] : keys['S'];
         const int y = int(backward) - int(forward);
-        constexpr int stickMax = 32767;
         constexpr int diagonal = 23170; // 32767 / sqrt(2)
         const int walk = x && y ? diagonal : stickMax;
         pad.leftX = static_cast<int16_t>(x * walk);
         pad.leftY = static_cast<int16_t>(y * walk);
 
-        const double rawX = std::exchange(dx_, 0.0);
-        const double rawY = std::exchange(dy_, 0.0);
-        if (loadout) {
-            // Send the same absolute stick direction on the L1 release that selects the slot.
-            pad.rightX = static_cast<int16_t>(std::lround(stickMax * loadoutX_ / loadoutRadius));
-            pad.rightY = static_cast<int16_t>(std::lround(stickMax * loadoutY_ / loadoutRadius));
+        if (loadout || (!driving_ && held_[VK_TAB])) {
+            // Keep the stick centered until the wheel opens, then hold the selection through L1 release.
+            if (loadout) {
+                pad.rightX = static_cast<int16_t>(std::lround(stickMax * loadoutX_ / loadoutRadius));
+                pad.rightY = static_cast<int16_t>(std::lround(stickMax * loadoutY_ / loadoutRadius));
+            }
+            if (driving_ || held_[VK_TAB]) dx_ = dy_ = 0.0;
             if (motion) *motion = {};
             return pad;
         }
+        const double rawX = std::exchange(dx_, 0.0);
+        const double rawY = std::exchange(dy_, 0.0);
         if (motion) *motion = {rawX, rawY};
         using Mode = remoteplay::MouseLookMode;
         const auto mode = driving_ ? Mode::Vehicle : (useFreeLook ? Mode::OnFoot : Mode::Aim);
@@ -295,6 +352,77 @@ public:
     }
 
 private:
+    static constexpr int stickMax = 32767;
+    enum class MapStep { Idle, Pause, Wait, Confirm, Menu, Close };
+    static constexpr double mapPausePressSeconds = 0.050;
+    static constexpr double mapConfirmDelaySeconds = 0.650;
+    static constexpr double mapActionPressSeconds = 0.080;
+    static constexpr std::array<unsigned, 4> mapExitKeys{'M', VK_ESCAPE, VK_BACK, VK_XBUTTON1};
+
+    void resetMapControls(bool preserveExitKeys = true) {
+        const auto held = held_;
+        held_.reset();
+        if (preserveExitKeys) {
+            // A key held while opening the map must not close it on a repeat.
+            for (const unsigned key : mapExitKeys) held_.set(key, held[key]);
+        }
+        pressed_.reset();
+        clearScroll();
+        touchpadHeld_ = touchpadPressed_ = false;
+        touchpadTimeLeft_ = 0.0;
+        radioHoldSeconds_ = loadoutHoldSeconds_ = 0.0;
+        loadoutX_ = loadoutY_ = dx_ = dy_ = 0.0;
+        partnerSolo_ = false;
+        partnerMinLeft_ = 0.0;
+        vehicleEntry_.cancel();
+    }
+
+    std::optional<std::uint32_t> sampleMapShortcut(double seconds) {
+        if (mapStep_ == MapStep::Idle) {
+            if (!pressed_['M']) return std::nullopt;
+            mapStep_ = MapStep::Pause;
+            mapStepTimeLeft_ = mapPausePressSeconds;
+            resetMapControls();
+            return Pad::Options;
+        }
+        if (mapStep_ == MapStep::Menu) {
+            if (!std::ranges::any_of(mapExitKeys, [this](unsigned key) { return pressed_[key]; }))
+                return std::nullopt;
+            mapStep_ = MapStep::Close;
+            mapStepTimeLeft_ = mapActionPressSeconds;
+            return Pad::Circle;
+        }
+
+        mapStepTimeLeft_ -= seconds;
+        if (mapStepTimeLeft_ <= 0.0) {
+            switch (mapStep_) {
+            case MapStep::Pause:
+                mapStep_ = MapStep::Wait;
+                mapStepTimeLeft_ += mapConfirmDelaySeconds - mapPausePressSeconds;
+                break;
+            case MapStep::Wait:
+                mapStep_ = MapStep::Confirm;
+                mapStepTimeLeft_ = mapActionPressSeconds;
+                break;
+            case MapStep::Confirm:
+                mapStep_ = MapStep::Menu;
+                resetMapControls();
+                break;
+            case MapStep::Close:
+                mapStep_ = MapStep::Idle;
+                resetMapControls(false);
+                break;
+            case MapStep::Idle:
+            case MapStep::Menu:
+                break;
+            }
+        }
+        if (mapStep_ == MapStep::Pause) return Pad::Options;
+        if (mapStep_ == MapStep::Confirm) return Pad::Cross;
+        if (mapStep_ == MapStep::Close) return Pad::Circle;
+        return 0; // Release the previous button even if another key is held.
+    }
+
     // The stream supplies controller inputs, so menu entry follows the game's default hold gesture.
     static constexpr double menuHoldSeconds = 0.50;
     static constexpr double loadoutRadius = 128.0;
@@ -316,13 +444,36 @@ private:
     double degreesPerCount() const { return 0.02 * lookSpeedPercent_ / 100.0; }
 
     void clearScroll() {
-        scrollCount_ = 0;
-        scrollRemainder_ = 0;
+        pendingScrollDelta_ = 0;
         scrollButton_ = 0;
         scrollTimeLeft_ = 0.0;
+        mapZoomRemainder_ = mapZoomSteps_ = mapZoomDirection_ = 0;
+        mapZoomTimeLeft_ = 0.0;
+        mapZoomDetentAge_ = mapZoomRepeatSeconds;
     }
 
-    std::uint32_t sampleScroll(double seconds) {
+    static constexpr double mapZoomRepeatSeconds = 0.160;
+
+    void sampleMapZoom(Pad& pad, double seconds) {
+        constexpr double perDetentSeconds = 0.075;
+        mapZoomDetentAge_ = std::min(mapZoomRepeatSeconds, mapZoomDetentAge_ + seconds);
+        mapZoomTimeLeft_ = std::max(0.0, mapZoomTimeLeft_ - seconds);
+        const int steps = std::exchange(mapZoomSteps_, 0);
+        if (steps != 0) {
+            const int direction = steps > 0 ? 1 : -1;
+            const bool repeating = std::abs(steps) > 1
+                || (direction == mapZoomDirection_ && mapZoomDetentAge_ < mapZoomRepeatSeconds);
+            mapZoomDirection_ = direction;
+            mapZoomDetentAge_ = 0.0;
+            mapZoomTimeLeft_ = repeating ? mapZoomRepeatSeconds : perDetentSeconds;
+        }
+        if (mapZoomTimeLeft_ > 0.0) {
+            if (mapZoomDirection_ > 0) pad.r2 = 255;
+            else pad.l2 = 255;
+        }
+    }
+
+    std::uint32_t sampleScroll(double seconds, bool tuningRadio) {
         constexpr double pulseSeconds = 0.040;
         scrollTimeLeft_ = std::max(0.0, scrollTimeLeft_ - seconds);
         if (scrollTimeLeft_ > 0.0) return scrollButton_;
@@ -331,10 +482,10 @@ private:
         if (scrollButton_) {
             scrollButton_ = 0;
             scrollTimeLeft_ = pulseSeconds;
-        } else if (scrollCount_ > 0) {
-            scrollButton_ = scrollQueue_.front();
-            std::shift_left(scrollQueue_.begin(), scrollQueue_.begin() + scrollCount_, 1);
-            --scrollCount_;
+        } else if (std::abs(pendingScrollDelta_) >= WHEEL_DELTA) {
+            const bool up = pendingScrollDelta_ > 0;
+            pendingScrollDelta_ += up ? -WHEEL_DELTA : WHEEL_DELTA;
+            scrollButton_ = tuningRadio ? (up ? Pad::L1 : Pad::R1) : (up ? Pad::Up : Pad::Down);
             scrollTimeLeft_ = pulseSeconds;
         }
         return scrollButton_;
@@ -368,6 +519,8 @@ private:
     }
 
     std::bitset<256> held_, pressed_;
+    MapStep mapStep_ = MapStep::Idle;
+    double mapStepTimeLeft_ = 0.0;
     double dx_ = 0;
     double dy_ = 0;
     double lastLookSeconds_ = 0.008;
@@ -378,11 +531,14 @@ private:
     double radioHoldSeconds_ = 0.0;
     double loadoutHoldSeconds_ = 0.0;
     double loadoutX_ = 0.0, loadoutY_ = 0.0;
-    std::array<Pad::Button, 8> scrollQueue_{};
-    std::size_t scrollCount_ = 0;
-    int scrollRemainder_ = 0;
+    int pendingScrollDelta_ = 0;
     std::uint32_t scrollButton_ = 0;
     double scrollTimeLeft_ = 0.0;
+    int mapZoomRemainder_ = 0;
+    int mapZoomSteps_ = 0;
+    int mapZoomDirection_ = 0;
+    double mapZoomTimeLeft_ = 0.0;
+    double mapZoomDetentAge_ = mapZoomRepeatSeconds;
     double touchpadTimeLeft_ = 0.0;
     bool touchpadPressed_ = false;
     bool touchpadHeld_ = false;
