@@ -1,0 +1,19 @@
+#pragma once
+#include <d3d12.h>
+
+namespace veyra::engine {
+// An optional display-only pass. On entry and return the source is a pixel SRV
+// and the target is an RTV. The viewport is the complete preview back buffer.
+class PreviewOverlay {
+public:
+    struct View {
+        float scaleX, scaleY, originX, originY;
+        unsigned width, height;
+    };
+    virtual ~PreviewOverlay() = default;
+    virtual void reset() = 0; // presenter has drained the old graph
+    virtual void drawFrame(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* source,
+                           D3D12_CPU_DESCRIPTOR_HANDLE target, unsigned commandSlot, unsigned slots,
+                           const View& view) = 0;
+};
+}

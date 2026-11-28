@@ -1837,6 +1837,12 @@ add_executable(veyra_sr_reconstruction_tests tests/integration/SrReconstructionT
       "${VEYRA_FIDELITYFX_ROOT}/bin/ffx_sdk/ffx_backend_dx12_x64.lib")
   endif()
   target_compile_features(veyra_engine PUBLIC cxx_std_20)
+  if(VEYRA_ENABLE_REMOTEPLAY)
+    veyra_add_compute_shader(veyra_shader_ps5_world_track Ps5WorldTrack)
+    veyra_add_graphics_shader_pair(veyra_shader_ps5_world_label Ps5WorldLabel)
+    add_dependencies(veyra_engine veyra_shader_ps5_world_track veyra_shader_ps5_world_label)
+    target_sources(veyra_engine PRIVATE src/engine/Ps5PromptCapture.cpp src/engine/Ps5PromptRecognizer.cpp src/engine/Ps5WorldPromptPass.cpp)
+  endif()
   target_sources(veyra_engine PRIVATE src/engine/VirtualCamera.cpp src/virtualcam/CameraRegistration.cpp)
   target_link_libraries(veyra_engine PUBLIC veyra_virtualcam_transport advapi32)
   # On-screen text for live translation: OCR reading logic (portable, ported from

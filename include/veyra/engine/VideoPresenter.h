@@ -14,6 +14,7 @@
 #include "veyra/engine/PresentCapture.h"
 #include "veyra/engine/DisplayStateService.h"
 #include "veyra/engine/FullscreenFrameStats.h"
+#include "veyra/engine/PreviewOverlay.h"
 #include <chrono>
 #include <array>
 #include <optional>
@@ -25,6 +26,7 @@ class VideoPresenter {
 public:
     // Live recording hook; the object must outlive every present() call.
     void setCapture(PresentCapture* capture){capture_=capture;}
+    void setPreviewOverlay(std::unique_ptr<PreviewOverlay> overlay){overlay_=std::move(overlay);}
     // Shared refresh/VRR states (the engine's); must outlive the presenter.
     void setDisplayStates(DisplayStateService* states){displayStates_=states;}
     ~VideoPresenter(){close();}
@@ -159,6 +161,7 @@ private:
     int displayCompositionMode_=-1;
     bool providerOwnedPresentation_=false;
     PresentCapture* capture_=nullptr;
+    std::unique_ptr<PreviewOverlay> overlay_;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> presentationQueue_;
     Microsoft::WRL::ComPtr<ID3D12Fence> presentationFence_;
     HANDLE presentationEvent_=nullptr;

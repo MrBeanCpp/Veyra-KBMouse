@@ -31,6 +31,9 @@
 #include "veyra/engine/LiveRecorder.h"
 #include "veyra/engine/VirtualCamera.h"
 #include "veyra/engine/ScreenTextCapture.h"
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+#include "veyra/engine/Ps5PromptCapture.h"
+#endif
 #include "veyra/engine/DisplayStateService.h"
 namespace veyra::source { struct RemotePlayConnectDesc; class RemotePlaySessionSource; struct MoonlightConnectDesc; class MoonlightSessionSource; struct XboxConnectDesc; class XboxSessionSource; }
 namespace veyra::remoteplay { struct ControllerState;struct ControllerFeedback; struct MouseLookDelta; }
@@ -256,6 +259,7 @@ public:
     void remotePlayController(const remoteplay::ControllerState&, remoteplay::HostTime aimSweep,
                               const remoteplay::MouseLookDelta* look = nullptr);
     void setRemotePlayTouchpadPressOnly(bool enabled){remotePlayTouchpadPressOnly_=enabled;}
+    Ps5PromptCapture& ps5Prompts() { return ps5Prompts_; }
     void remotePlayLoginPin(std::string);
     // PS5 手柄控制 beside a capture card: a controller-only Remote Play session
     // (the console's keepalive video and audio are dropped on receipt). Start and
@@ -377,7 +381,13 @@ private:
     std::unique_ptr<VirtualCamera> virtualCamera_=std::make_unique<VirtualCamera>();
     std::unique_ptr<ScreenTextCapture> screenText_=std::make_unique<ScreenTextCapture>();
     PresentCaptureFanout outputCaptures_{*virtualCamera_,*screenText_};
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    Ps5PromptCapture ps5Prompts_;
+    PresentCaptureFanout previewCaptures_{outputCaptures_, ps5Prompts_};
+    PresentCaptureFanout captures_{recordingCaptures_, previewCaptures_};
+#else
     PresentCaptureFanout captures_{recordingCaptures_,outputCaptures_};
+#endif
     // Declared before worker_: it outlives the engine thread's presenters.
     DisplayStateService displayStates_;
     std::thread worker_;

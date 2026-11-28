@@ -269,7 +269,7 @@ bool syncVideoGeometry(QQuickWindow* window, QQuickItem* host) {
     return placed != 0;
 }
 
-struct Cover { QRectF rect; qreal radius = 0; };
+struct Cover { QRectF rect; qreal radius = 0; bool exactPixels = false; };
 
 // cineIn (pages.css @keyframes cineIn, plan M21): the stage is clipped with
 // inset(12% 0 12% 0) and expands to inset(0). The picture is a native window, so
@@ -314,7 +314,7 @@ void collectCovers(QQuickItem* item, QList<Cover>& out) {
         // Scale is folded into the scene rect; the corner radius scales with it.
         const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
         const qreal s = item->width() > 0 ? r.width() / item->width() : 1.0;
-        out << Cover{r, item->property("coverRadius").toReal() * s};
+        out << Cover{r, item->property("coverRadius").toReal() * s, item->property("exactVideoCover").toBool()};
     }
     for (QQuickItem* child : item->childItems()) collectCovers(child, out);
 }
@@ -349,9 +349,14 @@ void syncVideoCovers(QQuickWindow* window, QQuickItem* host, qreal inset) {
     QList<QRect> holes;       // x, y, w, h; the radius rides along as a fifth rect
     for (const Cover& c : covers) {
         const QRectF local = c.rect.translated(-origin);
-        holes << QRect(int(std::floor(local.left() * dpr)), int(std::floor(local.top() * dpr)),
-                       int(std::ceil(local.width() * dpr)) + 1, int(std::ceil(local.height() * dpr)) + 1);
-        holes << QRect(0, 0, int(std::round(c.radius * dpr * 2)), 0);
+        if (c.exactPixels) {
+            const int x = qRound(local.left() * dpr), y = qRound(local.top() * dpr);
+            holes << QRect(x, y, qRound(local.right() * dpr) - x, qRound(local.bottom() * dpr) - y);
+        } else {
+            holes << QRect(int(std::floor(local.left() * dpr)), int(std::floor(local.top() * dpr)),
+                           int(std::ceil(local.width() * dpr)) + 1, int(std::ceil(local.height() * dpr)) + 1);
+        }
+        holes << QRect(0, 0, int(std::round(c.radius * dpr * 2)), int(c.exactPixels));
     }
     // cineIn rides along as a marker entry so one cache covers both, and the last
     // entry keeps its steadiness on a scene that renders without moving either.
@@ -404,8 +409,11 @@ void syncVideoCovers(QQuickWindow* window, QQuickItem* host, qreal inset) {
     for (qsizetype i = 0; i + 1 < holes.size(); i += 2) {
         const QRect& hole = holes[i];
         const int d = holes[i + 1].width();
-        HRGN cut = d > 0 ? CreateRoundRectRgn(hole.left(), hole.top(), hole.left() + hole.width() + 1,
-                                              hole.top() + hole.height() + 1, d, d)
+        const bool exact = holes[i + 1].height() != 0;
+        const int right = hole.left() + hole.width(), bottom = hole.top() + hole.height();
+        HRGN cut = exact && d == hole.width() && d == hole.height()
+                         ? CreateEllipticRgn(hole.left(), hole.top(), right, bottom)
+                   : d > 0 ? CreateRoundRectRgn(hole.left(), hole.top(), right + !exact, bottom + !exact, d, d)
                          : CreateRectRgn(hole.left(), hole.top(), hole.left() + hole.width(), hole.top() + hole.height());
         CombineRgn(region, region, cut, RGN_DIFF);
         DeleteObject(cut);

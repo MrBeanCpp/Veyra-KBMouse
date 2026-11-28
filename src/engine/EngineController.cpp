@@ -1,4 +1,7 @@
 #include "veyra/engine/EngineController.h"
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+#include "veyra/engine/Ps5WorldPromptPass.h"
+#endif
 #include "veyra/sink/AudioGain.h"
 #include "veyra/engine/BufferingGate.h"
 #include "veyra/engine/PlaybackRate.h"
@@ -573,7 +576,13 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
     CapturePreviewWindow capturePreviewWindow;
     HWND provisionalCaptureSurface=nullptr;
     auto presenter=std::make_unique<VideoPresenter>();
-    presenter->setCapture(&captures_);presenter->setDisplayStates(&displayStates_);
+    const auto bindPreview=[&] {
+        presenter->setCapture(&captures_);presenter->setDisplayStates(&displayStates_);
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+        presenter->setPreviewOverlay(std::make_unique<Ps5WorldPromptPass>(ps5Prompts_));
+#endif
+    };
+    bindPreview();
     auto& coreCache=gpu->core;auto& recentGraphCache=gpu->recent;auto& graph=gpu->graph;
     CaptureGraphPreparation capturePreparation;
     auto& graphBytes=gpu->graphBytes;auto cacheBudgetPolledAt=Clock::now();
@@ -2741,7 +2750,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                         graph=std::move(prepared.graph);
                         if(prepared.presenter){
                             std::swap(presenter,prepared.presenter);
-                            presenter->setCapture(&captures_);presenter->setDisplayStates(&displayStates_);
+                            bindPreview();
                             presenterGeneration=0;
                             provisionalCaptureSurface=nullptr;
                         }else if(!openPreparedPresenter(startupRequest->selected,false,std::move(prepared.opening))||

@@ -14,6 +14,7 @@ VSubGroup 1.0 VSubGroup.qml
 DialogHost 1.0 DialogHost.qml
 StreamHud 1.0 StreamHud.qml
 Ps5InputGuide 1.0 Ps5InputGuide.qml
+Ps5PromptOverlay 1.0 Ps5PromptOverlay.qml
 VBackdrop 1.0 VBackdrop.qml
 VAccentFill 1.0 VAccentFill.qml
 DuskIntro 1.0 DuskIntro.qml

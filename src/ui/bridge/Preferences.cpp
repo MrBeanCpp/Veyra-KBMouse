@@ -225,7 +225,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "magewellLowLatency", "blackmagicNativeCapture", "captureShowAllFrameRates", "cinePillHidden", "exportStopsPlayback", "obsGameCapture", "autoResume", "fullscreenMemoryProtection", "prewarmEnhancement", "hdrFgCompatibility", "computeOnMonitorGpu", "deinterlace", "networkAutoReconnect",
                                    // 设置 → 外观 → 启动动画 / 启动音乐 / 剔除遮罩（2.1.9）
                                    "introAnimation", "introMusic", "exclusionOverlay", "fullscreenFrameStats",
-                                   "ps5KeyboardMouseEnabled", "ps5PrecisionSmoothing", "ps5KeyboardMouseLastDriving"};
+                                   "ps5KeyboardMouseEnabled", "ps5PrecisionSmoothing", "ps5PromptIcons", "ps5KeyboardMouseLastDriving"};
     QVariant stored;
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     if (key == QLatin1String("ps5LookRates")) {

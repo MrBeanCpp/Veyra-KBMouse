@@ -30,13 +30,25 @@ public:
         std::optional<remoteplay::MouseLookDelta> lookDelta;
     };
 
-    void key(unsigned vk, bool down) {
+    void key(unsigned vk, bool down, bool dialogueVisible = false) {
         if (vk == 'H') {
             held_.set('H', down && !calibration.active() && !lowCalibration.active());
             dx_ = dy_ = 0;
             return;
         }
         if (vk >= 256 || calibration.active() || lowCalibration.active()) return;
+        if (vk == 'R' || vk == 'F') {
+            const auto choice = vk == 'R' ? Pad::Square : Pad::Circle;
+            if (dialogueHeld_ & choice) {
+                if (!down) dialogueHeld_ &= ~choice;
+                return;
+            }
+            if (down && !held_[vk] && dialogueVisible && focusHeld() && !mapShortcutActive()) {
+                dialogueHeld_ |= choice;
+                dialoguePressed_ |= choice;
+                return;
+            }
+        }
         if (mapShortcutActive()) {
             if (down && !held_[vk]) pressed_.set(vk);
             held_.set(vk, down);
@@ -177,6 +189,7 @@ public:
         driving_ = driving;
     }
     bool driving() const { return driving_; }
+    bool focusHeld() const { return held_[VK_RBUTTON]; }
     bool mapMenu() const { return mapStep_ == MapStep::Menu || mapStep_ == MapStep::Close; }
     bool mapShortcutActive() const { return mapStep_ != MapStep::Idle; }
     int throttleGear() const { return throttleGear_; }
@@ -246,6 +259,8 @@ public:
 
         // Preserve a press even if it was released between two controller ticks.
         const bool useFreeLook = freeLook();
+        pad.buttons |= std::exchange(dialoguePressed_, 0u);
+        if (focusHeld()) pad.buttons |= dialogueHeld_;
         const auto keys = held_ | pressed_;
         const bool tuningRadio = driving_ && held_['Q'];
         if (tuningRadio && !pressed_['Q'])
@@ -361,6 +376,7 @@ private:
 
     void resetMapControls(bool preserveExitKeys = true) {
         const auto held = held_;
+        dialogueHeld_ = dialoguePressed_ = 0;
         held_.reset();
         if (preserveExitKeys) {
             // A key held while opening the map must not close it on a repeat.
@@ -495,6 +511,7 @@ private:
         // Carry physical movement holds into the driving mapping on automatic entry.
         // Options has the same meaning in both modes.
         const auto previousHeld = held_;
+        dialogueHeld_ = dialoguePressed_ = 0;
         const bool optionsPressed = confirmedEntry && pressed_[VK_ESCAPE];
         held_.reset();
         held_.set(VK_MBUTTON, previousHeld[VK_MBUTTON]);
@@ -519,6 +536,7 @@ private:
     }
 
     std::bitset<256> held_, pressed_;
+    std::uint32_t dialogueHeld_ = 0, dialoguePressed_ = 0;
     MapStep mapStep_ = MapStep::Idle;
     double mapStepTimeLeft_ = 0.0;
     double dx_ = 0;

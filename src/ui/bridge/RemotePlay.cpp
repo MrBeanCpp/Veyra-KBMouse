@@ -1,5 +1,8 @@
 // QML bridge: RemotePlay responsibilities.
 #include "../QmlPlayerBridge_p.h"
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+#include "veyra/engine/Ps5PromptRecognizer.h"
+#endif
 
 namespace veyra::ui {
 // --- PS5 Remote Play (P4-e) ---------------------------------------------------
@@ -227,6 +230,58 @@ int QmlPlayerBridge::ps5KeyboardMouseThrottleGear() const {
     return 3;
 #endif
 }
+void QmlPlayerBridge::setPs5PromptRecognition(bool enabled) {
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    if (enabled && ps5KeyboardMouseCaptured()) {
+        impl_->engine.ps5Prompts().setEnabled(true, [this] {
+            QMetaObject::invokeMethod(this, &QmlPlayerBridge::ps5PromptFrame, Qt::QueuedConnection);
+        });
+    } else impl_->engine.ps5Prompts().setEnabled(false);
+#else
+    (void)enabled;
+#endif
+}
+QVariantList QmlPlayerBridge::ps5PromptLabels(qreal width, qreal height) const {
+    QVariantList labels;
+#ifdef VEYRA_ENABLE_REMOTEPLAY
+    if (!ps5KeyboardMouseCaptured() || width <= 0 || height <= 0) return labels;
+    const auto& i = *impl_;
+    using Mapping = engine::Ps5PromptCapture::Mapping;
+    const bool map = i.ps5KeyboardMouse.mapMenu();
+    const bool driving = !map && i.ps5KeyboardMouse.driving();
+    const auto mode = map ? Mapping::Map : driving ? Mapping::Driving : Mapping::OnFoot;
+    impl_->engine.ps5Prompts().setMapping(mode);
+    const auto hints = i.engine.ps5Prompts().consumeForUi();
+    if (!hints.count) return labels;
+    const auto& size = i.snapshot.metrics.resolution.output;
+    auto view = i.engine.previewView();
+    if (view.quarterTurns() != 0) return labels;
+    const auto [rw, rh] = view.renderedSize(float(width), float(height), float(size.width), float(size.height));
+    if (rw <= 0 || rh <= 0) return labels;
+    using namespace engine::ps5prompts;
+    for (std::size_t j = 0; j < hints.count; ++j) {
+        const auto& hint = hints.items[j];
+        if (hint.floating) continue; // World labels are drawn into the current presentation frame.
+
+        const bool dialogue = !map && i.ps5KeyboardMouse.focusHeld() && hints.dialogueChoice(hint);
+        const auto binding = keyFor(hint.button,mode,dialogue);
+        if (binding == Key::None) continue;
+        const QString key = QString::fromUtf8(keyName(binding));
+        const auto x = .5 + (hint.x - view.centerX) * rw / width;
+        const auto y = .5 + (hint.y - view.centerY) * rh / height;
+        if (x < 0 || x > 1 || y < 0 || y > 1) continue;
+        labels.push_back(QVariantMap{{QStringLiteral("x"), x}, {QStringLiteral("y"), y},
+            {QStringLiteral("pad"), hint.diameter * rh / height}, {QStringLiteral("key"), key},
+            {QStringLiteral("floating"), hint.floating}, {QStringLiteral("faceRgb"), hint.faceRgb},
+            {QStringLiteral("shoulder"), hint.button == Button::L1 || hint.button == Button::R1
+                || hint.button == Button::L2 || hint.button == Button::R2}});
+    }
+#else
+    (void)width;
+    (void)height;
+#endif
+    return labels;
+}
 bool QmlPlayerBridge::ps5KeyboardMouseReady() const {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     const auto& i = *impl_;
@@ -405,7 +460,7 @@ bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
         i.ps5KeyboardMouse.restoreDrivingMode(i.prefBool("ps5KeyboardMouseLastDriving", false));
         i.ps5InputCapture = std::make_unique<Ps5InputCapture>(i.ps5KeyboardMouse, [this](Ps5CalibrationKey key) {
             return canCalibratePs5Look(key);
-        });
+        }, [this] { return impl_->engine.ps5Prompts().latest().hasDialogueChoices(); });
         connect(this, &QmlPlayerBridge::mediaOpenRequested, i.ps5InputCapture.get(),
                 [capture = i.ps5InputCapture.get()] { capture->capture(false); });
         connect(i.ps5InputCapture.get(), &StreamInputCapture::capturedChanged, this, [this](bool captured) {

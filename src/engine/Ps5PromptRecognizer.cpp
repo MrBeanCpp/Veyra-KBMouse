@@ -1,0 +1,649 @@
+#include "veyra/engine/Ps5PromptRecognizer.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace veyra::engine::ps5prompts {
+namespace {
+struct Glyph {
+    Button button;
+    const char *levels;
+};
+constexpr Glyph glyphs[] = {
+#include "Ps5PromptGlyphs.inc"
+};
+constexpr bool directions(Button b) { return b == Button::DpadVertical || b == Button::DpadHorizontal; }
+
+struct Box {
+    int x, y, w, h;
+}; // In the cropped region.
+int at(GrayRegion r, int x, int y) { return r.pixels[y * r.stride + x]; }
+
+// GTA shades the paper and ink together as an actor passes in front. A printed
+// line still has lighter pixels on both sides, even across that exposure seam.
+bool outlinedAction(GrayRegion image, Box box, Button &button) {
+    const int d = (box.w + box.h) / 2, cx = box.x + box.w/2, cy = box.y + box.h/2;
+    const int margin = (d*6+9)/10 + 2;
+    if (std::abs(box.w-box.h) > d/8 || cx < margin || cy < margin ||
+        cx+margin >= image.rect.width || cy+margin >= image.rect.height) return false;
+    struct Point { float x, y; };
+    static constexpr Point rim[]{{1,0},{.707f,.707f},{0,1},{-.707f,.707f},
+                                  {-1,0},{-.707f,-.707f},{0,-1},{.707f,-.707f}};
+    const auto read = [&](float x, float y) { return at(image, cx+std::lround(x), cy+std::lround(y)); };
+    int border = 0;
+    for (auto p : rim)
+        border += read(p.x*d*.42f,p.y*d*.42f) > read(p.x*d*.55f,p.y*d*.55f)+24;
+    if (border < 5) return false;
+    static constexpr Point triangle[]{{0,-.30f},{.32f,.24f},{-.32f,.24f}};
+    static constexpr Point square[]{{-.25f,-.25f},{.25f,-.25f},{.25f,.25f},{-.25f,.25f}};
+    const auto printed = [&](const auto& corners, int shiftX, int shiftY) {
+        for (unsigned i=0; i<std::size(corners); ++i) {
+            const auto a=corners[i], b=corners[(i+1)%std::size(corners)];
+            const float dx=b.x-a.x, dy=b.y-a.y, normal=d/std::hypot(dx,dy);
+            const float nx=-dy*normal, ny=dx*normal;
+            int votes=0;
+            for (float t : {.28f,.50f,.72f}) {
+                const float x=(a.x+t*dx)*d+shiftX, y=(a.y+t*dy)*d+shiftY;
+                const int ink=std::min({read(x,y),read(x+.025f*nx,y+.025f*ny),read(x-.025f*nx,y-.025f*ny)});
+                const int paper=std::min(read(x+.107f*nx,y+.107f*ny),read(x-.107f*nx,y-.107f*ny));
+                votes += paper-ink >= 44;
+            }
+            if (votes<2) return false;
+        }
+        return true;
+    };
+    // Connected components use a two-pixel grid at 1440p. Cover its four
+    // subpixel phases as well as the rounded center.
+    for (Point offset : {Point{0,0}, {-1,-1}, {1,-1}, {-1,1}, {1,1}}) {
+        const bool tri = printed(triangle,int(offset.x),int(offset.y));
+        const bool sq = printed(square,int(offset.x),int(offset.y));
+        if (tri && sq) return false;
+        if (tri || sq) { button = tri ? Button::Triangle : Button::Square; return true; }
+    }
+    return false;
+}
+
+// Refine the coarse component using opposite edges of the native white face.
+// Three cross-sections keep a single compression artifact from shifting the center.
+float faceCenter(GrayRegion image, Box box, bool horizontal, int step) {
+    const int base = horizontal ? box.x : box.y, length = horizontal ? box.w : box.h;
+    const int limit = horizontal ? image.rect.width : image.rect.height;
+    const int mid = horizontal ? box.y + box.h / 2 : box.x + box.w / 2;
+    const int spread = std::max(1, length / 9);
+    float centers[3];
+    for (int i = 0; i < 3; ++i) {
+        const int line = mid + (i - 1) * spread;
+        const auto pixel = [&](int p) { return horizontal ? at(image, p, line) : at(image, line, p); };
+        const auto edge = [&](int predicted, int sign) {
+            int best = predicted, strength = 32;
+            for (int k = std::max(1, predicted - step - 1); k <= std::min(limit - 1, predicted + step + 1); ++k) {
+                const int contrast = sign * (pixel(k) - pixel(k - 1));
+                if (contrast > strength) { strength = contrast; best = k; }
+            }
+            return best;
+        };
+        centers[i] = .5f * (edge(base, 1) + edge(base + length, -1));
+    }
+    std::sort(std::begin(centers), std::end(centers));
+    return centers[1];
+}
+
+uint32_t faceColor(GrayRegion image, const Hint &hint, int w, int h, const Hint *prior) {
+    if (directions(hint.button)) return hint.faceRgb;
+    const int cx = std::lround(hint.x * w) - image.rect.x, cy = std::lround(hint.y * h) - image.rect.y;
+    const float spacing = hint.diameter * h * .14f;
+    struct Sample { int light; uint32_t rgb; };
+    std::array<Sample, 25> samples;
+    for (int i = 0; i < 25; ++i) {
+        const int x = std::clamp(cx + int(std::lround((i % 5 - 2) * spacing)), 0, image.rect.width - 1);
+        const int y = std::clamp(cy + int(std::lround((i / 5 - 2) * spacing)), 0, image.rect.height - 1);
+        const int light = at(image, x, y);
+        uint32_t rgb = light * 0x010101u;
+        if (image.color) {
+            const auto *v = image.color + y * image.colorPitch + x * 4;
+            rgb = (uint32_t(v[image.bgra ? 2 : 0]) << 16) | (uint32_t(v[1]) << 8) | v[image.bgra ? 0 : 2];
+        }
+        samples[i] = {light, rgb};
+    }
+    // The upper quartile selects the face paint over the dark printed symbol.
+    auto selected = samples.begin() + 18;
+    std::nth_element(samples.begin(), selected, samples.end(), [](auto a, auto b) { return a.light < b.light; });
+    int red = 0, green = 0, blue = 0, count = 0;
+    for (auto [light, rgb] : samples) {
+        if (std::abs(light - selected->light) > 3) continue;
+        red += (rgb >> 16) & 255; green += (rgb >> 8) & 255; blue += rgb & 255;
+        ++count;
+    }
+    red = (red + count/2) / count;
+    green = (green + count/2) / count;
+    blue = (blue + count/2) / count;
+    if (prior && std::abs(red - int(prior->faceRgb >> 16)) <= 2 &&
+        std::abs(green - int((prior->faceRgb >> 8) & 255)) <= 2 && std::abs(blue - int(prior->faceRgb & 255)) <= 2)
+        return prior->faceRgb;
+    return (red << 16) | (green << 8) | blue;
+}
+
+bool classify(GrayRegion image, Box box, bool pair, bool world, const Button *tracked, Button &button) {
+    // Ignore corners outside the badge. Local normalization preserves gray ink at compressed edges.
+    std::array<int, std::size(glyphs)> errors;
+    errors.fill(4096);
+    const int stride = image.stride;
+    for (int shiftY : {0, -1, 1})
+        for (int shiftX : {0, -1, 1}) {
+            int ink[144], lo = 255, hi = 0;
+            // Different sampling phases arise from scaling and subpixel camera motion.
+            int xs[12], fx[12];
+            for (int col = 0; col < 12; ++col) {
+                const int u = (84 + (2 * col + 1) * 43) * box.w * 16 / 1200 - 8 + shiftX * 12;
+                xs[col] = std::clamp(box.x + (u >> 4), 0, image.rect.width - 2);
+                fx[col] = u & 15;
+            }
+            for (int row = 0; row < 12; ++row) {
+                const int v = (84 + (2 * row + 1) * 43) * box.h * 16 / 1200 - 8 + shiftY * 12;
+                const auto *line =
+                    image.pixels + std::clamp(box.y + (v >> 4), 0, image.rect.height - 2) * stride;
+                for (int col = 0; col < 12; ++col) {
+                    const auto *pixel = line + xs[col];
+                    const int f = fx[col], g = v & 15;
+                    const int top = pixel[0] * (16 - f) + pixel[1] * f;
+                    const int bottom = pixel[stride] * (16 - f) + pixel[stride + 1] * f;
+                    const int value = (top * (16 - g) + bottom * g + 128) >> 8;
+                    ink[row * 12 + col] = value;
+                    lo = std::min(lo, value);
+                    hi = std::max(hi, value);
+                }
+            }
+            if (hi - lo < 32) continue;
+            const int scale = 3840 / (hi - lo);
+            int localInk[144], low[4]{255,255,255,255}, high[4]{};
+            if (world) {
+                for (int idx=0; idx<144; ++idx) {
+                    const int dx=2*(idx%12)-11, dy=2*(idx/12)-11;
+                    if (dx*dx+dy*dy>166) continue;
+                    const int q=(dx>0)+2*(dy>0);
+                    low[q]=std::min(low[q],ink[idx]);
+                    high[q]=std::max(high[q],ink[idx]);
+                }
+            }
+            // A foreground character can dim only part of the button. Each quadrant
+            // must retain both face and ink before it may establish a local exposure.
+            const bool shaded = world && *std::max_element(low,low+4)-lo+hi-*std::min_element(high,high+4)>36 &&
+                high[0]-low[0]>32 && high[1]-low[1]>32 && high[2]-low[2]>32 && high[3]-low[3]>32;
+            int localScale[4]{};
+            if (shaded)
+                for (int q=0;q<4;++q) localScale[q]=3840/(high[q]-low[q]);
+            for (int idx=0;idx<144;++idx) {
+                const int q=(idx%12>=6)+2*(idx/12>=6);
+                if (shaded) localInk[idx]=((ink[idx]-low[q])*localScale[q]+128)>>8;
+                ink[idx]=((ink[idx]-lo)*scale+128)>>8;
+            }
+            for (unsigned k = 0; k < std::size(glyphs); ++k) {
+                const auto &glyph = glyphs[k];
+                if (directions(glyph.button) != pair) continue;
+                if (world && glyph.button != Button::Triangle && glyph.button != Button::Cross &&
+                    glyph.button != Button::Circle && glyph.button != Button::Square)
+                    continue;
+                const bool bumper = glyph.button == Button::R1 || glyph.button == Button::L1;
+                if (!pair && bumper != (box.h < box.w * .86f)) continue;
+                int error = 0, localError = 16;
+                for (int idx = 0; idx < 144; ++idx) {
+                    const int dx = 2 * (idx % 12) - 11, dy = 2 * (idx / 12) - 11;
+                    if (dx * dx + dy * dy > 166) continue;
+                    const char c = glyph.levels[idx];
+                    const int expected=c <= '9' ? c - '0' : c - 'a' + 10;
+                    error += std::abs(ink[idx] - expected);
+                    if (shaded) localError+=std::abs(localInk[idx]-expected);
+                }
+                if (shaded) error=std::min(error,localError);
+                errors[k] = std::min(errors[k], error);
+                // A familiar, near-exact fingerprint at the predicted location needs no second search.
+                if (tracked && glyph.button == *tracked && error < 95) {
+                    button = *tracked;
+                    return true;
+                }
+            }
+        }
+    const auto best = std::min_element(errors.begin(), errors.end());
+    button = glyphs[best - errors.begin()].button;
+    const int score = *best;
+    // The runner-up must be a different button, including with multiple L2 appearances.
+    for (unsigned k = 0; k < std::size(glyphs); ++k)
+        if (glyphs[k].button == button) errors[k] = 4096;
+    return score <= (world ? 215 : 275) && *std::min_element(errors.begin(), errors.end()) - score >= 52;
+}
+
+Rect bounds(int x0, int y0, int x1, int y1, int w, int h) {
+    x0 = std::clamp(x0, 0, w);
+    y0 = std::clamp(y0, 0, h);
+    x1 = std::clamp(x1, x0, w);
+    y1 = std::clamp(y1, y0, h);
+    return {x0, y0, x1 - x0, y1 - y0};
+}
+// World actions normally print a label or a status icon to the right of the face.
+// Only consult this heuristic in the overlap with the fixed menu search strip.
+bool hasRightLabel(GrayRegion image, Box box) {
+    const int step = std::max(1, box.h / 12);
+    const int from = box.x + box.w + step;
+    const int to = std::min(image.rect.width, from + box.w * 2);
+    unsigned edges = 0;
+    for (int y = box.y + box.h/4; y < box.y + 3*box.h/4; y += step) {
+        for (int x = from + step; x < to; x += step) {
+            if (at(image,x,y) > 170 && at(image,x,y) - at(image,x-step,y) > 85 && ++edges >= 5) return true;
+        }
+    }
+    return false;
+}
+bool samePosition(const Hint &a, const Hint &b) {
+    const float tolerance = a.diameter * .52f;
+    return std::abs(a.x - b.x) < tolerance && std::abs(a.y - b.y) < tolerance;
+}
+
+} // namespace
+
+bool Hints::dialogueChoice(const Hint &hint) const {
+    if (hint.floating || hint.x < .82f || (hint.button != Button::Square && hint.button != Button::Circle))
+        return false;
+    // The NPC focus badge sits below the choices. Other menus reuse Square and Circle.
+    for (unsigned i = 0; i < count; ++i) {
+        const auto &anchor = items[i];
+        if (anchor.floating || anchor.button != Button::L2 || std::abs(anchor.x - hint.x) > .012f) continue;
+        const float gap = (anchor.y - hint.y) / hint.diameter;
+        if (hint.button == Button::Square ? gap > 3.4f && gap < 5.6f : gap > 1.6f && gap < 3.3f)
+            return true;
+    }
+    return false;
+}
+
+bool Hints::hasDialogueChoices() const {
+    return std::any_of(items.begin(), items.begin() + count, [this](const Hint &h) { return dialogueChoice(h); });
+}
+
+bool Hints::sameFixedLabels(const Hints &other) const {
+    unsigned a = 0, b = 0;
+    for (;;) {
+        while (a < count && items[a].floating) ++a;
+        while (b < other.count && other.items[b].floating) ++b;
+        if (a == count || b == other.count) return a == count && b == other.count;
+        if (items[a++] != other.items[b++]) return false;
+    }
+}
+
+Rect fixedRegion(int w, int h, const Hints &previous) {
+    int l = w, t = h, r = 0, b = 0;
+    for (unsigned i = 0; i < previous.count; ++i) {
+        const auto &hint = previous.items[i];
+        if (hint.floating) continue;
+        const int x = std::lround(hint.x * w), y = std::lround(hint.y * h);
+        const int pad = std::max(12, int(hint.diameter * h * 1.65f));
+        // A second action can appear one menu row above or below a held trigger.
+        const int verticalPad = x > .94f*w ? pad + int(hint.diameter*h) : pad;
+        l = std::min(l, x - pad);
+        t = std::min(t, y - verticalPad);
+        r = std::max(r, x + pad);
+        b = std::max(b, y + verticalPad);
+    }
+    if (l < r) return bounds(l, t, r, b, w, h);
+    return bounds(int(.74 * w), int(.43 * h), w, h, w, h);
+}
+
+Rect worldRegion(int w, int h, const Hints &previous) {
+    const int pad = std::max(24, h / 10);
+    int l = w, t = h, r = 0, b = 0;
+    for (unsigned i = 0; i < previous.count; ++i) {
+        const auto &hint = previous.items[i];
+        if (!hint.floating) continue;
+        const int x = std::lround(hint.x * w), y = std::lround(hint.y * h);
+        l = std::min(l, x - pad);
+        t = std::min(t, y - pad);
+        r = std::max(r, x + pad);
+        b = std::max(b, y + pad);
+    }
+    if (l < r) return bounds(l, t, r, b, w, h);
+    return bounds(int(.10 * w), int(.20 * h), int(.94 * w), int(.93 * h), w, h);
+}
+
+ScanPlan ScanScheduler::next(Time now, int w, int h, const Hints &previous) {
+    using namespace std::chrono_literals;
+    if (!previous.count && now < nextIdle_ && now < nextDiscovery_) return {};
+    nextIdle_ = now + 55ms;
+    const bool discover = now >= nextDiscovery_;
+    if (discover) nextDiscovery_ = now + 120ms;
+    bool menu = false, world = false;
+    for (unsigned i = 0; i < previous.count; ++i) {
+        if (previous.items[i].floating)
+            world = true;
+        else
+            menu = true;
+    }
+    const auto &search = discover ? Hints{} : previous;
+    auto objectArea = discover || world ? worldRegion(w,h,search) : Rect{};
+    if (discover && world) {
+        const auto tracked = worldRegion(w,h,previous);
+        objectArea = bounds(std::min(objectArea.x,tracked.x), std::min(objectArea.y,tracked.y),
+            std::max(objectArea.x+objectArea.width,tracked.x+tracked.width),
+            std::max(objectArea.y+objectArea.height,tracked.y+tracked.height), w,h);
+    }
+    return {discover || menu || !world ? fixedRegion(w, h, search) : Rect{}, objectArea};
+}
+
+void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result, int dimCutoff) {
+    if (!image.pixels || image.rect.width < 8 || image.rect.height < 8) return;
+    const int step = std::max(1, h / 700);
+    // A zero border allows four-neighbour walks without a bounds check for each pixel.
+    const int nx = (image.rect.width - 1) / step + 1, ny = (image.rect.height - 1) / step + 1;
+    const int pitch = nx + 2;
+    mask_.assign(std::size_t(pitch) * (ny + 2), 0);
+    for (int y = 0; y < ny; ++y) {
+        auto *dst = mask_.data() + (y + 1) * pitch + 1;
+        const auto *src = image.pixels + y * step * image.stride;
+        const int first = !world && image.rect.y + y * step < h * .915f
+                              ? std::clamp((int(w * .88f) - image.rect.x) / step, 0, nx)
+                              : 0;
+        // Separate face exposures in one component pass. A single low cutoff
+        // would join a bright trigger plate to its darker progress ring.
+        const int bright = world ? 134 : 156;
+        for (int x = first; x < nx; ++x) {
+            const int light = src[x * step];
+            dst[x] = dimCutoff ? light >= dimCutoff :
+                world ? uint8_t((light >= 60) + (light >= bright)) : light >= bright;
+        }
+    }
+    const int unit = std::max(10, int(std::lround(h * .025)));
+    const auto append = [&](Box box, bool pair) {
+        Button button{};
+        if (result.count >= result.items.size()) return;
+        const int cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+        const float x = float(cx + image.rect.x) / w, y = float(cy + image.rect.y) / h;
+        if (dimCutoff && std::any_of(result.items.begin(), result.items.begin() + result.count,
+                [&](const Hint& item) { return std::abs(item.x-x)*w < box.w*.45f &&
+                                               std::abs(item.y-y)*h < box.h*.45f; })) return;
+        const Button *tracked = nullptr;
+        for (unsigned i = 0; i < previous_.count; ++i) {
+            const auto &old = previous_.items[i];
+            if (old.floating == world && std::abs(x - old.x) * w < box.w && std::abs(y - old.y) * h < box.h) {
+                tracked = &old.button;
+                break;
+            }
+        }
+        if (!classify(image, box, pair, world, tracked, button) &&
+            !(world && !pair && outlinedAction(image, box, button))) return;
+        Hint hint{button, x, y, float(std::max(box.w, box.h)) / h, world};
+        if (!pair) {
+            hint.x = (image.rect.x + faceCenter(image, box, true, step)) / w;
+            hint.y = (image.rect.y + faceCenter(image, box, false, step)) / h;
+        }
+        for (unsigned i = 0; i < result.count; ++i) {
+            auto &existing = result.items[i];
+            if (!samePosition(hint, existing)) continue;
+            // A tracked object may enter the menu search strip during a camera pan.
+            if (world && !existing.floating && ((tracked && *tracked == button) ||
+                (y < .93f && x < .95f && hasRightLabel(image,box)))) existing = hint;
+            return;
+        }
+        result.items[result.count++] = hint;
+    };
+    std::array<Box, 64> tips{};
+    unsigned tipCount = 0;
+    for (int row = 1; row <= ny; ++row)
+        for (int col = 1; col <= nx; ++col) {
+            const int seed = row * pitch + col;
+            const auto band = mask_[seed];
+            if (!band) continue;
+            stack_.clear();
+            mask_[seed] = 0;
+            stack_.push_back(seed);
+            int l = col, r = col, t = row, b = row, area = 0;
+            while (!stack_.empty()) {
+                const int point = stack_.back();
+                stack_.pop_back();
+                // Consume the horizontal run in one pass, including pixels already queued by siblings.
+                int x0 = point, x1 = point;
+                while (mask_[x0 - 1] == band)
+                    mask_[--x0] = 0;
+                while (mask_[x1 + 1] == band)
+                    mask_[++x1] = 0;
+                const int y = point / pitch;
+                l = std::min(l, x0 - y * pitch);
+                r = std::max(r, x1 - y * pitch);
+                t = std::min(t, y);
+                b = std::max(b, y);
+                area += x1 - x0 + 1;
+                for (const int dy : {-pitch, pitch}) {
+                    bool within = false;
+                    for (int x = x0; x <= x1; ++x) {
+                        const int n = x + dy;
+                        if (mask_[n] != band) {
+                            within = false;
+                            continue;
+                        }
+                        if (!within) {
+                            mask_[n] = 0;
+                            stack_.push_back(n);
+                        }
+                        within = true;
+                    }
+                }
+            }
+            Box box{(l - 1) * step, (t - 1) * step,
+                    std::min((r - l + 1) * step, image.rect.width - (l - 1) * step),
+                    std::min((b - t + 1) * step, image.rect.height - (t - 1) * step)};
+            if (l == 1 || t == 1 || r == nx || b == ny || std::max(box.w, box.h) > unit * 1.8f) continue;
+            // Downscaling can join a hold ring and the button face into one island.
+            if (box.w > unit * 1.33f && box.h > unit * 1.33f && std::abs(box.w - box.h) <= unit * .14f) {
+                const int insetX = std::lround(box.w * .22f), insetY = std::lround(box.h * .22f);
+                append({box.x + insetX, box.y + insetY, box.w - 2 * insetX, box.h - 2 * insetY}, false);
+                continue;
+            }
+            if (std::max(box.w, box.h) > unit * 1.44f) continue;
+            if (!world && std::min(box.w, box.h) >= unit * .17f && std::max(box.w, box.h) <= unit * .43f &&
+                tipCount < tips.size()) {
+                // A highlighted D-pad axis has two disconnected tips separated by a dark hub.
+                for (unsigned i = 0; i < tipCount; ++i) {
+                    const auto &tip = tips[i];
+                    const int dx = std::abs(tip.x - box.x), dy = std::abs(tip.y - box.y);
+                    if (std::min(dx, dy) > step + 1 || std::max(dx, dy) < unit * .53f ||
+                        std::max(dx, dy) > unit * .81f)
+                        continue;
+                    const int x = std::min(tip.x, box.x), y = std::min(tip.y, box.y);
+                    const int bw = std::max(tip.x + tip.w, box.x + box.w) - x,
+                              bh = std::max(tip.y + tip.h, box.y + box.h) - y;
+                    const int size = std::max(bw, bh), left = x + (bw - size) / 2, top = y + (bh - size) / 2;
+                    if (left < 0 || top < 0 || left + size >= image.rect.width ||
+                        top + size >= image.rect.height)
+                        continue;
+                    // Unlit arms still have a gray interior with black edging; page dots lack both arms.
+                    const int cx = left + size / 2, cy = top + size / 2, arm = size * 3 / 8,
+                              edge = std::max(2, size / 5);
+                    int arms = 0;
+                    for (int sign : {-1, 1}) {
+                        const bool vertical = bh > bw;
+                        const int px = cx + (vertical ? sign * arm : 0), py = cy + (vertical ? 0 : sign * arm);
+                        const int inside = at(image, px, py);
+                        const int side = at(image, px + (vertical ? 0 : edge), py + (vertical ? edge : 0));
+                        if (inside > side + 10 && inside < 150) ++arms;
+                    }
+                    if (arms == 2) append({left, top, size, size}, true);
+                }
+                tips[tipCount++] = box;
+            }
+            if (box.w < unit * .73f || box.h < unit * .58f || box.h > box.w * 1.16f || box.w > box.h * 1.43f)
+                continue;
+            const float fill = float(area * step * step) / (box.w * box.h);
+            if (fill > .30f && fill < 1.01f) append(box, false);
+        }
+}
+
+bool Recognizer::sampleFace(GrayRegion image, int x, int y, int diameter, Face &out) {
+    const int margin = diameter / 2 + 1;
+    if (!image.pixels || x < margin || y < margin || x + margin >= image.rect.width ||
+        y + margin >= image.rect.height)
+        return false;
+    int low = 255, high = 0;
+    for (int j = 0; j < 7; ++j)
+        for (int i = 0; i < 7; ++i) {
+            const int v = at(image, x + (i - 3) * diameter / 9, y + (j - 3) * diameter / 9);
+            out[j * 7 + i] = static_cast<uint8_t>(v);
+            // A progress ring darkens independently of the ink inside the badge.
+            // Keep its outer diagonal samples from setting the exposure for the face.
+            if ((i - 3) * (i - 3) + (j - 3) * (j - 3) <= 12) {
+                low = std::min(low, v);
+                high = std::max(high, v);
+            }
+        }
+    if (high - low < 32) return false;
+    // During a hold animation GTA fades the ink independently of the white button.
+    const int scale = 65280 / (high - low);
+    for (int j = 0; j < 7; ++j)
+        for (int i = 0; i < 7; ++i) {
+            auto &value = out[j * 7 + i];
+            value = (i - 3) * (i - 3) + (j - 3) * (j - 3) <= 12
+                        ? static_cast<uint8_t>(((value - low) * scale + 128) >> 8)
+                        : 0;
+        }
+    return true;
+}
+
+bool Recognizer::follow(unsigned index, GrayRegion image, int w, int h, Hint &hint) const {
+    const int oldX = std::lround(hint.x * w) - image.rect.x, oldY = std::lround(hint.y * h) - image.rect.y;
+    const int d = std::max(8, int(std::lround(hint.diameter * h)));
+    const int radius = hint.floating ? d : 1;
+    const int stride = std::max(1, radius / 6);
+    const auto &ref = reference_[index];
+    constexpr int samples = 37;
+    int best = 26 * samples, bx = 0, by = 0, bestDiameter = d;
+    const auto test = [&](int x, int y, int diameter) {
+        Face face;
+        if (!sampleFace(image, x, y, diameter, face)) return;
+        int error = 0;
+        for (int k = 0; k < 49; ++k) {
+            error += std::abs(int(face[k]) - ref[k]);
+            if (error >= best) return;
+        }
+        best = error;
+        bx = x;
+        by = y;
+        bestDiameter = diameter;
+    };
+    test(oldX, oldY, d);
+    if (best > 8 * samples) {
+        // The face contracts inside the progress ring as a held action completes.
+        for (int percent : {82, 90, 110}) {
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    test(oldX + dx, oldY + dy, d * percent / 100);
+        }
+    }
+    if (best > 8 * samples) {
+        for (int dy = -radius; dy <= radius; dy += stride)
+            for (int dx = -radius; dx <= radius; dx += stride)
+                test(oldX + dx, oldY + dy, d);
+        if (best < 26 * samples) {
+            const int cx = bx, cy = by;
+            for (int dy = -stride / 2; dy <= stride / 2; ++dy)
+                for (int dx = -stride / 2; dx <= stride / 2; ++dx)
+                    test(cx + dx, cy + dy, d);
+        }
+    }
+    // A near-identical face can stay on screen indefinitely. Only weaker matches time out.
+    if (best >= (misses_[index] >= 3 ? 18 : 26) * samples) {
+        // A hold contracts and fades the ink while its center remains pinned to the object.
+        // Independently reclassify the inner disk at that center before dropping the track.
+        if (!hint.floating || oldX < d || oldY < d ||
+            oldX + d >= image.rect.width || oldY + d >= image.rect.height) return false;
+        for (int percent : {100, 88, 76, 66}) {
+            const int size = d * percent / 100;
+            Button found{};
+            if (classify(image, {oldX - size / 2, oldY - size / 2, size, size}, false, true,
+                         &hint.button, found) && found == hint.button) {
+                if (hint.floating) hint.diameter = float(size) / h;
+                return true;
+            }
+        }
+        return false;
+    }
+    hint.x = float(bx + image.rect.x) / w;
+    hint.y = float(by + image.rect.y) / h;
+    if (hint.floating) hint.diameter = float(bestDiameter) / h;
+    return true;
+}
+
+Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h) {
+    Hints result;
+    result.width=w; result.height=h;
+    scan(menu, false, w, h, result);
+    // Menus have aligned buttons on the right. Recheck that narrow strip at
+    // lower exposures without expanding the full-frame discovery workload.
+    if (menu.pixels && menu.rect.width) {
+        auto strip=menu;
+        const int offset=std::clamp(int(w*.94f)-menu.rect.x, 0, menu.rect.width);
+        strip.rect.x+=offset;
+        strip.rect.width-=offset;
+        strip.pixels+=offset;
+        if (strip.color) strip.color+=4*offset;
+        for (int cutoff : {112, 65}) scan(strip, false, w, h, result, cutoff);
+    }
+    scan(world, true, w, h, result);
+    // A silhouette can split one disk into two exposure bands. Rejoin them
+    // inside the tracked area only; broad discovery stays a single pass.
+    if (world.pixels && int64_t(world.rect.width) * world.rect.height <= int64_t(h) * h / 8)
+        scan(world, true, w, h, result, 100);
+    std::array<Face, 16> nextReference{};
+    std::array<unsigned, 16> nextMiss{};
+    std::array<bool, 16> matched{};
+    for (unsigned j = 0; j < result.count; ++j) {
+        const auto &hint = result.items[j];
+        const auto &r = hint.floating ? world : menu;
+        // Two triangles can move together on different prompt rows. Match each old row at most once.
+        float nearest = hint.floating ? hint.diameter * h * 2 : hint.diameter * h * .55f;
+        unsigned index = previous_.count;
+        for (unsigned i = 0; i < previous_.count; ++i) {
+            const auto &old = previous_.items[i];
+            if (matched[i] || old.floating != hint.floating || old.button != hint.button) continue;
+            const float distance = std::hypot((old.x - hint.x) * w, (old.y - hint.y) * h);
+            if (distance < nearest) {
+                nearest = distance;
+                index = i;
+            }
+        }
+        if (index < previous_.count) {
+            matched[index] = true;
+            const auto &old = previous_.items[index];
+            auto &stable = result.items[j];
+            const float tolerance = std::max(1.5f, old.diameter * h * .085f);
+            if (std::abs(stable.diameter - old.diameter) * h <= tolerance)
+                stable.diameter = old.diameter;
+            if (!stable.floating && nearest <= tolerance) {
+                stable.x = old.x;
+                stable.y = old.y;
+            }
+        }
+        // The GPU samples this exact center and diameter on subsequent frames.
+        const bool saved = sampleFace(r, int(std::lround(hint.x * w)) - r.rect.x,
+            int(std::lround(hint.y * h)) - r.rect.y, int(std::lround(hint.diameter * h)), nextReference[j]);
+        if (!saved) nextMiss[j] = 4;
+        if (saved && hint.floating) {
+            for (int row = 0; row < 7; ++row)
+                for (int col = 0; col < 7; ++col)
+                    result.items[j].signature[row] |= uint32_t(nextReference[j][row*7+col] >> 4) << (4*col);
+        }
+        result.items[j].faceRgb = faceColor(r, hint, w, h, index < previous_.count ? &previous_.items[index] : nullptr);
+    }
+    for (unsigned i = 0; i < previous_.count && result.count < result.items.size(); ++i) {
+        if (matched[i] || misses_[i] > 3) continue;
+        auto hint = previous_.items[i];
+        const auto &region = hint.floating ? world : menu;
+        if (!region.pixels || !region.rect.width || !follow(i, region, w, h, hint)) continue;
+        if (std::any_of(result.items.begin(), result.items.begin() + result.count,
+                        [&](const Hint &other) { return samePosition(other, hint); }))
+            continue;
+        nextMiss[result.count] = std::min(3u, misses_[i] + 1);
+        nextReference[result.count] = reference_[i];
+        hint.faceRgb = faceColor(region, hint, w, h, &previous_.items[i]);
+        result.items[result.count++] = hint;
+    }
+    previous_ = result;
+    reference_ = nextReference;
+    misses_ = nextMiss;
+    return result;
+}
+} // namespace veyra::engine::ps5prompts

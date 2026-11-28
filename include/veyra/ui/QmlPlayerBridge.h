@@ -862,6 +862,8 @@ public:
     void markPs5LowLookCalibration(bool stationary);
     bool ps5KeyboardMouseReady() const;
     Q_INVOKABLE bool ps5KeyboardMouseCapture(bool on);
+    Q_INVOKABLE void setPs5PromptRecognition(bool enabled);
+    Q_INVOKABLE QVariantList ps5PromptLabels(qreal width, qreal height) const;
     QVariantMap ps5Control() const;
     QObject* moonlightModel() const;
     bool moonlightCaptured() const;
@@ -1555,6 +1557,7 @@ signals:
     void nodeAnchorsChanged();
     void ps5Changed();
     void ps5KeyboardMouseChanged();
+    void ps5PromptFrame();
     void ps5KeyboardMouseReadyChanged();
     void ps5KeyboardMouseHelpRequested();
     void ps5ControlChanged();

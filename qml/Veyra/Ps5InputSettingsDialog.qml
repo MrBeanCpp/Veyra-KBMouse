@@ -12,6 +12,16 @@ DialogLayer {
     onActionTriggered: dialogHost.close()
     readonly property var defaults: veyra.ps5MouseDefaults
 
+    DialogGroup {
+        VRow {
+            label: qsTr("游戏内键帽")
+            hint: qsTr("全屏键鼠模式下，在识别到的 GTA VI 按钮上显示键位。支持 SDR 预览。")
+            VSwitch {
+                checked: veyra.preferences.ps5PromptIcons ?? true
+                onToggled: checked => veyra.setPreference("ps5PromptIcons", checked)
+            }
+        }
+    }
     Shortcut {
         sequence: "Esc"
         enabled: mouseSettings.shown

@@ -805,6 +805,16 @@ Window {
         y: root.fullscreen ? 16 : 52
         z: 90
     }
+    Ps5PromptOverlay {
+        bridge: veyra
+        active: root.ps5PlayerPage && root.fullscreen && veyra.ps5KeyboardMouseCaptured
+            && !root.quickPanelShown && (veyra.preferences.ps5PromptIcons ?? true)
+        x: videoHost.x
+        y: videoHost.y
+        width: videoHost.width
+        height: videoHost.height
+        z: 88
+    }
     Ps5InputGuide {
         id: ps5InputGuide
         fullscreen: root.fullscreen

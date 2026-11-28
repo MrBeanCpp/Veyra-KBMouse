@@ -132,6 +132,7 @@ bool VideoPresenter::open(gfx::D3D12DeviceContext& ctx,HWND window,pipeline::Enh
     if(!reuse&&!sink_.initialize(ctx.device(),queue,d,st,prepared?std::move(prepared->xess):nullptr))return false;
     if(reuse)veyra::log::info("present-reuse",std::format("retained native swapchain generation={} format={} fg={} output={}x{}; rebinding drained graph descriptors",generation_,unsigned(graph.outputFormat()),graph.fgEnabled(),graph.workWidth(),graph.workHeight()));
     pass_={};frameStats_.resetPass();rtvs_.Reset();compositeTarget_.Reset();exclusionUiTarget_.Reset();exclusionHudlessTarget_.Reset();
+    if(overlay_)overlay_->reset();
     exclusionUiEnabled_=graph.xessEnabled()&&graph.exclusionUi(0)!=nullptr;
     PreparedOpening direct;
     if(!prepared&&!createPresentationPasses(ctx,graph,direct,sink_.xess()!=nullptr))return false;
@@ -515,6 +516,12 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
         if(veyra::log::verboseFrameLogs())veyra::log::info("comparison",std::format("real-frame source={} epoch={} revision={} reference={} mode={} split={} (same leased frame)",identity.sourceFrameId,identity.epoch,identity.settingsRevision,baseReference?"base":"input",comparison,split));
     }
     const auto bufferWidth=sink_.bufferWidth(),bufferHeight=sink_.bufferHeight();
+    if(overlay_ && !comparison && !sink_.xess() && !graph.hdrOutput() && !view.quarterTurns()) {
+        const float w=renderW*bufferWidth/rc.right, h=renderH*bufferHeight/rc.bottom;
+        const PreviewOverlay::View placement{w/graph.workWidth(),h/graph.workHeight(),
+            bufferWidth*.5f-view.centerX*w,bufferHeight*.5f-view.centerY*h,bufferWidth,bufferHeight};
+        overlay_->drawFrame(ctx.device(),list,source,rtv,commandSlot,ring.slotCount(),placement);
+    }
     const bool overlayReady=frameStatsCorner_>=0&&frameStats_.prepare(ctx.device(),graph.outputFormat());
     if(overlayReady&&sink_.xess()&&!exclusionUiEnabled_&&!xessFrameStatsFailed_){
         xessFrameStatsFailed_=!ensureXessUiSurfaces(ctx.device(),bb->GetDesc());

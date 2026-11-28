@@ -4,6 +4,7 @@
 #include "veyra/ui/Ps5VehicleEntryDetector.h"
 #include "veyra/remoteplay/Discovery.h"
 #include <string_view>
+#include <tuple>
 #include <SDL3/SDL.h>
 #include <cmath>
 #include <iostream>
@@ -667,6 +668,28 @@ static void controlOnlyBoundary(){
 };
 }
 
+static void keyboardDialogueBindings() {
+    using Pad = veyra::remoteplay::ControllerState;
+    veyra::ui::Ps5KeyboardMouse mouse;
+    for (const auto [key, choice, normal] : {std::tuple{'R', Pad::Square, Pad::Circle},
+                                            std::tuple{'F', Pad::Circle, Pad::Triangle}}) {
+        mouse.key(key, true, true);
+        mouse.key(key, false);
+        if (mouse.sample(.008).buttons != normal) throw std::runtime_error("Dialogue needs focus");
+        mouse.key(VK_RBUTTON, true);
+        mouse.key(key, true, false);
+        mouse.key(key, true, true);
+        mouse.key(key, false);
+        if (mouse.sample(.008).buttons != normal) throw std::runtime_error("Do not reroute a held key");
+        mouse.key(key, true, true);
+        mouse.key(key, true, false);
+        mouse.key(key, false);
+        if (mouse.sample(.008).buttons != choice || mouse.sample(.008).buttons)
+            throw std::runtime_error("A short dialogue tap must submit exactly its face button");
+        mouse.key(VK_RBUTTON, false);
+    }
+}
+
 static void keyboardMapBindings() {
     using Pad = veyra::remoteplay::ControllerState;
     veyra::ui::Ps5KeyboardMouse mouse;
@@ -1102,6 +1125,7 @@ int main(int argc,char** argv){
     veyra::source::RemotePlaySessionSourceTestAccess::mailbox();
     veyra::source::RemotePlaySessionSourceTestAccess::aimDispatchTrace();
     veyra::source::RemotePlaySessionSourceTestAccess::mouseLookDispatch();
+    keyboardDialogueBindings();
     keyboardMapBindings();
     keyboardWheelSteps();
     keyboardWeaponWheel();
