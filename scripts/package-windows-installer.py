@@ -100,7 +100,7 @@ def installer_file(source, folder, name=None):
 
 def build_setup(args):
     version, flavor, payload, metadata = read_stage(args.stage, args.build, args.local_test,
-                                                    without_virtual_camera=args.kbm)
+                                                    without_virtual_camera=args.kbm and args.local_test)
     display_version = version + "-kbm" if args.kbm else version
     install_id = f"VeyraKBMouse.Win64.{flavor}" if args.kbm else f"Veyra.Win64.{flavor}"
     output_name = f"Veyra-{display_version}-{flavor}-win64-setup.exe"
@@ -167,7 +167,7 @@ def main():
     for item in ("stage", "build", "iscc", "output", "work-dir", "log"):
         parser.add_argument("--" + item, type=lambda value: Path(value).resolve(), required=True)
     parser.add_argument("--local-test", action="store_true")
-    parser.add_argument("--kbm", action="store_true", help="Build the separate KBMouse edition without a virtual camera")
+    parser.add_argument("--kbm", action="store_true", help="Use the KBMouse installation ID and package name")
     parser.add_argument("--artifact-root", type=Path, default=ARTIFACTS)
     parser.add_argument("--sign-tool", help="Inno Setup SignTool command for Setup and its uninstaller")
     args = parser.parse_args()
