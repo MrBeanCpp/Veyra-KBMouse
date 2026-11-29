@@ -32,7 +32,7 @@ public:
 
     void key(unsigned vk, bool down, bool dialogueVisible = false) {
         if (vk == 'H') {
-            clearAim();
+            clearRawMouse();
             held_.set('H', down && !calibration.active() && !lowCalibration.active());
             dx_ = dy_ = 0;
             return;
@@ -82,13 +82,13 @@ public:
             }
         }
         if (vk == VK_TAB && down && !held_[vk]) {
-            clearAim();
+            clearRawMouse();
             loadoutHoldSeconds_ = 0.0;
             loadoutX_ = loadoutY_ = 0.0;
             if (!driving_) dx_ = dy_ = 0.0;
         }
         if (vk == VK_RBUTTON && !driving_ && down != held_[vk]) {
-            clearAim();
+            clearRawMouse();
             dx_ = dy_ = 0;
             clearScroll(); // Scope steps and regular D-pad presses belong to different game actions.
         }
@@ -96,10 +96,11 @@ public:
         held_.set(vk, down);
     }
 
-    void beginRawMouse() { rawAim_ = std::make_shared<remoteplay::MouseAim>(); }
+    void beginRawMouse() { rawMouse_ = std::make_shared<remoteplay::MouseAim>(); }
 
     void mouseMove(int dx, int dy, remoteplay::HostTime time = 0) {
         if (mapStep_ == MapStep::Menu) {
+            if (time && timestampedMouse()) rawMouse_->move(dx, dy, time, true);
             dx_ += dx;
             dy_ += dy;
             return;
@@ -115,7 +116,8 @@ public:
             }
             return;
         }
-        if (time && physicalAim() && held_[VK_RBUTTON]) rawAim_->move(dx, dy, time);
+        if (time && timestampedOnFoot() && (held_[VK_RBUTTON] || freeLook()))
+            rawMouse_->move(dx, dy, time, !held_[VK_RBUTTON]);
         // Preserve small opposite HID reports as net displacement. A
         // saturated burst still waiting in this tick yields to a reversal.
         const double tickCapacity = (freeLook() ? lookCurve.rates.back() / degreesPerCount() : aimCountsPerSecond()) * lastLookSeconds_;
@@ -165,14 +167,14 @@ public:
 
     void setAimSpeedPercent(int percent) { aimSpeedPercent_ = std::clamp(percent, 50, 300); }
     void setPrecisionSmoothing(bool enabled) {
-        if (smoothPrecision_ != enabled) clearAim();
+        if (smoothPrecision_ != enabled) clearRawMouse();
         smoothPrecision_ = enabled;
     }
 
     void setMouseStartPercent(int percent) {
         // Keep the low-speed segment below the first measured anchor (40%).
         const auto start = std::clamp(percent, 0, 30) / 100.0;
-        if (startDeflection_ != start) clearAim();
+        if (startDeflection_ != start) clearRawMouse();
         startDeflection_ = start;
     }
 
@@ -182,8 +184,8 @@ public:
     // Driving L2 is the brake. Only the on-foot right mouse button enters aim.
     bool freeLook() const { return driving_ || (!held_[VK_RBUTTON] && !pressed_[VK_RBUTTON]); }
     void reset() {
-        clearAim();
-        auto rawAim = std::move(rawAim_);
+        clearRawMouse();
+        auto rawMouse = std::move(rawMouse_);
         const int lookSpeed = lookSpeedPercent_;
         const int aimSpeed = aimSpeedPercent_;
         const bool smoothing = smoothPrecision_;
@@ -193,7 +195,7 @@ public:
         vehicleEntry.cancel();
         const bool driving = driving_;
         *this = {};
-        rawAim_ = std::move(rawAim);
+        rawMouse_ = std::move(rawMouse);
         lookSpeedPercent_ = lookSpeed;
         aimSpeedPercent_ = aimSpeed;
         smoothPrecision_ = smoothing;
@@ -262,12 +264,18 @@ public:
             sampleMapZoom(pad, seconds);
             const double mouseX = std::exchange(dx_, 0.0);
             const double mouseY = std::exchange(dy_, 0.0);
-            constexpr double fullStickCountsPerSecond = 1800.0;
             const double scale = stickMax / std::max(std::hypot(mouseX, mouseY),
-                                                     fullStickCountsPerSecond * std::max(seconds, 0.004));
+                remoteplay::MouseLookDelta::mapFullSpeed * std::max(seconds, 0.004));
             pad.leftX = static_cast<int16_t>(std::lround(mouseX * scale));
             pad.leftY = static_cast<int16_t>(std::lround(mouseY * scale));
-            if (motion) *motion = {};
+            if (motion) {
+                *motion = {};
+                if (time && timestampedMouse()) {
+                    auto& delta = motion->lookDelta.emplace();
+                    delta.mode = remoteplay::MouseLookMode::Map;
+                    delta.rawMouse = rawMouse_;
+                }
+            }
             return pad;
         }
 
@@ -363,10 +371,12 @@ public:
         const auto mode = driving_ ? Mode::Vehicle : (useFreeLook ? Mode::OnFoot : Mode::Aim);
         const double perCount = useFreeLook ? degreesPerCount() : 1.0 / aimCountsPerSecond();
         remoteplay::MouseLookDelta delta{rawX * perCount, rawY * perCount, lookCurve, startDeflection_, mode, seconds, smoothPrecision_};
-        if (mode == Mode::Aim && physicalAim()) {
-            delta.rawAim = rawAim_;
-            delta.aimPerCount = perCount;
-            const auto aim = rawAim_->sample(time, delta.aimPerCount);
+        if (time && timestampedOnFoot()) {
+            delta.rawMouse = rawMouse_;
+            delta.ratePerCount = perCount;
+        }
+        if (mode == Mode::Aim && delta.rawMouse) {
+            const auto aim = rawMouse_->sample(time, perCount);
             pad.rightX = aim.x;
             pad.rightY = aim.y;
             if (motion) {
@@ -393,8 +403,16 @@ public:
     }
 
 private:
-    bool physicalAim() const { return rawAim_ && smoothPrecision_ && startDeflection_ == 0.0 && !driving_; }
-    void clearAim() { if (rawAim_) rawAim_->clear(); }
+    bool timestampedMouse() const { return rawMouse_ && smoothPrecision_ && startDeflection_ == 0.0; }
+    bool timestampedOnFoot() const { return timestampedMouse() && !driving_; }
+    void clearRawMouse() {
+        // An owner still sending the old mode must not interpret new mouse
+        // reports as input for that mode before the UI sends the transition.
+        if (rawMouse_) {
+            rawMouse_->clear();
+            beginRawMouse();
+        }
+    }
     static constexpr int stickMax = 32767;
     enum class MapStep { Idle, Pause, Wait, Confirm, Menu, Close };
     static constexpr double mapPausePressSeconds = 0.050;
@@ -403,7 +421,7 @@ private:
     static constexpr std::array<unsigned, 4> mapExitKeys{'M', VK_ESCAPE, VK_BACK, VK_XBUTTON1};
 
     void resetMapControls(bool preserveExitKeys = true) {
-        clearAim();
+        clearRawMouse();
         const auto held = held_;
         dialogueHeld_ = dialoguePressed_ = 0;
         held_.reset();
@@ -434,6 +452,7 @@ private:
             if (!std::ranges::any_of(mapExitKeys, [this](unsigned key) { return pressed_[key]; }))
                 return std::nullopt;
             mapStep_ = MapStep::Close;
+            clearRawMouse();
             mapStepTimeLeft_ = mapActionPressSeconds;
             return Pad::Circle;
         }
@@ -486,7 +505,7 @@ private:
     }
 
     double aimCountsPerSecond() const {
-        const double fullSpeed = physicalAim() ? remoteplay::MouseAim::fullSpeedCounts : 4000.0;
+        const double fullSpeed = timestampedOnFoot() ? remoteplay::MouseAim::fullSpeedCounts : 4000.0;
         return fullSpeed * 100.0 / aimSpeedPercent_;
     }
     double degreesPerCount() const { return 0.02 * lookSpeedPercent_ / 100.0; }
@@ -540,7 +559,7 @@ private:
     }
 
     void setDriving(bool driving, bool confirmedEntry = false) {
-        clearAim();
+        clearRawMouse();
         // Carry physical movement holds into the driving mapping on automatic entry.
         // Options has the same meaning in both modes.
         const auto previousHeld = held_;
@@ -569,7 +588,7 @@ private:
     }
 
     std::bitset<256> held_, pressed_;
-    std::shared_ptr<remoteplay::MouseAim> rawAim_;
+    std::shared_ptr<remoteplay::MouseAim> rawMouse_;
     std::uint32_t dialogueHeld_ = 0, dialoguePressed_ = 0;
     MapStep mapStep_ = MapStep::Idle;
     double mapStepTimeLeft_ = 0.0;

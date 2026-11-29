@@ -91,7 +91,7 @@ private:
     }
 };
 
-enum class MouseLookMode { OnFoot, Vehicle, Aim };
+enum class MouseLookMode { OnFoot, Vehicle, Aim, Map };
 
 struct MouseLookDelta {
     // Travel in model degrees for free look and full-stick seconds for aim.
@@ -101,8 +101,9 @@ struct MouseLookDelta {
     MouseLookMode mode = MouseLookMode::OnFoot;
     double inputSeconds = .008;
     bool smoothPrecision = true;
-    std::shared_ptr<const MouseAim> rawAim;
-    double aimPerCount = 0.0;
+    std::shared_ptr<const MouseAim> rawMouse;
+    double ratePerCount = 0.0;
+    static constexpr double mapFullSpeed = 1800.0; // counts/s at full left stick
     double maxRate() const { return mode == MouseLookMode::Aim ? 1.0 : curve.rates.back(); }
 
     double stickForRate(double rate) const {
@@ -154,14 +155,16 @@ public:
     MouseLookMode mode() const { return pending_.mode; }
 
     void add(const MouseLookDelta& input, HostTime now) {
-        if (input.mode != pending_.mode || input.rawAim != pending_.rawAim
+        if (input.mode != pending_.mode || input.rawMouse != pending_.rawMouse
             || (lastInput_ && now - lastInput_ > 1'000'000))
             *this = {};
-        if (input.rawAim) {
+        if (input.rawMouse && input.mode != MouseLookMode::OnFoot) {
             pending_ = input;
             return;
         }
         pending_.curve = input.curve;
+        pending_.rawMouse = input.rawMouse;
+        pending_.ratePerCount = input.ratePerCount;
         pending_.startDeflection = input.startDeflection;
         pending_.mode = input.mode;
         pending_.smoothPrecision = input.smoothPrecision && input.startDeflection == 0.0;
@@ -195,12 +198,48 @@ public:
     }
 
     Output sample(HostTime now) {
-        if (pending_.rawAim) {
-            const auto aim = pending_.rawAim->sample(now, pending_.aimPerCount);
+        if (!pending_.rawMouse) return sampleTravel(now);
+        if (pending_.mode == MouseLookMode::Aim) {
+            const auto aim = pending_.rawMouse->sample(now, pending_.ratePerCount);
             return {aim.x, aim.y, 0, std::min(aim.rate, 1.0)};
         }
+        const auto v = pending_.rawMouse->velocity(now);
+        const double speed = std::hypot(v.x, v.y);
+        if (pending_.mode == MouseLookMode::Map) {
+            const double scale = 32767.0 * v.gain / std::max(MouseLookDelta::mapFullSpeed, speed * v.gain);
+            return {std::int16_t(std::lround(v.x * scale)), std::int16_t(std::lround(v.y * scale))};
+        }
+        // Estimate sparse motion between UI polls, then apply the saved look
+        // curve. Crossfade in degrees/s so the response stays continuous.
+        // Use the speed before stop decay to keep a fast swipe on its existing
+        // travel budget all the way through release.
+        auto out = sampleTravel(now);
+        const double rawRate = speed * pending_.ratePerCount;
+        const double weight = PrecisionTravel::smoothStep(rawRate / pending_.maxRate(), .055, .10);
+        if (weight >= 1.0) return out;
+        const double length = std::hypot(out.x, out.y);
+        const double legacyScale = length ? weight * out.rate / length : 0.0;
+        const double rawScale = (1.0 - weight) * pending_.ratePerCount * v.gain;
+        const double x = rawScale * v.x + legacyScale * out.x;
+        const double y = rawScale * v.y + legacyScale * out.y;
+        out.rate = std::hypot(x, y);
+        const double scale = out.rate ? 32767.0 * pending_.stickForRate(out.rate) / out.rate : 0.0;
+        out.x = std::int16_t(std::lround(x * scale));
+        out.y = std::int16_t(std::lround(y * scale));
+        return out;
+    }
+private:
+    Output sampleTravel(HostTime now) {
         Output out;
-        if (lastInput_ && now - lastInput_ > 1'000'000) { *this = {}; return out; }
+        if (lastInput_ && now - lastInput_ > 1'000'000) {
+            // Keep the raw subscription across idle ticks. New reports may
+            // arrive before the next UI poll.
+            auto settings = pending_;
+            *this = {};
+            settings.xTravel = settings.yTravel = 0;
+            pending_ = std::move(settings);
+            return out;
+        }
         // A consistently offset sender still holds commands for full 4 ms
         // ticks. Predict that offset only while consecutive ticks agree.
         constexpr HostTime phaseTolerance = 2'500; // 0.25 ms

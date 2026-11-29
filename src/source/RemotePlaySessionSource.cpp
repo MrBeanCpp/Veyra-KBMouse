@@ -390,7 +390,8 @@ void RemotePlaySessionSource::queueControllerLocked(remoteplay::ControllerState 
     const auto mouseLook = state.inputActive && look ? std::optional{look->mode} : std::nullopt;
     if (mouseLook) {
         mouseLook_.add(*look, controllerStamp_);
-        state.rightX = state.rightY = 0; // UI preview, never an absolute-stick update
+        if (*mouseLook == remoteplay::MouseLookMode::Map) state.leftX = state.leftY = 0;
+        else state.rightX = state.rightY = 0;
     } else {
         mouseLook_ = {};
     }
@@ -458,6 +459,11 @@ remoteplay::ControllerState RemotePlaySessionSource::takeControllerLocked(remote
     if (aim) aim->aiming = controllerMouseLook_ == remoteplay::MouseLookMode::Aim;
     if (controllerMouseLook_ && *controllerMouseLook_ == mouseLook_.mode()) {
         const auto look = mouseLook_.sample(now);
+        if (*controllerMouseLook_ == remoteplay::MouseLookMode::Map) {
+            output.leftX = look.x;
+            output.leftY = look.y;
+            return output;
+        }
         output.rightX = look.x;
         output.rightY = look.y;
         if (aim && *controllerMouseLook_ != remoteplay::MouseLookMode::Aim) {

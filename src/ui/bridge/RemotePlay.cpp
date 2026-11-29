@@ -973,7 +973,7 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state, bool controlOnly) {
     const auto pad = mouse ? mapper.sample(pollSeconds, &motion, timestamp) : i.controller.poll(padFocused);
     if (mapMenuBefore != mapper.mapMenu()) emit ps5KeyboardMouseChanged();
     remoteplay::HostTime aimSweep = 0;
-    if (ready && ps5KeyboardMouseEnabled() && (!mouse || motion.lookDelta)
+    if (ready && ps5KeyboardMouseEnabled() && (!mouse || (motion.lookDelta && !mapper.mapMenu()))
         && !mapper.calibration.active() && !mapper.lowCalibration.active())
         aimSweep = state.aimLog.record(pad, mouse ? &motion : nullptr, driving, pollSeconds);
     else state.aimLog.finish();

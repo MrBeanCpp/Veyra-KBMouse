@@ -14,6 +14,7 @@ namespace veyra::remoteplay {
 class MouseAim {
 public:
     struct Reading { std::int16_t x{}, y{}; double rate{}; };
+    struct Velocity { double x{}, y{}, gain{}; }; // counts per second before stop decay
 
     // The 100% baseline is 16 cm/s at the reference 1300 DPI. Other devices
     // can use the existing aim slider without changing their desktop DPI.
@@ -24,7 +25,7 @@ public:
         size_ = 0;
     }
 
-    void move(int dx, int dy, HostTime now) {
+    void move(int dx, int dy, HostTime now, bool panning = false) {
         if (!dx && !dy) return;
         std::lock_guard lock(mutex_);
         auto& last = reports_[head_];
@@ -51,7 +52,7 @@ public:
         const bool sparse = newest.period >= 4 * ms && std::hypot(newest.x, newest.y) <= 2.0;
         // One-count arrivals often alternate short/long intervals. Cover both
         // for the estimate and tolerate the longer one before declaring a stop.
-        const auto window = sparse ? std::clamp(newest.period + previousPeriod, 6 * ms, 48 * ms)
+        auto window = sparse ? std::clamp(newest.period + previousPeriod, 6 * ms, 48 * ms)
                                    : std::clamp(2 * newest.period, 6 * ms, 12 * ms);
         if (sparse) {
             // Hold up to the observed cadence. Allow a bounded release only
@@ -62,6 +63,22 @@ public:
         } else {
             hold_ = std::clamp(newest.period + 15 * ms / 10, 25 * ms / 10, 10 * ms);
             end_ = hold_ + 4 * ms;
+        }
+        if (panning && std::hypot(newest.x, newest.y) <= 3.0) {
+            // An integer count can take e.g. 8, 8 and 9 ms at constant
+            // speed. Two equal gaps alone cannot predict the next deadline.
+            HostTime longest = newest.period, shortest = newest.period;
+            for (size_t i = 1; i < std::min<size_t>(size_, 4); ++i) {
+                const auto& r = reports_[(head_ + reports_.size() - i) % reports_.size()];
+                longest = std::max(longest, r.period);
+                shortest = std::min(shortest, r.period);
+            }
+            if (longest >= 4 * ms) {
+                const auto pair = newest.period + previousPeriod;
+                window = std::clamp(pair >= 24 * ms ? pair : 3 * longest, 16 * ms, 48 * ms);
+                hold_ = std::min(24 * ms, longest + ms);
+                end_ = std::min(24 * ms, hold_ + std::min(longest - shortest, 2 * ms));
+            }
         }
         double x = 0, y = 0;
         HostTime covered = 0;
@@ -77,18 +94,19 @@ public:
         vy_ = y * 1e7 / covered;
     }
 
+    Velocity velocity(HostTime now) const {
+        std::lock_guard lock(mutex_);
+        if (!size_) return {};
+        const auto& last = reports_[head_];
+        const HostTime age = std::max<HostTime>(0, now - last.time);
+        const double gain = age >= end_ ? 0.0 : age <= hold_ ? 1.0 : double(end_ - age) / (end_ - hold_);
+        return {vx_, vy_, gain};
+    }
+
     Reading sample(HostTime now, double perCount) const {
-        double x, y;
-        {
-            std::lock_guard lock(mutex_);
-            if (!size_) return {};
-            const auto& last = reports_[head_];
-            const HostTime age = std::max<HostTime>(0, now - last.time);
-            if (age >= end_) return {};
-            const double gain = age <= hold_ ? 1.0 : double(end_ - age) / (end_ - hold_);
-            x = vx_ * gain;
-            y = vy_ * gain;
-        }
+        auto [x, y, gain] = velocity(now);
+        x *= gain;
+        y *= gain;
         const double speed = std::hypot(x, y);
         if (!speed) return {};
         const double rate = speed * perCount;

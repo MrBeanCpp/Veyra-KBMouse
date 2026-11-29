@@ -153,7 +153,7 @@ static void timestampedMouseAim() {
                 if (t == nextPoll) {
                     ui::Ps5KeyboardMouse::MouseMotion motion;
                     const auto pad = mouse.sample(.008, &motion,stamp);
-                    require(motion.lookDelta && motion.lookDelta->rawAim, "capture did not connect raw aim");
+                    require(motion.lookDelta && motion.lookDelta->rawMouse, "capture did not connect raw aim");
                     session.queueControllerLocked(pad,0,&*motion.lookDelta,stamp);
                     nextPoll += jitter ? (++nPoll % 2 ? 5 : 11) : 8;
                 }
@@ -196,10 +196,89 @@ static void timestampedMouseAim() {
     require(!session.takeControllerLocked(start+12*ms).rightX, "L2 release left stale aim");
     mouse.key(VK_F6,true);
     poll(start+16*ms);
-    require(!motion.lookDelta->rawAim && !session.takeControllerLocked(start+16*ms).rightY, "vehicle inherited raw aim");
+    require(!motion.lookDelta->rawMouse && !session.takeControllerLocked(start+16*ms).rightY, "vehicle inherited raw aim");
     mouse.reset();
     session.queueControllerLocked({},0,nullptr,start+20*ms);
     require(session.takeControllerLocked(start+20*ms) == ControllerState{}, "focus loss left active aim");
+}
+
+static void timestampedWalkAndMap() {
+    using namespace remoteplay;
+    constexpr HostTime ms = 10'000, start = 10'000'000;
+    const auto require = [](bool ok, const char* what) { if (!ok) throw std::runtime_error(what); };
+    for (bool map : {false, true}) {
+        ui::Ps5KeyboardMouse mouse;
+        RemotePlaySessionSource session;
+        mouse.beginRawMouse();
+        mouse.lookCurve = ui::Ps5MouseDefaults::lookCurve;
+        mouse.setMouseStartPercent(0);
+        mouse.setLookSpeedPercent(300);
+        auto poll = [&](int t, double seconds) {
+            ui::Ps5KeyboardMouse::MouseMotion motion;
+            const auto now = start + t*ms;
+            auto pad = mouse.sample(seconds, &motion, now);
+            session.queueControllerLocked(pad, 0, motion.lookDelta ? &*motion.lookDelta : nullptr, now);
+        };
+        if (map) {
+            mouse.key('M',true);
+            mouse.key('M',false);
+            for (int i=0;i<100;++i) mouse.sample(.008);
+            require(mouse.mapMenu(), "did not enter map");
+        }
+        mouse.key('W',true);
+        int raw = 0, pollAt = 0, lastPoll = -8, send = 0;
+        int n = 0, polls = 0, sends = 0;
+        int low = 32767, high = 0;
+        // Constant average displacement with 12/20 ms HID intervals, 5/11 ms
+        // UI polls and 3/5 ms owner ticks. Check the actual outgoing axes.
+        for (int t=0;t<380;++t) {
+            if (t==raw && t<320) {
+                mouse.mouseMove(1,0,start+t*ms);
+                raw += ++n%2 ? 12 : 20;
+            }
+            if (t==pollAt) {
+                poll(t,(t-lastPoll)*.001);
+                lastPoll=t;
+                pollAt += ++polls%2 ? 5 : 11;
+            }
+            if (t!=send) continue;
+            const auto pad=session.takeControllerLocked(start+t*ms);
+            const int axis=map ? pad.leftX : pad.rightX;
+            if (map) require(pad.buttons==ControllerState::Up && !pad.rightX && !pad.leftY,
+                             "map pan consumed menu input or moved the camera");
+            else require(pad.leftY==-32767 && !pad.rightY, "walk pan affected player movement");
+            if (t>=64 && t<320) { low=std::min(low,axis); high=std::max(high,axis); }
+            if (t>=344) require(!axis,"mouse continued after the bounded stop");
+            send += ++sends%2 ? 3 : 5;
+        }
+        const double speed=1000.0/16.0;
+        const double expected=map ? speed/MouseLookDelta::mapFullSpeed : mouse.lookCurve.deflection(.06*speed,0);
+        require(std::abs(low-32767*expected)<2 && high-low<=1,"steady pan did not match calibrated speed");
+        mouse.mouseMove(-1,0,start+380*ms);
+        auto pad=session.takeControllerLocked(start+380*ms);
+        require((map ? pad.leftX : pad.rightX)<0, "reversal waited for a UI poll");
+        if (map) {
+            mouse.scroll(WHEEL_DELTA);
+            poll(384,.008);
+            pad=session.takeControllerLocked(start+384*ms);
+            require(pad.r2==255 && pad.leftX<0 && !pad.rightX,"map pan interrupted wheel zoom");
+            mouse.key(VK_ESCAPE,true);
+            poll(392,.008);
+            pad=session.takeControllerLocked(start+392*ms);
+            require(pad.buttons==ControllerState::Circle && !pad.leftX && !pad.rightX && !pad.r2,
+                    "closing map replayed mouse or zoom input");
+        } else {
+            mouse.mouseButton(3,true);
+            mouse.mouseMove(1,0,start+384*ms);
+            require(!session.takeControllerLocked(start+384*ms).rightX,"new aim input leaked into walking");
+            poll(388,.008);
+            pad=session.takeControllerLocked(start+388*ms);
+            require(pad.l2 && pad.rightX>0,"walking masked new aim input");
+        }
+        session.queueControllerLocked({},0,nullptr,start+400*ms);
+        require(session.takeControllerLocked(start+400*ms)==ControllerState{},"focus loss retained mouse movement");
+    }
+    std::cout << "RAW_WALK_MAP calibrated speed, menu input, mode and focus transitions passed\n";
 }
 
 static void mouseLookDispatch() {
@@ -1204,6 +1283,7 @@ int main(int argc,char** argv){
     veyra::source::RemotePlaySessionSourceTestAccess::aimDispatchTrace();
     veyra::source::RemotePlaySessionSourceTestAccess::mouseLookDispatch();
     veyra::source::RemotePlaySessionSourceTestAccess::timestampedMouseAim();
+    veyra::source::RemotePlaySessionSourceTestAccess::timestampedWalkAndMap();
     keyboardDialogueBindings();
     keyboardMapBindings();
     keyboardWheelSteps();
