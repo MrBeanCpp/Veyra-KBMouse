@@ -104,7 +104,7 @@ struct Ps5PromptCapture::Impl {
         ComPtr<ID3D12Fence> fence;
         uint64_t fenceValue = 0, revision = 0;
         Clock::time_point time;
-        Crop fixed, floating;
+        Crop fixed, floating, tutorial;
         int width = 0, height = 0;
         bool bgra = false;
     };
@@ -132,7 +132,7 @@ struct Ps5PromptCapture::Impl {
     std::jthread worker;
 
     void run(std::stop_token stopped) {
-        std::vector<uint8_t> fixedGray, floatingGray;
+        std::vector<uint8_t> fixedGray, floatingGray, tutorialGray;
         Recognizer recognizer;
         WorldSeedHistory history;
         int lastWidth = 0, lastHeight = 0;
@@ -157,12 +157,13 @@ struct Ps5PromptCapture::Impl {
             if (stopped.stop_requested()) return;
 
             void *mapped = nullptr;
-            const D3D12_RANGE readRange{0, SIZE_T(std::max(sample.fixed.end(), sample.floating.end()))};
+            const D3D12_RANGE readRange{0, SIZE_T(sample.tutorial.end())};
             if (completed != UINT64_MAX && sample.revision == revision.load() && enabled.load() &&
                 Clock::now() - sample.time <= expiry && SUCCEEDED(sample.buffer->Map(0, &readRange, &mapped))) {
                 const auto *rgba = static_cast<const uint8_t *>(mapped);
                 const auto fixed = grayscale(rgba, sample.fixed, sample.bgra, fixedGray);
                 const auto floating = grayscale(rgba, sample.floating, sample.bgra, floatingGray);
+                const auto tutorial = grayscale(rgba, sample.tutorial, sample.bgra, tutorialGray);
                 if (lastRevision != sample.revision || lastWidth != sample.width ||
                     lastHeight != sample.height || sample.time - lastTime > expiry) {
                     recognizer.reset();
@@ -170,7 +171,7 @@ struct Ps5PromptCapture::Impl {
                 }
                 lastWidth = sample.width;
                 lastHeight = sample.height;
-                const auto hints = recognizer.update(fixed, floating, sample.width, sample.height);
+                const auto hints = recognizer.update(fixed, floating, sample.width, sample.height, tutorial);
                 constexpr D3D12_RANGE noWrites{};
                 sample.buffer->Unmap(0, &noWrites);
                 observed.store(std::make_shared<Observation>(Observation{history.update(hints,sample.time), sample.time, sample.revision}));
@@ -237,9 +238,10 @@ bool Ps5PromptCapture::record(ID3D12GraphicsCommandList *list, const Frame &fram
     const auto now = Clock::now();
     if (s.busy.load(std::memory_order_acquire)) return false;
     const auto plan = s.scheduler.next(now, frame.width, frame.height, latest());
-    if (!plan.menu.width && !plan.world.width) return false;
+    if (!plan.menu.width && !plan.world.width && !plan.tutorial.width) return false;
     const auto fixed = makeCrop(plan.menu, 0);
     const auto floating = makeCrop(plan.world, fixed.end());
+    const auto tutorial = makeCrop(plan.tutorial, floating.end());
     s.busy.store(true, std::memory_order_release);
     ComPtr<ID3D12Device> device;
     if (FAILED(frame.texture->GetDevice(IID_PPV_ARGS(&device)))) {
@@ -247,13 +249,13 @@ bool Ps5PromptCapture::record(ID3D12GraphicsCommandList *list, const Frame &fram
         return false;
     }
     if (!s.buffer || device.Get() != s.device.Get() ||
-        s.buffer->GetDesc().Width < std::max(fixed.end(), floating.end())) {
+        s.buffer->GetDesc().Width < tutorial.end()) {
         D3D12_HEAP_PROPERTIES heap{};
         heap.Type = D3D12_HEAP_TYPE_READBACK;
         heap.CreationNodeMask = heap.VisibleNodeMask = 1;
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        desc.Width = std::max(fixed.end(), floating.end());
+        desc.Width = tutorial.end();
         desc.Height = desc.DepthOrArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
         desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
         if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
@@ -283,6 +285,7 @@ bool Ps5PromptCapture::record(ID3D12GraphicsCommandList *list, const Frame &fram
     };
     if (fixed.rect.width) copy(fixed);
     if (floating.rect.width) copy(floating);
+    if (tutorial.rect.width) copy(tutorial);
     std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
     list->ResourceBarrier(1, &barrier);
     s.prepared = Impl::Sample{s.buffer,
@@ -292,6 +295,7 @@ bool Ps5PromptCapture::record(ID3D12GraphicsCommandList *list, const Frame &fram
                               now,
                               fixed,
                               floating,
+                              tutorial,
                               int(frame.width),
                               int(frame.height),
                               frame.format == DXGI_FORMAT_B8G8R8A8_UNORM};

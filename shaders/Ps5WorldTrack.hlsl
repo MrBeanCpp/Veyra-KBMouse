@@ -23,12 +23,12 @@ float matchAt(int2 c, int d) {
     // The native light disk has a dark keyline. Text and flat bright backgrounds
     // fail these cheap probes before the inner glyph needs to be read.
     int a=max(1,(int)round(d*.42)), b=max(a+1,(int)round(d*.54));
-    int ay=shoulder ? (int)round(d*.30) : a, by=shoulder ? (int)round(d*.43) : b;
+    int ay=shoulder==1 ? (int)round(d*.30) : a, by=shoulder==1 ? (int)round(d*.43) : b;
     float4 inner=float4(luma(c+int2(a,0)),luma(c-int2(a,0)),luma(c+int2(0,ay)),luma(c-int2(0,ay)));
     float4 outer=float4(luma(c+int2(b,0)),luma(c-int2(b,0)),luma(c+int2(0,by)),luma(c-int2(0,by)));
     if (dot(float4(inner-outer>.085),float4(1,1,1,1))<2) {
         // A dark disabled button can have a one-pixel keyline against bright scenery.
-        b=(int)round(d*.50); by=shoulder ? (int)round(d*.39) : b;
+        b=(int)round(d*.50); by=shoulder==1 ? (int)round(d*.39) : b;
         outer=min(outer,float4(luma(c+int2(b,0)),luma(c-int2(b,0)),luma(c+int2(0,by)),luma(c-int2(0,by))));
     }
     if (dot(float4(inner-outer>.085),float4(1,1,1,1))<2) return 1;
@@ -202,7 +202,7 @@ float4 axisCrossings(float3 face) {
         int2 axis=i<2 ? int2(1,0) : int2(0,1);
         int2 dir=(i&1) ? axis : -axis;
         int2 across=axis.yx;
-        r=(int)round(face.z*(shoulder && i>=2 ? .39 : .50));
+        r=(int)round(face.z*(shoulder==1 && i>=2 ? .39 : .50));
         float a=stripLuma(c+dir*(r-3),across), sum=0, moment=0;
         [unroll] for (int k=-3;k<=2;++k) {
             float b=stripLuma(c+dir*(r+k+1),across);
@@ -221,7 +221,8 @@ bool locateFace(int2 center, int d, out float3 face) {
         face=float3(float2(center)+.5,d);
         float4 edges=axisCrossings(face);
         float width=edges.x+edges.y, height=edges.z+edges.w;
-        if (any(edges<=0) || width<.88*d || width>1.12*d || height<.64*width || height>.91*width)
+        float2 ratio=shoulder==1 ? float2(.64,.91) : float2(.85,1.17);
+        if (any(edges<=0) || width<.88*d || width>1.12*d || height<ratio.x*width || height>ratio.y*width)
             return false;
         face.xy+=.5*float2(edges.y-edges.x,edges.w-edges.z);
         face.z=width;

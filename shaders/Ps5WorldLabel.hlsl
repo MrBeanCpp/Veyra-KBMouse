@@ -11,6 +11,23 @@ float stroke(float2 p,float2 a,float2 b){
     float2 v=b-a;return length(p-a-v*saturate(dot(p-a,v)/dot(v,v)));
 }
 float glyph(float2 p){
+    if(key==16 || key==14) { // Mouse2 and WheelDown
+        float2 box=abs(p)-float2(.07,.16);
+        float body=abs(length(max(box,0))+min(max(box.x,box.y),0)-.10);
+        if(key==16) {
+            float divider=stroke(p,float2(-.16,-.025),float2(.16,-.025));
+            if(p.x>=0 && p.y<-.025 && length(max(box,0))<.10) return 0;
+            return min(body,divider);
+        }
+        return min(body,min(stroke(p,float2(0,-.13),float2(0,.11)),
+                            stroke(float2(abs(p.x),p.y),float2(0,.11),float2(.08,.035))));
+    }
+    if(key==15) { // S, brake in driving mode
+        float top=stroke(p,float2(.15,-.19),float2(-.13,-.19));
+        float bottom=stroke(p,float2(-.15,.19),float2(.13,.19));
+        return min(min(top,bottom),min(stroke(p,float2(-.13,-.19),float2(-.14,-.055)),
+            min(stroke(p,float2(-.14,-.055),float2(.14,.055)),stroke(p,float2(.14,.055),float2(.13,.19)))));
+    }
     if(key==9) {
         float t=min(stroke(p,float2(-.34,-.19),float2(-.10,-.19)),stroke(p,float2(-.22,-.19),float2(-.22,.18)));
         float a=min(abs(length(p-float2(0,.068))-.091),stroke(p,float2(.09,-.025),float2(.09,.17)));
@@ -30,8 +47,8 @@ float4 psMain(float4 pos:SV_Position):SV_Target {
     float4 hit=matches.Load(int3(index,0,0));
     if(hit.w==0) discard;
     float2 p=((pos.xy-origin)/scale-hit.xy)/hit.z;
-    if(key==9) {
-        if(any(abs(p)>float2(.41,.275))) discard;
+    if(key==9 || key==14 || key==15 || key==16) {
+        if(any(abs(p)>float2(.41,key==9 ? .275 : .30))) discard;
     } else if(dot(p,p)>.45*.45) discard;
     float2 blend=smoothstep(-.17,.17,p);
     float4 upper=lerp(matches.Load(int3(index,1,0)),matches.Load(int3(index,2,0)),blend.x);

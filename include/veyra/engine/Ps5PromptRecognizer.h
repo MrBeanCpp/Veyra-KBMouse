@@ -37,11 +37,11 @@ struct Hints {
     bool sameFixedLabels(const Hints &other) const;
 };
 
-Rect fixedRegion(int width, int height, const Hints &previous = {});
+Rect fixedRegion(int width, int height, const Hints &previous = {}, bool tutorial = false);
 Rect worldRegion(int width, int height, const Hints &previous);
 
 struct ScanPlan {
-    Rect menu, world;
+    Rect menu, world, tutorial;
 };
 class ScanScheduler {
   public:
@@ -55,7 +55,7 @@ class ScanScheduler {
 // All scratch storage and history belong to a single worker.
 class Recognizer {
   public:
-    Hints update(GrayRegion menu, GrayRegion world, int width, int height);
+    Hints update(GrayRegion menu, GrayRegion world, int width, int height, GrayRegion tutorial = {});
     void reset() {
         previous_ = {};
         misses_.fill(0);

@@ -13,6 +13,8 @@ constexpr Glyph glyphs[] = {
 #include "Ps5PromptGlyphs.inc"
 };
 constexpr bool directions(Button b) { return b == Button::DpadVertical || b == Button::DpadHorizontal; }
+// Fixed menus occupy the right side; inline tutorials occupy the left.
+bool tutorialHint(const Hint& h) { return !h.floating && h.x < .5f; }
 
 struct Box {
     int x, y, w, h;
@@ -247,7 +249,8 @@ bool classify(GrayRegion image, Box box, bool pair, bool world, const Button *tr
                 const auto &glyph = glyphs[k];
                 if (directions(glyph.button) != pair) continue;
                 const bool bumper = glyph.button == Button::R1 || glyph.button == Button::L1;
-                if (world && !roundAction(glyph.button) && !bumper) continue;
+                const bool trigger = glyph.button == Button::R2 || glyph.button == Button::L2;
+                if (world && !roundAction(glyph.button) && !bumper && !trigger) continue;
                 if (!pair && bumper != (box.h < box.w * .86f)) continue;
                 int error = 0, localError = 16;
                 for (int idx = 0; idx < 144; ++idx) {
@@ -297,6 +300,15 @@ bool hasRightLabel(GrayRegion image, Box box) {
     }
     return false;
 }
+bool onTutorialPanel(GrayRegion image, int x, int y, int d) {
+    const int gap = std::lround(d*.60f);
+    if (x < gap || y < gap || x+gap >= image.rect.width || y+gap >= image.rect.height) return false;
+    int dark = 0;
+    for (int dy : {-gap, gap})
+        for (int dx : {-gap, 0, gap})
+            dark += at(image,x+dx,y+dy) < 69;
+    return dark >= 5;
+}
 bool samePosition(const Hint &a, const Hint &b) {
     const float tolerance = a.diameter * .52f;
     return std::abs(a.x - b.x) < tolerance && std::abs(a.y - b.y) < tolerance;
@@ -332,11 +344,11 @@ bool Hints::sameFixedLabels(const Hints &other) const {
     }
 }
 
-Rect fixedRegion(int w, int h, const Hints &previous) {
+Rect fixedRegion(int w, int h, const Hints &previous, bool tutorial) {
     int l = w, t = h, r = 0, b = 0;
     for (unsigned i = 0; i < previous.count; ++i) {
         const auto &hint = previous.items[i];
-        if (hint.floating) continue;
+        if (hint.floating || tutorialHint(hint) != tutorial) continue;
         const int x = std::lround(hint.x * w), y = std::lround(hint.y * h);
         const int pad = std::max(12, int(hint.diameter * h * 1.65f));
         // A second action can appear one menu row above or below a held trigger.
@@ -347,6 +359,7 @@ Rect fixedRegion(int w, int h, const Hints &previous) {
         b = std::max(b, y + verticalPad);
     }
     if (l < r) return bounds(l, t, r, b, w, h);
+    if (tutorial) return bounds(int(.013*w), int(.13*h), int(.30*w), int(.53*h), w, h);
     return bounds(int(.74 * w), int(.43 * h), w, h, w, h);
 }
 
@@ -372,10 +385,12 @@ ScanPlan ScanScheduler::next(Time now, int w, int h, const Hints &previous) {
     nextIdle_ = now + 55ms;
     const bool discover = now >= nextDiscovery_;
     if (discover) nextDiscovery_ = now + 120ms;
-    bool menu = false, world = false;
+    bool menu = false, world = false, tutorial = false;
     for (unsigned i = 0; i < previous.count; ++i) {
         if (previous.items[i].floating)
             world = true;
+        else if (tutorialHint(previous.items[i]))
+            tutorial = true;
         else
             menu = true;
     }
@@ -387,12 +402,14 @@ ScanPlan ScanScheduler::next(Time now, int w, int h, const Hints &previous) {
             std::max(objectArea.x+objectArea.width,tracked.x+tracked.width),
             std::max(objectArea.y+objectArea.height,tracked.y+tracked.height), w,h);
     }
-    return {discover || menu || !world ? fixedRegion(w, h, search) : Rect{}, objectArea};
+    const Rect tutorialArea = discover || tutorial ? fixedRegion(w,h,search,true) : Rect{};
+    return {discover || menu || (!world && !tutorial) ? fixedRegion(w, h, search) : Rect{}, objectArea, tutorialArea};
 }
 
 void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result, int dimCutoff) {
     if (!image.pixels || image.rect.width < 8 || image.rect.height < 8) return;
     const int step = std::max(1, h / 700);
+    const bool tutorial = !world && image.rect.x + image.rect.width < w/2;
     // A zero border allows four-neighbour walks without a bounds check for each pixel.
     const int nx = (image.rect.width - 1) / step + 1, ny = (image.rect.height - 1) / step + 1;
     const int pitch = nx + 2;
@@ -400,7 +417,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
     for (int y = 0; y < ny; ++y) {
         auto *dst = mask_.data() + (y + 1) * pitch + 1;
         const auto *src = image.pixels + y * step * image.stride;
-        const int first = !world && image.rect.y + y * step < h * .915f
+        const int first = !world && !tutorial && image.rect.y + y * step < h * .915f
                               ? std::clamp((int(w * .88f) - image.rect.x) / step, 0, nx)
                               : 0;
         // Separate face exposures in one component pass. A single low cutoff
@@ -433,9 +450,10 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
             if (!outlinedAction(image, box, button) || button != Button::Square) return;
         } else if (!classify(image, box, pair, world, tracked, button) &&
                    !(world && !pair && outlinedAction(image, box, button))) return;
-        // Compare both shoulder templates to disambiguate L1. Only its Tab
-        // label currently has a world-space renderer.
-        if (world && button == Button::R1) return;
+        // Keep the right-hand templates as competing matches for L1/L2.
+        if (world && (button == Button::R1 || button == Button::R2)) return;
+        if (tutorial && (!roundAction(button) || !onTutorialPanel(image,cx,cy,box.w) ||
+                         !hasRightLabel(image,box))) return;
         Hint hint{button, x, y, float(std::max(box.w, box.h)) / h, world};
         if (!pair) {
             hint.x = (image.rect.x + faceCenter(image, box, true, step)) / w;
@@ -448,7 +466,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
             auto &existing = result.items[i];
             if (!samePosition(hint, existing)) continue;
             // A tracked object may enter the menu search strip during a camera pan.
-            if (world && !existing.floating && ((tracked && *tracked == button) ||
+            if (world && !existing.floating && !tutorialHint(existing) && ((tracked && *tracked == button) ||
                 (y < .93f && x < .95f && hasRightLabel(image,box)))) existing = hint;
             return;
         }
@@ -651,7 +669,7 @@ bool Recognizer::follow(unsigned index, GrayRegion image, int w, int h, Hint &hi
     return true;
 }
 
-Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h) {
+Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h, GrayRegion tutorial) {
     Hints result;
     result.width=w; result.height=h;
     scan(menu, false, w, h, result);
@@ -666,6 +684,7 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h) {
         if (strip.color) strip.color+=4*offset;
         for (int cutoff : {112, 65}) scan(strip, false, w, h, result, cutoff);
     }
+    scan(tutorial, false, w, h, result);
     scan(world, true, w, h, result);
     // A silhouette can split one disk into two exposure bands. Rejoin them
     // inside the tracked area only; broad discovery stays a single pass.
@@ -676,7 +695,7 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h) {
     std::array<bool, 16> matched{};
     for (unsigned j = 0; j < result.count; ++j) {
         const auto &hint = result.items[j];
-        const auto &r = hint.floating ? world : menu;
+        const auto &r = hint.floating ? world : tutorialHint(hint) ? tutorial : menu;
         // Two triangles can move together on different prompt rows. Match each old row at most once.
         float nearest = hint.floating ? hint.diameter * h * 2 : hint.diameter * h * .55f;
         unsigned index = previous_.count;
@@ -719,8 +738,10 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h) {
     for (unsigned i = 0; i < previous_.count && result.count < result.items.size(); ++i) {
         if (matched[i] || misses_[i] > 3) continue;
         auto hint = previous_.items[i];
-        const auto &region = hint.floating ? world : menu;
+        const auto &region = hint.floating ? world : tutorialHint(hint) ? tutorial : menu;
         if (!region.pixels || !region.rect.width || !follow(i, region, w, h, hint)) continue;
+        if (tutorialHint(hint) && !onTutorialPanel(region, std::lround(hint.x*w)-region.rect.x,
+                std::lround(hint.y*h)-region.rect.y, std::lround(hint.diameter*h))) continue;
         if (roundAction(hint.button) && !hasButtonFace(region,
                 std::lround(hint.x*w)-region.rect.x, std::lround(hint.y*h)-region.rect.y,
                 std::lround(hint.diameter*h))) continue;
