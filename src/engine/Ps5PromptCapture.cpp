@@ -11,6 +11,9 @@
 #include <optional>
 #include <thread>
 #include <vector>
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 namespace veyra::engine {
 namespace {
@@ -87,10 +90,31 @@ GrayRegion grayscale(const uint8_t *rgba, const Crop &crop, bool bgra, std::vect
     const auto &r = crop.rect;
     if (!r.width || !r.height) return {};
     out.resize(std::size_t(r.width) * r.height);
+#if defined(_M_X64) || defined(__SSE2__)
+    // Four RGBA pixels per load. The even bytes form pairs of red/blue
+    // samples for one multiply-add per pixel. Alpha never contributes.
+    const auto rbWeights = _mm_set1_epi32(bgra ? (77 << 16) | 29 : (29 << 16) | 77);
+    const auto luma4 = [rbWeights](const uint8_t *src) {
+        const auto pixels = _mm_loadu_si128(reinterpret_cast<const __m128i *>(src));
+        const auto rb = _mm_and_si128(pixels, _mm_set1_epi16(255));
+        const auto green = _mm_and_si128(_mm_srli_epi32(pixels, 8), _mm_set1_epi32(255));
+        const auto sum = _mm_add_epi32(_mm_madd_epi16(rb, rbWeights),
+                                       _mm_mullo_epi16(green, _mm_set1_epi32(150)));
+        return _mm_srli_epi32(sum, 8);
+    };
+#endif
     for (int y = 0; y < r.height; ++y) {
         const auto *src = rgba + crop.offset + std::size_t(y) * crop.pitch;
         auto *dst = out.data() + std::size_t(y) * r.width;
-        for (int x = 0; x < r.width; ++x, src += 4)
+        int x = 0;
+#if defined(_M_X64) || defined(__SSE2__)
+        for (; x + 16 <= r.width; x += 16, src += 64) {
+            const auto first = _mm_packs_epi32(luma4(src), luma4(src + 16));
+            const auto second = _mm_packs_epi32(luma4(src + 32), luma4(src + 48));
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(dst + x), _mm_packus_epi16(first, second));
+        }
+#endif
+        for (; x < r.width; ++x, src += 4)
             dst[x] = uint8_t((77u * src[bgra ? 2 : 0] + 150u * src[1] + 29u * src[bgra ? 0 : 2]) >> 8);
     }
     return {out.data(), r.width, r, rgba + crop.offset, crop.pitch, bgra};
