@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 
 Item {
     id: overlay
@@ -16,6 +17,13 @@ Item {
         E: "M14 4 H6 V16 H14 M6 10 H13",
         S: "M14.1 5.1 C9.4 1.9 4.6 4.6 5.8 8 C6.8 10.5 13.8 9.4 14.2 12.6 C14.8 16.7 8.7 17.5 5.4 14.9",
         W: "M3.5 4 L6.6 16 L10 7.5 L13.4 16 L16.5 4"
+    })
+    readonly property var symbols: ({
+        Space: "M2 7.5 V12.5 H18 V7.5",
+        Backspace: "M1.5 10 L7.5 4.5 H18.5 V15.5 H7.5 Z M9 7.8 L13.5 12.3 M13.5 7.8 L9 12.3",
+        Mouse1: "M4 9 H16 M10 1 V9", Mouse2: "M4 9 H16 M10 1 V9",
+        WheelUp: "M10 13 V6 L7.5 10 M10 6 L12.5 10",
+        WheelDown: "M10 6 V13 L7.5 10 M10 13 L12.5 10"
     })
     visible: active
     function sync() {
@@ -82,7 +90,7 @@ Item {
             y: snap(cy - height/2)
             color: Qt.rgba(((faceRgb >>> 16) & 255) / 255, ((faceRgb >>> 8) & 255) / 255, (faceRgb & 255) / 255, 1)
             readonly property string key: hint ? hint.key : ""
-            readonly property bool pictogram: ["Space", "Backspace", "Mouse1", "Mouse2", "WheelUp", "WheelDown"].includes(key)
+            readonly property bool pictogram: !!overlay.symbols[key]
             readonly property string letterPath: overlay.letters[key] ?? ""
             FontMetrics { id: metrics; font: legend.font }
             Text {
@@ -98,48 +106,35 @@ Item {
                     : text.length > 1 ? cap.width * .50 : cap.height * .74))
                 color: "#161616"
             }
-            Loader {
-                x: cap.snap(cap.cx - cap.x - width / 2)
-                y: cap.snap(cap.cy - cap.y - height / 2)
-                width: cap.snap(cap.height * (cap.letterPath ? (cap.shoulder ? 1.16 : .94)
+            // Resolve the ink from the same key as the plate in this scene update.
+            // Index-based delegates can change keys when a menu inserts a row.
+            Shape {
+                readonly property real inkSize: cap.snap(cap.height * (cap.letterPath ? (cap.shoulder ? 1.16 : .94)
                                                          : cap.shoulder ? .94 : .74))
-                height: width
-                active: (cap.pictogram || !!cap.letterPath) && cap.visible
-                sourceComponent: Canvas {
-                    readonly property string glyph: cap.key
-                    onGlyphChanged: requestPaint()
-                    onPaint: {
-                        const c = getContext("2d")
-                        c.reset()
-                        c.scale(width / 20, height / 20)
-                        c.strokeStyle = c.fillStyle = "#161616"
-                        c.lineWidth = 1.9
-                        c.lineJoin = c.lineCap = "round"
-                        c.beginPath()
-                        if (cap.letterPath) {
-                            c.lineWidth = 2.15
-                            c.path = cap.letterPath
-                        } else if (glyph === "Space") {
-                            c.moveTo(2,7.5); c.lineTo(2,12.5); c.lineTo(18,12.5); c.lineTo(18,7.5)
-                        } else if (glyph === "Backspace") {
-                            c.moveTo(1.5,10); c.lineTo(7.5,4.5); c.lineTo(18.5,4.5); c.lineTo(18.5,15.5)
-                            c.lineTo(7.5,15.5); c.closePath()
-                            c.moveTo(9,7.8); c.lineTo(13.5,12.3); c.moveTo(13.5,7.8); c.lineTo(9,12.3)
-                        } else {
-                            c.roundedRect(4,1,12,18,5,5); c.stroke(); c.beginPath()
-                            if (glyph === "Mouse1" || glyph === "Mouse2") {
-                                c.save(); c.roundedRect(4,1,12,18,5,5); c.clip()
-                                c.fillRect(glyph === "Mouse1" ? 4 : 10,1,6,8); c.restore()
-                                c.beginPath(); c.moveTo(4,9); c.lineTo(16,9)
-                                c.moveTo(10,1); c.lineTo(10,9)
-                            } else {
-                                const top = glyph === "WheelUp" ? 6 : 13
-                                const end = 19 - top
-                                c.moveTo(10,end); c.lineTo(10,top); c.lineTo(7.5,10)
-                                c.moveTo(10,top); c.lineTo(12.5,10)
-                            }
-                        }
-                        c.stroke()
+                x: cap.snap(cap.cx - cap.x - inkSize / 2)
+                y: cap.snap(cap.cy - cap.y - inkSize / 2)
+                width: 20; height: 20
+                scale: inkSize / 20
+                transformOrigin: Item.TopLeft
+                visible: cap.pictogram || !!cap.letterPath
+                ShapePath {
+                    fillColor: "transparent"
+                    strokeColor: "#161616"
+                    strokeWidth: cap.letterPath ? 2.15 : 1.9
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    PathSvg {
+                        path: (cap.key.startsWith("Mouse") || cap.key.startsWith("Wheel")
+                            ? "M9 1 H11 A5 5 0 0 1 16 6 V14 A5 5 0 0 1 11 19 H9 A5 5 0 0 1 4 14 V6 A5 5 0 0 1 9 1 Z " : "")
+                            + (cap.letterPath || overlay.symbols[cap.key] || "")
+                    }
+                }
+                ShapePath {
+                    strokeColor: "transparent"
+                    fillColor: "#161616"
+                    PathSvg {
+                        path: cap.key === "Mouse1" ? "M4 9 V6 Q4 1 9 1 H10 V9 Z"
+                            : cap.key === "Mouse2" ? "M16 9 V6 Q16 1 11 1 H10 V9 Z" : ""
                     }
                 }
             }

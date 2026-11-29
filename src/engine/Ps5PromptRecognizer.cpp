@@ -176,6 +176,23 @@ float faceCenter(GrayRegion image, Box box, bool horizontal, int step) {
     return centers[1];
 }
 
+// A held bumper contracts inside its progress ring. Resolve the four paper
+// edges at native resolution before sampling the faint R1/L1 ink.
+Box bumperPlate(GrayRegion image, Box box, int step) {
+    const int cx = box.x + box.w/2, cy = box.y + box.h/2;
+    const auto edge = [&](int x, int y, int dx, int dy) {
+        const auto read = [&](int k) { return at(image,x+k*dx,y+k*dy); };
+        const int inner = read(step), outer = read(-step);
+        if (inner-outer < 24) return 0;
+        for (int k=1-step; k<=step; ++k)
+            if (read(k) >= outer+(inner-outer)*2/3) return k;
+        return 0;
+    };
+    const int left = edge(box.x,cy,1,0), right = edge(box.x+box.w-1,cy,-1,0);
+    const int top = edge(cx,box.y,0,1), bottom = edge(cx,box.y+box.h-1,0,-1);
+    return {box.x+left,box.y+top,box.w-left-right,box.h-top-bottom};
+}
+
 uint32_t faceColor(GrayRegion image, const Hint &hint, int w, int h, const Hint *prior) {
     if (directions(hint.button)) return hint.faceRgb;
     const int cx = std::lround(hint.x * w) - image.rect.x, cy = std::lround(hint.y * h) - image.rect.y;
@@ -370,7 +387,7 @@ Rect fixedRegion(int w, int h, const Hints &previous, bool tutorial) {
         const int x = std::lround(hint.x * w), y = std::lround(hint.y * h);
         const int pad = std::max(12, int(hint.diameter * h * 1.65f));
         // A second action can appear one menu row above or below a held trigger.
-        const int verticalPad = x > .94f*w ? pad + int(hint.diameter*h) : pad;
+        const int verticalPad = x > .94f*w ? std::max(pad + int(hint.diameter*h), int(std::ceil(.068f*h))) : pad;
         l = std::min(l, x - pad);
         t = std::min(t, y - verticalPad);
         r = std::max(r, x + pad);
@@ -464,16 +481,25 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                 break;
             }
         }
+        bool fittedBumper = false;
+        if (!world && !pair && x > .94f && box.h < .93f*box.w && step > 1 &&
+            box.x >= step && box.y >= step && box.x+box.w+step <= image.rect.width &&
+            box.y+box.h+step <= image.rect.height) {
+            const Box plate = bumperPlate(image,box,step);
+            fittedBumper = classify(image,plate,false,false,tracked,button) &&
+                           (button == Button::R1 || button == Button::L1);
+            if (fittedBumper) box = plate;
+        }
         if (squareInterior) {
             if (!outlinedAction(image, box, button) || button != Button::Square) return;
-        } else if (!classify(image, box, pair, world, tracked, button) &&
+        } else if (!fittedBumper && !classify(image, box, pair, world, tracked, button) &&
                    !(world && !pair && outlinedAction(image, box, button))) return;
         // Unsupported glyphs still compete while classifying similar buttons.
         if (world && worldFace(button) == WorldFace::Unsupported) return;
         if (tutorial && (!roundAction(button) || !onTutorialPanel(image,cx,cy,box.w) ||
                          !hasRightLabel(image,box))) return;
         Hint hint{button, x, y, float(std::max(box.w, box.h)) / h, world};
-        if (!pair) {
+        if (!pair && !(squareInterior && !world)) {
             hint.x = (image.rect.x + faceCenter(image, box, true, step)) / w;
             hint.y = (image.rect.y + faceCenter(image, box, false, step)) / h;
         }
@@ -536,16 +562,19 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                     std::min((r - l + 1) * step, image.rect.width - (l - 1) * step),
                     std::min((b - t + 1) * step, image.rect.height - (t - 1) * step)};
             if (l == 1 || t == 1 || r == nx || b == ny || std::max(box.w, box.h) > unit * 1.8f) continue;
-            // The dark storage badge can blend into the scenery along its rim.
+            // Dark world badges and disabled menu choices can blend into the scenery along their rim.
             // Its square of paper enclosed by the printed ink stays isolated.
             // Use it only to propose a center; require all four strokes and the
             // same curved outer keyline as a fully segmented button.
-            if (world && !dimCutoff && band == 1 &&
+            if (((world && !dimCutoff) || (!world && dimCutoff)) && band == 1 &&
                 std::min(box.w,box.h) >= unit*.32f && std::max(box.w,box.h) <= unit*.52f &&
                 std::abs(box.w-box.h) <= 2*step && area*step*step >= box.w*box.h*.76f) {
                 const int d = std::lround(unit*1.08f);
-                const int cx = std::lround(faceCenter(image,box,true,step));
-                const int cy = std::lround(faceCenter(image,box,false,step));
+                // Fixed rows sample at integer pixel centers. A half-pixel
+                // rounding bias can put a small disabled badge on its keyline.
+                const float offset = world ? 0.f : .5f;
+                const int cx = std::lround(faceCenter(image,box,true,step) - offset);
+                const int cy = std::lround(faceCenter(image,box,false,step) - offset);
                 append({cx-d/2,cy-d/2,d,d}, false, true);
             }
             // Downscaling can join a hold ring and the button face into one island.

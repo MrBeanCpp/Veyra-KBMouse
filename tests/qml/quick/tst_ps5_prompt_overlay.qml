@@ -23,6 +23,29 @@ Item {
     TestCase {
         name: "Ps5PromptOverlay"
         when: windowShown
+        function test_heldDrinkMenuReordersRows() {
+            const row = (key, y) => ({key, x: .4, y, pad: .10, faceRgb: 0xf5f5f5,
+                                       shoulder: key !== "Backspace"})
+            const capFor = key => layer.children.find(item => item.hint?.key === key)
+            function show(rows) {
+                feed.rows = rows
+                feed.ps5PromptFrame()
+                verify(waitForRendering(layer, 100))
+            }
+            layer.active = true
+            const keys = ["Q", "Backspace", "Mouse1"]
+            show([row("Q", .3), row("Backspace", .5), row("Mouse1", .7)])
+            const reference = keys.map(key => grabImage(capFor(key)))
+            verify(!reference[0].equals(reference[2]))
+            for (let i=0; i<4; ++i) {
+                // The recognizer can discover the same buttons in a different order.
+                show([row("Backspace", .7), row("Q", .5)])
+                verify(grabImage(capFor("Q")).equals(reference[0]))
+                show([row("Mouse1", .7), row("Q", .3), row("Backspace", .5)])
+                keys.forEach((key, index) => verify(grabImage(capFor(key)).equals(reference[index])))
+            }
+            layer.active = false
+        }
         function test_visibleLetterInk() {
             layer.active = true
             for (const key of ["R", "T", "Q"]) {
