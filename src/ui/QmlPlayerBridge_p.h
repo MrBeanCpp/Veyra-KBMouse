@@ -89,6 +89,7 @@
 #include "veyra/remoteplay/ProfileStore.h"
 #include "veyra/source/RemotePlaySource.h"
 #include "veyra/ui/Ps5InputCapture.h"
+#include "Ps5DialogueLabels.h"
 #include "veyra/ui/Ps5KeyboardMouse.h"
 #endif
 #ifdef VEYRA_ENABLE_XBOX
@@ -505,6 +506,7 @@ struct QmlPlayerBridge::Impl {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     remoteplay::ControllerInput controller;
     Ps5KeyboardMouse ps5KeyboardMouse;
+    DialoguePromptLabels ps5DialogueLabels;
     static std::optional<Ps5LookCurve> decodeLookCurve(const QVariantList& rates) {
         Ps5LookCurve curve;
         if (rates.empty()) return Ps5MouseDefaults::lookCurve;

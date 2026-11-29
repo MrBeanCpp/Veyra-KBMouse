@@ -37,8 +37,8 @@ public:
             return;
         }
         if (vk >= 256 || calibration.active() || lowCalibration.active()) return;
-        if (vk == 'R' || vk == 'F') {
-            const auto choice = vk == 'R' ? Pad::Square : Pad::Circle;
+        if (vk == 'R' || vk == 'F' || (vk == 'E' && driving_)) {
+            const auto choice = vk == 'E' ? Pad::Triangle : vk == 'R' ? Pad::Square : Pad::Circle;
             if (dialogueHeld_ & choice) {
                 if (!down) dialogueHeld_ &= ~choice;
                 return;

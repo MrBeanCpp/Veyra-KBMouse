@@ -43,8 +43,9 @@ struct Hints {
     std::array<Hint, 16> items{};
     unsigned count{};
     int width{}, height{};
-    bool dialogueChoice(const Hint &hint) const;
-    bool hasDialogueChoices() const;
+    bool interactionAboveChoice(const Hint& action, const Hint& choice) const;
+    bool dialogueChoice(const Hint &hint, bool driving = false) const;
+    bool hasDialogueChoices(bool driving = false) const;
     bool sameFixedLabels(const Hints &other) const;
 };
 

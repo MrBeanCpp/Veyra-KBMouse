@@ -351,22 +351,48 @@ bool samePosition(const Hint &a, const Hint &b) {
 
 } // namespace
 
-bool Hints::dialogueChoice(const Hint &hint) const {
-    if (hint.floating || hint.x < .82f || (hint.button != Button::Square && hint.button != Button::Circle))
-        return false;
-    // The NPC focus badge sits below the choices. Other menus reuse Square and Circle.
-    for (unsigned i = 0; i < count; ++i) {
-        const auto &anchor = items[i];
-        if (anchor.floating || anchor.button != Button::L2 || std::abs(anchor.x - hint.x) > .012f) continue;
-        const float gap = (anchor.y - hint.y) / hint.diameter;
-        if (hint.button == Button::Square ? gap > 3.4f && gap < 5.6f : gap > 1.6f && gap < 3.3f)
-            return true;
-    }
-    return false;
+bool Hints::interactionAboveChoice(const Hint& action, const Hint& choice) const {
+    if (action.floating || action.button != Button::Triangle || choice.diameter <= 0 ||
+        std::abs(action.x-choice.x)*width > choice.diameter*height*.45f ||
+        std::abs(action.diameter-choice.diameter) > choice.diameter*.25f) return false;
+    const float gap = (choice.y-action.y)/choice.diameter;
+    return choice.button == Button::Square ? gap > 1.4f && gap < 2.5f :
+           choice.button == Button::Circle && gap > 2.8f && gap < 5.f;
 }
 
-bool Hints::hasDialogueChoices() const {
-    return std::any_of(items.begin(), items.begin() + count, [this](const Hint &h) { return dialogueChoice(h); });
+bool Hints::dialogueChoice(const Hint &hint, bool driving) const {
+    if (hint.floating || hint.x < .82f || hint.diameter <= 0 ||
+        (hint.button != Button::Square && hint.button != Button::Circle))
+        return false;
+    const bool square = hint.button == Button::Square;
+    // In a vehicle focus is D-pad Up. Its single highlighted arm need not
+    // produce a recognized button below the two right-aligned choices.
+    const bool vehicleColumn = driving && hint.x >= .90f && hint.y >= .74f;
+    bool paired = false, otherAction = false;
+    for (unsigned i = 0; i < count; ++i) {
+        const auto &row = items[i];
+        if (row.floating || std::abs(row.x - hint.x) > .012f || (row.button == hint.button && row.y == hint.y)) continue;
+        const float gap = (row.y - hint.y) / hint.diameter;
+        if (row.button == Button::L2 && (square ? gap > 3.4f && gap < 5.6f : gap > 1.6f && gap < 3.3f)) return true;
+        if (!vehicleColumn || row.y < .70f) continue;
+        const float diameter = .5f * (row.diameter + hint.diameter);
+        const float spacing = square ? row.y - hint.y : hint.y - row.y;
+        if (row.button == (square ? Button::Circle : Button::Square) && row.x >= .90f && row.y >= .74f &&
+            spacing > 1.4f * diameter && spacing < 2.5f * diameter &&
+            std::abs(row.x - hint.x) * width < diameter * height * .45f &&
+            std::abs(row.diameter - hint.diameter) < diameter * .25f) {
+            paired = true;
+        } else if (!interactionAboveChoice(row,hint) &&
+                   !(row.button == Button::DpadVertical && gap > (square ? 3.4f : 1.6f))) {
+            otherAction = true;
+        }
+    }
+    return paired && !otherAction;
+}
+
+bool Hints::hasDialogueChoices(bool driving) const {
+    return std::any_of(items.begin(), items.begin() + count,
+                       [&](const Hint &h) { return dialogueChoice(h, driving); });
 }
 
 bool Hints::sameFixedLabels(const Hints &other) const {

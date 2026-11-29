@@ -51,9 +51,9 @@ bool registerTouchpadThread(bool enable) {
 }
 
 Ps5InputCapture::Ps5InputCapture(Ps5KeyboardMouse& keyboardMouse, std::function<bool(Ps5CalibrationKey)> canCalibrate,
-                                 std::function<bool()> dialogueVisible)
+                                 std::function<bool(unsigned)> dialogueShortcut)
     : StreamInputCapture(moonlight::InputRouter::Hotkeys::Disabled, "remoteplay-input"),
-      keyboardMouse_(keyboardMouse), canCalibrate_(std::move(canCalibrate)), dialogueVisible_(std::move(dialogueVisible)) {}
+      keyboardMouse_(keyboardMouse), canCalibrate_(std::move(canCalibrate)), dialogueShortcut_(std::move(dialogueShortcut)) {}
 
 Ps5InputCapture::~Ps5InputCapture() { capture(false); }
 
@@ -210,8 +210,8 @@ void Ps5InputCapture::key(uint32_t virtualKey, uint32_t scanCode, bool extended,
     else if (virtualKey == VK_CONTROL) virtualKey = extended ? VK_RCONTROL : VK_LCONTROL;
     else if (virtualKey == VK_SHIFT)
         virtualKey = MapVirtualKeyW(scanCode, MAPVK_VSC_TO_VK_EX) == VK_RSHIFT ? VK_RSHIFT : VK_LSHIFT;
-    const bool dialogue = down && (virtualKey == 'R' || virtualKey == 'F') && keyboardMouse_.focusHeld()
-        && dialogueVisible_();
+    const bool dialogue = down && (virtualKey == 'R' || virtualKey == 'F' || (virtualKey == 'E' && keyboardMouse_.driving())) && keyboardMouse_.focusHeld()
+        && dialogueShortcut_(virtualKey);
     keyboardMouse_.key(virtualKey, down, dialogue);
 }
 void Ps5InputCapture::mouseMove(int dx, int dy) { keyboardMouse_.mouseMove(dx, dy); }

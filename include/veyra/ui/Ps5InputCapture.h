@@ -19,7 +19,7 @@ class Ps5InputCapture final : public StreamInputCapture {
     Q_OBJECT
 public:
     Ps5InputCapture(Ps5KeyboardMouse& keyboardMouse, std::function<bool(Ps5CalibrationKey)> canCalibrate,
-                    std::function<bool()> dialogueVisible);
+                    std::function<bool(unsigned)> dialogueShortcut);
     ~Ps5InputCapture() override;
 
     double secondsSinceSample();
@@ -50,7 +50,7 @@ private:
 
     Ps5KeyboardMouse& keyboardMouse_;
     std::function<bool(Ps5CalibrationKey)> canCalibrate_;
-    std::function<bool()> dialogueVisible_;
+    std::function<bool(unsigned)> dialogueShortcut_;
     QElapsedTimer sampleClock_;
     Shortcut screenshot_, fullscreen_;
     std::array<KeyRoute, 256> keys_{};

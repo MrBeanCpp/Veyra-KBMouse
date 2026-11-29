@@ -236,7 +236,10 @@ void QmlPlayerBridge::setPs5PromptRecognition(bool enabled) {
         impl_->engine.ps5Prompts().setEnabled(true, [this] {
             QMetaObject::invokeMethod(this, &QmlPlayerBridge::ps5PromptFrame, Qt::QueuedConnection);
         });
-    } else impl_->engine.ps5Prompts().setEnabled(false);
+    } else {
+        impl_->engine.ps5Prompts().setEnabled(false);
+        impl_->ps5DialogueLabels = {};
+    }
 #else
     (void)enabled;
 #endif
@@ -250,8 +253,10 @@ QVariantList QmlPlayerBridge::ps5PromptLabels(qreal width, qreal height) const {
     const bool map = i.ps5KeyboardMouse.mapMenu();
     const bool driving = !map && i.ps5KeyboardMouse.driving();
     const auto mode = map ? Mapping::Map : driving ? Mapping::Driving : Mapping::OnFoot;
-    impl_->engine.ps5Prompts().setMapping(mode);
     const auto hints = i.engine.ps5Prompts().consumeForUi();
+    const auto dialogueRows = impl_->ps5DialogueLabels.update(hints, mode, i.ps5KeyboardMouse.focusHeld());
+    const auto bindings = engine::ps5prompts::dialogueMapping(mode,hints,dialogueRows != 0);
+    impl_->engine.ps5Prompts().setMapping(bindings);
     if (!hints.count) return labels;
     const auto& size = i.snapshot.metrics.resolution.output;
     auto view = i.engine.previewView();
@@ -263,8 +268,7 @@ QVariantList QmlPlayerBridge::ps5PromptLabels(qreal width, qreal height) const {
         const auto& hint = hints.items[j];
         if (hint.floating) continue; // World labels are drawn into the current presentation frame.
 
-        const bool dialogue = !map && i.ps5KeyboardMouse.focusHeld() && hints.dialogueChoice(hint);
-        const auto binding = keyFor(hint.button,mode,dialogue);
+        const auto binding = keyFor(hint.button,bindings,(dialogueRows & (1u << j)) != 0);
         if (binding == Key::None) continue;
         const QString key = QString::fromUtf8(keyName(binding));
         const auto x = .5 + (hint.x - view.centerX) * rw / width;
@@ -460,7 +464,11 @@ bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
         i.ps5KeyboardMouse.restoreDrivingMode(i.prefBool("ps5KeyboardMouseLastDriving", false));
         i.ps5InputCapture = std::make_unique<Ps5InputCapture>(i.ps5KeyboardMouse, [this](Ps5CalibrationKey key) {
             return canCalibratePs5Look(key);
-        }, [this] { return impl_->engine.ps5Prompts().latest().hasDialogueChoices(); });
+        }, [this](unsigned vk) {
+            using namespace engine::ps5prompts;
+            return dialogueShortcut(vk,impl_->ps5KeyboardMouse.driving() ? Mapping::Driving : Mapping::OnFoot,
+                                    impl_->engine.ps5Prompts().latest());
+        });
         connect(this, &QmlPlayerBridge::mediaOpenRequested, i.ps5InputCapture.get(),
                 [capture = i.ps5InputCapture.get()] { capture->capture(false); });
         connect(i.ps5InputCapture.get(), &StreamInputCapture::capturedChanged, this, [this](bool captured) {

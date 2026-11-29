@@ -45,8 +45,11 @@ float glyph(float2 p){
         float b=min(abs(length(p-float2(.255,.068))-.091),stroke(p,float2(.164,-.20),float2(.164,.16)));
         return min(t,min(a,b));
     }
-    if(key==0) return min(stroke(p,float2(-.18,-.30),float2(-.18,.30)),
-        min(stroke(p,float2(-.18,-.30),float2(.19,-.30)),stroke(p,float2(-.18,-.025),float2(.12,-.025))));
+    if(key==0 || key==7) { // Interaction before or during a conversation.
+        float f=min(stroke(p,float2(-.18,-.30),float2(-.18,.30)),
+            min(stroke(p,float2(-.18,-.30),float2(.19,-.30)),stroke(p,float2(-.18,-.025),float2(.12,-.025))));
+        return key==7 ? min(f,stroke(p,float2(-.18,.30),float2(.19,.30))) : f;
+    }
     if(key==1) return min(stroke(p,float2(-.24,-.30),float2(.24,-.30)),stroke(p,float2(0,-.30),float2(0,.30)));
     if(key==2) return min(stroke(p,float2(-.21,-.29),float2(.21,.29)),stroke(p,float2(.21,-.29),float2(-.21,.29)));
     if(key==3) return min(stroke(p,float2(-.32,.09),float2(.32,.09)),stroke(abs(float2(p.x,0))+float2(0,p.y),float2(.32,-.10),float2(.32,.09)));
@@ -67,6 +70,6 @@ float4 psMain(float4 pos:SV_Position):SV_Target {
     float4 upper=lerp(matches.Load(int3(index,1,0)),matches.Load(int3(index,2,0)),blend.x);
     float4 lower=lerp(matches.Load(int3(index,3,0)),matches.Load(int3(index,4,0)),blend.x);
     float4 paint=lerp(upper,lower,blend.y);
-    float d=glyph(p), aa=max(fwidth(d)*.6,.004), weight=(key<=2 || key==6)?.052:.031;
+    float d=glyph(p), aa=max(fwidth(d)*.6,.004), weight=(key<=2 || key==6 || key==7)?.052:.031;
     return float4(lerp(paint.aaa,paint.rgb,smoothstep(weight-aa,weight+aa,d)),1);
 }
