@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace veyra::engine::ps5prompts {
 namespace {
@@ -24,6 +25,25 @@ int at(GrayRegion r, int x, int y) { return r.pixels[y * r.stride + x]; }
 bool roundAction(Button button) {
     return button == Button::Triangle || button == Button::Square ||
            button == Button::Cross || button == Button::Circle;
+}
+
+// The shop POI encloses its basket with turquoise arcs. Compare each arc to
+// both sides of its rim so a button against a uniformly tinted wall still passes.
+bool hasShopRing(GrayRegion image, int x, int y, int d) {
+    if (!image.color) return false;
+    int arcs = 0;
+    for (const auto [dx,dy] : {std::pair{1,0}, {-1,0}, {0,1}, {0,-1}}) {
+        const int endX = x + dx*d, endY = y + dy*d;
+        if (endX < 0 || endX >= image.rect.width || endY < 0 || endY >= image.rect.height) continue;
+        const auto chroma = [&](float distance) {
+            const int r = std::lround(distance*d);
+            const auto* rgb = image.color + (y+dy*r)*image.colorPitch + 4*(x+dx*r);
+            return std::min(rgb[1],rgb[image.bgra ? 0 : 2]) - rgb[image.bgra ? 2 : 0];
+        };
+        const int peak = std::max({chroma(.65f),chroma(.73f),chroma(.80f),chroma(.88f)});
+        arcs += peak > std::max({0,chroma(.58f),chroma(.98f)}) + 35;
+    }
+    return arcs >= 3;
 }
 
 // A round keyline has an outward brightness gradient in both axes at its
@@ -82,7 +102,7 @@ bool hasButtonFace(GrayRegion image, int x, int y, int d) {
     }
     arc(std::abs(first-previous));
     return rim >= 9 && variation-largest-second < peak * (rim >= 14 ? 2.85f : 1.65f)
-        && curvedKeyline(image, x, y, d);
+        && curvedKeyline(image, x, y, d) && !hasShopRing(image, x, y, d);
 }
 
 // GTA shades the paper and ink together as an actor passes in front. A printed

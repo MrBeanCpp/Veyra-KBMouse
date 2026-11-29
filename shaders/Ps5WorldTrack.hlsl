@@ -14,6 +14,25 @@ groupshared uint runnerScore;
 groupshared int2 winner;
 groupshared uint winnerScore;
 float luma(int2 p) { return dot(frame.Load(int3(p,0)).rgb, float3(.299,.587,.114)); }
+float shopChroma(int2 c, int2 axis, int d, float radiusFraction) {
+    float3 rgb=frame.Load(int3(c+axis*(int)round(d*radiusFraction),0)).rgb;
+    return min(rgb.g,rgb.b)-rgb.r;
+}
+// Match the CPU's POI veto on the final candidate: a fresh camera frame may
+// have moved a genuine action's seed over a nearby shop marker.
+bool hasShopRing(int2 c, int d) {
+    int arcs=0;
+    static const int2 axes[4]={int2(1,0),int2(-1,0),int2(0,1),int2(0,-1)};
+    [unroll] for (int i=0;i<4;++i) {
+        int2 axis=axes[i];
+        if (any(c+axis*d<0) || any(c+axis*d>=int2(extent))) continue;
+        float peak=max(max(shopChroma(c,axis,d,.65),shopChroma(c,axis,d,.73)),
+                       max(shopChroma(c,axis,d,.80),shopChroma(c,axis,d,.88)));
+        float outside=max(0.,max(shopChroma(c,axis,d,.58),shopChroma(c,axis,d,.98)));
+        arcs+=peak>outside+35./255.;
+    }
+    return arcs>=3;
+}
 float referenceAt(int x, int y) {
     uint row=y<4 ? rowsA[y] : rowsB[y-4];
     return ((row>>(4*x))&15)/15.;
@@ -296,7 +315,7 @@ void main(uint3 tid:SV_GroupThreadID,uint lane:SV_GroupIndex) {
             verified=hasStrokes(center,diameter);
         if(verified && distinct) {
             float3 face;
-            if(locateFace(center,diameter,face)) {
+            if(locateFace(center,diameter,face) && (shoulder || !hasShopRing(center,diameter))) {
                 found=float4(face,1);
                 // Ink and paper are sampled against the signature that identified them.
                 storeAppearance(center,diameter);
