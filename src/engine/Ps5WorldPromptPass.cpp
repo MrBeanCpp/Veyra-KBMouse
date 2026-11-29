@@ -14,44 +14,78 @@ void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource,
     list->ResourceBarrier(1, &barrier);
 }
 }
-bool Ps5WorldPromptPass::prepare(ID3D12Device* device, DXGI_FORMAT format, unsigned slots) {
+bool Ps5WorldPromptPass::Resources::prepare(ID3D12Device* device, DXGI_FORMAT format, unsigned slots) {
     std::vector<uint8_t> cs, vs, ps;
     if (!pipeline::loadShaderBytes("Ps5WorldTrack.dxil",cs) ||
         !pipeline::loadShaderBytes("Ps5WorldLabel_vs.dxil",vs) || !pipeline::loadShaderBytes("Ps5WorldLabel_ps.dxil",ps) ||
-        !search_.create(device,cs,slots+1,1,1,16) || !label_.create(device,vs,ps,1,format,6) ||
-        !descriptors_.initialize(device,1)) return false;
+        !search.create(device,cs,slots+1,1,1,16) || !label.create(device,vs,ps,1,format,6) ||
+        !descriptors.initialize(device,1)) return false;
     // One center and four samples of the current frame's face / ink for each prompt.
-    matches_ = pipeline::makeTexture(device,16,5,DXGI_FORMAT_R32G32B32A32_FLOAT,true);
-    if (!matches_) return false;
-    device->CreateUnorderedAccessView(matches_.Get(),nullptr,nullptr,pipeline::cpuHandleOf(search_,0));
-    descriptors_.stageSrv(matches_.Get(),nullptr,label_.heap.Get(),0);
-    capacity_=slots;
+    matches = pipeline::makeTexture(device,16,5,DXGI_FORMAT_R32G32B32A32_FLOAT,true);
+    if (!matches) return false;
+    device->CreateUnorderedAccessView(matches.Get(),nullptr,nullptr,pipeline::cpuHandleOf(search,0));
+    descriptors.stageSrv(matches.Get(),nullptr,label.heap.Get(),0);
+    capacity=slots;
     return true;
 }
 
 void Ps5WorldPromptPass::reset() {
-    matches_.Reset();
-    search_={}; label_={}; descriptors_={};
-    capacity_=0;
+    // The presenter has drained this device generation. Join any outstanding
+    // preparation here, outside the per-frame draw path.
+    pending_={};
+    ready_.reset();
+    firstSubmission_=true;
     failed_=false;
 }
 
-void Ps5WorldPromptPass::drawFrame(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* source,
-                                   D3D12_CPU_DESCRIPTOR_HANDLE target, unsigned commandSlot, unsigned slots,
-                                   const View& view) {
-    const auto hints=prompts_.latest();
-    if (hints.count) draw(device,list,source,target,commandSlot,slots,view,hints,prompts_.mapping());
+bool Ps5WorldPromptPass::warmUp(ID3D12Device* device, DXGI_FORMAT format, unsigned slots) {
+    using Clock=std::chrono::steady_clock;
+    if (ready_) return true;
+    if (failed_) return false;
+    try {
+        if (!pending_.valid()) {
+            // Own the device while building. The worker never touches the presenter
+            // or the command list, and publishes only a complete set of resources.
+            pending_=std::async(std::launch::async,[dev=Microsoft::WRL::ComPtr<ID3D12Device>(device),format,slots] {
+                const auto start=Clock::now();
+                auto resources=std::make_unique<Resources>();
+                const bool ok=resources->prepare(dev.Get(),format,slots);
+                log::info("ps5-prompts",std::format("world warmup ok={} initMs={:.3f} format={} slots={}",ok,
+                    std::chrono::duration<double,std::milli>(Clock::now()-start).count(),unsigned(format),slots));
+                if (!ok) resources.reset();
+                return resources;
+            });
+        } else if (pending_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+            ready_=pending_.get();
+            failed_=!ready_;
+        }
+    } catch (const std::exception& e) {
+        failed_=true;
+        log::warn("ps5-prompts",std::format("world warmup failed: {}",e.what()));
+    }
+    return bool(ready_);
 }
 
-void Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* source,
+bool Ps5WorldPromptPass::drawFrame(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* source,
+                                   D3D12_CPU_DESCRIPTOR_HANDLE target, unsigned commandSlot, unsigned slots,
+                                   const View& view) {
+    if (!prompts_.enabled() || !warmUp(device,source->GetDesc().Format,slots)) return false;
+    if (draw(device,list,source,target,commandSlot,slots,view,prompts_.latest(),prompts_.mapping()) && firstSubmission_) {
+        firstSubmission_=false;
+        return true;
+    }
+    return false;
+}
+
+bool Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* source,
                               D3D12_CPU_DESCRIPTOR_HANDLE rtv, unsigned commandSlot, unsigned slots, const View& view,
                               const ps5prompts::Hints& hints, Mapping mode) {
     struct Target { const ps5prompts::Hint* hint; Key key; unsigned x,y,d,radius; };
     std::array<Target,16> targets;
     unsigned count = 0;
-    if (failed_ || !hints.count || commandSlot>=slots) return;
+    if (!hints.count || commandSlot>=slots) return false;
     const auto desc = source->GetDesc();
-    if (hints.width!=int(desc.Width) || hints.height!=int(desc.Height)) return;
+    if (hints.width!=int(desc.Width) || hints.height!=int(desc.Height)) return false;
     for (unsigned i=0;i<hints.count;++i) {
         const auto& hint=hints.items[i];
         if (!hint.floating || hint.signature==decltype(hint.signature){}) continue;
@@ -61,31 +95,30 @@ void Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* l
         targets[count++]={&hint,key,unsigned(std::lround(hint.x*desc.Width)),unsigned(std::lround(hint.y*desc.Height)),
                           d,std::clamp(d*3,32u,128u)};
     }
-    if (!count) return;
-    if (!matches_ && !prepare(device,desc.Format,slots)) {
-        failed_=true; log::warn("ps5-prompts","world prompt shaders unavailable"); return;
-    }
-    if (commandSlot>=capacity_) return;
+    if (!count || !warmUp(device,desc.Format,slots) || commandSlot>=ready_->capacity) return false;
+    auto& search=ready_->search;
+    auto& label=ready_->label;
+    auto* matches=ready_->matches.Get();
     // acquireNext already waited for this command slot. Earlier frames retain their own SRV.
-    descriptors_.stageSrv(source,nullptr,search_.heap.Get(),1+commandSlot);
+    ready_->descriptors.stageSrv(source,nullptr,search.heap.Get(),1+commandSlot);
     transition(list,source,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    transition(list,matches_.Get(),D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    transition(list,matches,D3D12_RESOURCE_STATE_COMMON,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
     for (unsigned i=0;i<count;++i) {
         const auto& t=targets[i];
         std::array<uint32_t,16> params{t.x,t.y,t.d,t.radius};
         std::copy(t.hint->signature.begin(),t.hint->signature.end(),params.begin()+4);
         params[12]=i; params[13]=unsigned(desc.Width); params[14]=desc.Height;
         params[15]=t.hint->button==ps5prompts::Button::L2 ? 2u : t.key==Key::Tab ? 1u : 0u;
-        search_.bind(list,reinterpret_cast<const float*>(params.data()),pipeline::gpuHandleOf(search_,1+commandSlot).ptr,
-                     pipeline::gpuHandleOf(search_,0).ptr);
+        search.bind(list,reinterpret_cast<const float*>(params.data()),pipeline::gpuHandleOf(search,1+commandSlot).ptr,
+                     pipeline::gpuHandleOf(search,0).ptr);
         list->Dispatch(1,1,1);
     }
-    transition(list,matches_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    transition(list,matches,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     transition(list,source,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    ID3D12DescriptorHeap* heaps[]={label_.heap.Get()};
-    list->SetDescriptorHeaps(1,heaps); list->SetGraphicsRootSignature(label_.rootSig.Get());
-    list->SetPipelineState(label_.pso.Get());
-    list->SetGraphicsRootDescriptorTable(1,label_.heap->GetGPUDescriptorHandleForHeapStart());
+    ID3D12DescriptorHeap* heaps[]={label.heap.Get()};
+    list->SetDescriptorHeaps(1,heaps); list->SetGraphicsRootSignature(label.rootSig.Get());
+    list->SetPipelineState(label.pso.Get());
+    list->SetGraphicsRootDescriptorTable(1,label.heap->GetGPUDescriptorHandleForHeapStart());
     list->OMSetRenderTargets(1,&rtv,FALSE,nullptr);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     for (unsigned i=0;i<count;++i) {
@@ -102,6 +135,7 @@ void Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* l
         list->SetGraphicsRoot32BitConstants(0,6,&params,0);
         list->DrawInstanced(3,1,0,0);
     }
-    transition(list,matches_.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
+    transition(list,matches,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);
+    return true;
 }
 }

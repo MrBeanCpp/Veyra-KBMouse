@@ -13,6 +13,7 @@ class Ps5PromptCapture final : public PresentCapture {
     Ps5PromptCapture();
     ~Ps5PromptCapture() override;
     void setEnabled(bool enabled, std::function<void()> notify = {});
+    bool enabled() const;
     ps5prompts::Hints consumeForUi() const;
     ps5prompts::Hints latest() const;
     using Mapping = ps5prompts::Mapping;

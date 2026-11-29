@@ -516,11 +516,13 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
         if(veyra::log::verboseFrameLogs())veyra::log::info("comparison",std::format("real-frame source={} epoch={} revision={} reference={} mode={} split={} (same leased frame)",identity.sourceFrameId,identity.epoch,identity.settingsRevision,baseReference?"base":"input",comparison,split));
     }
     const auto bufferWidth=sink_.bufferWidth(),bufferHeight=sink_.bufferHeight();
+    const auto previousPresent100ns=hasPresented_ ? lastPresentCallHost100ns_ : 0;
+    bool firstOverlaySubmission=false;
     if(overlay_ && !comparison && !sink_.xess() && !graph.hdrOutput() && !view.quarterTurns()) {
         const float w=renderW*bufferWidth/rc.right, h=renderH*bufferHeight/rc.bottom;
         const PreviewOverlay::View placement{w/graph.workWidth(),h/graph.workHeight(),
             bufferWidth*.5f-view.centerX*w,bufferHeight*.5f-view.centerY*h,bufferWidth,bufferHeight};
-        overlay_->drawFrame(ctx.device(),list,source,rtv,commandSlot,ring.slotCount(),placement);
+        firstOverlaySubmission=overlay_->drawFrame(ctx.device(),list,source,rtv,commandSlot,ring.slotCount(),placement);
     }
     const bool overlayReady=frameStatsCorner_>=0&&frameStats_.prepare(ctx.device(),graph.outputFormat());
     if(overlayReady&&sink_.xess()&&!exclusionUiEnabled_&&!xessFrameStatsFailed_){
@@ -703,6 +705,10 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
     reflex_.presentEnd(reflexFrame,generated);
     const auto presentEnd=std::chrono::steady_clock::now();
     const auto ms=[](auto d){return std::chrono::duration<double,std::milli>(d).count();};
+    if(firstOverlaySubmission)
+        log::info("ps5-prompts",std::format("first world submission presentIntervalMs={:.3f} presentCallMs={:.3f} generated={} presented={}",
+            previousPresent100ns ? (lastPresentCallHost100ns_-previousPresent100ns)/10000.0 : -1.0,
+            ms(presentEnd-dxgiStart),generated,presented));
     const bool slow=ms(presentEnd-presentStart)>=80.0;
     if(slow||presentEnd>=nextCostLog_){
         nextCostLog_=presentEnd+std::chrono::seconds(1);

@@ -197,6 +197,7 @@ struct Ps5PromptCapture::Impl {
 
 Ps5PromptCapture::Ps5PromptCapture() : impl_(std::make_unique<Impl>()) {}
 Ps5PromptCapture::~Ps5PromptCapture() = default;
+bool Ps5PromptCapture::enabled() const { return impl_->enabled.load(); }
 
 void Ps5PromptCapture::setMapping(Mapping mode) { impl_->mapping.store(mode); }
 Ps5PromptCapture::Mapping Ps5PromptCapture::mapping() const { return impl_->mapping.load(); }

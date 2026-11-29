@@ -3,6 +3,7 @@
 #include "veyra/engine/PreviewOverlay.h"
 #include "veyra/engine/Ps5PromptRecognizer.h"
 #include "veyra/pipeline/GpuPassUtils.h"
+#include <future>
 
 namespace veyra::engine {
 // Owner-thread only. One command list first searches the untouched video, then draws
@@ -11,19 +12,25 @@ class Ps5WorldPromptPass final : public PreviewOverlay {
 public:
     explicit Ps5WorldPromptPass(const Ps5PromptCapture& prompts) : prompts_(prompts) {}
     void reset() override;
-    void drawFrame(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_CPU_DESCRIPTOR_HANDLE,
+    bool drawFrame(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_CPU_DESCRIPTOR_HANDLE,
                    unsigned commandSlot, unsigned slots, const View&) override;
-    void draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* source,
+    bool warmUp(ID3D12Device* device, DXGI_FORMAT format, unsigned slots);
+    bool draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* source,
               D3D12_CPU_DESCRIPTOR_HANDLE rtv, unsigned commandSlot, unsigned slots, const View& view,
               const ps5prompts::Hints& hints, Ps5PromptCapture::Mapping mode);
 private:
     const Ps5PromptCapture& prompts_;
-    unsigned capacity_ = 0;
-    bool prepare(ID3D12Device* device, DXGI_FORMAT format, unsigned slots);
-    pipeline::ComputePass search_;
-    pipeline::GraphicsPass label_;
-    pipeline::DescriptorStager descriptors_;
-    Microsoft::WRL::ComPtr<ID3D12Resource> matches_;
+    struct Resources {
+        pipeline::ComputePass search;
+        pipeline::GraphicsPass label;
+        pipeline::DescriptorStager descriptors;
+        Microsoft::WRL::ComPtr<ID3D12Resource> matches;
+        unsigned capacity{};
+        bool prepare(ID3D12Device*, DXGI_FORMAT, unsigned slots);
+    };
+    std::future<std::unique_ptr<Resources>> pending_;
+    std::unique_ptr<Resources> ready_;
+    bool firstSubmission_ = true;
     bool failed_ = false;
 };
 }
