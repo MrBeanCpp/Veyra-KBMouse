@@ -4,7 +4,7 @@ RWTexture2D<float4> matches : register(u0);
 cbuffer Search : register(b0) {
     uint2 seed; uint diameter; uint radius;
     uint4 rowsA; uint4 rowsB; // 7x7 normalized face signature, one nibble per sample
-    uint index; uint2 extent; uint reserved;
+    uint index; uint2 extent; uint shoulder;
 };
 groupshared uint scores[256];
 groupshared int2 places[256];
@@ -23,8 +23,14 @@ float matchAt(int2 c, int d) {
     // The native light disk has a dark keyline. Text and flat bright backgrounds
     // fail these cheap probes before the inner glyph needs to be read.
     int a=max(1,(int)round(d*.42)), b=max(a+1,(int)round(d*.54));
-    float4 inner=float4(luma(c+int2(a,0)),luma(c-int2(a,0)),luma(c+int2(0,a)),luma(c-int2(0,a)));
-    float4 outer=float4(luma(c+int2(b,0)),luma(c-int2(b,0)),luma(c+int2(0,b)),luma(c-int2(0,b)));
+    int ay=shoulder ? (int)round(d*.30) : a, by=shoulder ? (int)round(d*.43) : b;
+    float4 inner=float4(luma(c+int2(a,0)),luma(c-int2(a,0)),luma(c+int2(0,ay)),luma(c-int2(0,ay)));
+    float4 outer=float4(luma(c+int2(b,0)),luma(c-int2(b,0)),luma(c+int2(0,by)),luma(c-int2(0,by)));
+    if (dot(float4(inner-outer>.085),float4(1,1,1,1))<2) {
+        // A dark disabled button can have a one-pixel keyline against bright scenery.
+        b=(int)round(d*.50); by=shoulder ? (int)round(d*.39) : b;
+        outer=min(outer,float4(luma(c+int2(b,0)),luma(c-int2(b,0)),luma(c+int2(0,by)),luma(c-int2(0,by))));
+    }
     if (dot(float4(inner-outer>.085),float4(1,1,1,1))<2) return 1;
     float samples[49]; float lo=1, hi=0;
     float4 darkest=1, lightest=0, refLow=1, refHigh=0;
@@ -112,6 +118,124 @@ bool hasStrokes(int2 center, int d) {
     }
     return edges>=6 && agreed*5>=edges*4;
 }
+
+// Recheck the winning position on this displayed frame. A cached seed can
+// land on adjacent lettering after the camera moves. Allow two transitions
+// across the paper band for a partially shaded button, as in the CPU scan.
+bool hasButtonFace(int2 center, int d) {
+    static const float2 rays[4] = {float2(1,0),float2(.9239,.3827),float2(.7071,.7071),float2(.3827,.9239)};
+    int margin=(int)ceil(.56*d);
+    if (any(center<margin) || any(center>=int2(extent)-margin)) return false;
+    float first=0, previous=0, peak=0, variation=0, largest=0, second=0;
+    uint rim=0;
+    [unroll] for (uint i=0;i<16;++i) {
+        float2 ray=rays[i%4];
+        if (i&4) ray=float2(-ray.y,ray.x);
+        ray*=i&8 ? -d : d;
+        float paper=max(luma(center+int2(round(.38*ray))),luma(center+int2(round(.42*ray))));
+        float edge=min(luma(center+int2(round(.49*ray))),min(luma(center+int2(round(.525*ray))),luma(center+int2(round(.55*ray)))));
+        rim+=paper-edge>20./255.;
+        peak=max(peak,paper);
+        float jump=i==0 ? 0 : abs(paper-previous);
+        second=max(second,min(largest,jump)); largest=max(largest,jump); variation+=jump;
+        if (i==0) first=paper;
+        previous=paper;
+    }
+    float jump=abs(first-previous);
+    second=max(second,min(largest,jump)); largest=max(largest,jump);
+    return rim>=9 && variation+jump-largest-second < peak*(rim>=14 ? 2.85 : 1.65);
+}
+
+// Measure the perimeter of the native disk on the current presentation frame.
+// The glyph match supplies only a search center. Opposite 45-degree edge pairs
+// locate the disk independently of the sampling phase of that glyph.
+bool fitCorners(int2 center, int d, out float3 face) {
+    face=0;
+    int first=(int)round(.297*d), last=(int)round(.396*d);
+    float4 crossing=0;
+    [unroll] for (uint q=0;q<4;++q) {
+        int2 s=int2((q&1)?1:-1,(q&2)?1:-1);
+        int2 ex=int2(s.x,0), ey=int2(0,s.y);
+        float sum=0, moment=0, strength=0;
+        for (int k=first;k<=last;++k) {
+            int2 p=center+s*k;
+            float normal=luma(p-s)-luma(p+s);
+            float tangent=luma(p-ex+ey)-luma(p+ex-ey);
+            float gx=normal+tangent+2*(luma(p-ex)-luma(p+ex));
+            float gy=normal-tangent+2*(luma(p-ey)-luma(p+ey));
+            float evidence=min(gx,gy);
+            if (evidence>.46*max(gx,gy)) {
+                float weight=max(evidence,0);
+                strength=max(strength,weight);
+                moment+=k*weight;
+                sum+=weight;
+            }
+        }
+        if (strength>41./255.) crossing[q]=moment/sum;
+    }
+    if (dot(float4(crossing>0),float4(1,1,1,1))<3) return false;
+    bool descending=crossing.x>0 && crossing.w>0;
+    bool ascending=crossing.y>0 && crossing.z>0;
+    float span=descending && ascending ? dot(crossing,float4(.5,.5,.5,.5)) :
+        descending ? crossing.x+crossing.w : crossing.y+crossing.z;
+    // A silhouette may obscure one corner. The complete opposite pair still
+    // measures the diameter and determines the missing crossing.
+    float se=descending ? crossing.w-crossing.x :
+        crossing.w>0 ? 2*crossing.w-span : span-2*crossing.x;
+    float ne=ascending ? crossing.y-crossing.z :
+        crossing.y>0 ? 2*crossing.y-span : span-2*crossing.z;
+    face=float3(float2(center)+.5+.5*float2(se+ne,se-ne),span*1.41421356);
+    return true;
+}
+
+float stripLuma(int2 pixel, int2 along) {
+    return luma(pixel-along)+2*luma(pixel)+luma(pixel+along);
+}
+// A narrow strip across each axis gives the antialiased edge position between
+// texel centers. It is independent of which corner supplied the initial fit.
+float4 axisCrossings(float3 face) {
+    int2 c=int2(floor(face.xy));
+    int r=(int)round(face.z*.5);
+    float4 crossings=0;
+    if(any(c<r+4) || any(c>=int2(extent)-r-4)) return crossings;
+    [unroll] for (uint i=0;i<4;++i) {
+        int2 axis=i<2 ? int2(1,0) : int2(0,1);
+        int2 dir=(i&1) ? axis : -axis;
+        int2 across=axis.yx;
+        r=(int)round(face.z*(shoulder && i>=2 ? .39 : .50));
+        float a=stripLuma(c+dir*(r-3),across), sum=0, moment=0;
+        [unroll] for (int k=-3;k<=2;++k) {
+            float b=stripLuma(c+dir*(r+k+1),across);
+            float edge=max(0,a-b);
+            sum+=edge; moment+=edge*(r+k+.5);
+            a=b;
+        }
+        if (sum>.32) crossings[i]=moment/sum;
+    }
+    return crossings;
+}
+
+bool locateFace(int2 center, int d, out float3 face) {
+    face=0;
+    if (shoulder) {
+        face=float3(float2(center)+.5,d);
+        float4 edges=axisCrossings(face);
+        float width=edges.x+edges.y, height=edges.z+edges.w;
+        if (any(edges<=0) || width<.88*d || width>1.12*d || height<.64*width || height>.91*width)
+            return false;
+        face.xy+=.5*float2(edges.y-edges.x,edges.w-edges.z);
+        face.z=width;
+        return true;
+    }
+    if (!hasButtonFace(center,d)) return false;
+    if (!fitCorners(center,d,face)) return false;
+    float4 edges=axisCrossings(face);
+    float2 origin=floor(face.xy)+.5;
+    if (all(edges.xy>0)) face.x=origin.x+.5*(edges.y-edges.x);
+    if (all(edges.zw>0)) face.y=origin.y+.5*(edges.w-edges.z);
+    if (all(edges>0)) face.z=dot(edges,float4(.5,.5,.5,.5));
+    return true;
+}
 uint rankAt(int2 c,int d) {
     // Distance is only a tie breaker between equally good pixel matches.
     return (uint)round(matchAt(c,d)*65535)*65536u + min(65535u,(uint)dot(float2(c-int2(seed)),float2(c-int2(seed))));
@@ -170,8 +294,12 @@ void main(uint3 tid:SV_GroupThreadID,uint lane:SV_GroupIndex) {
         if (!verified && distinct && score<14400 && length(float2(center-int2(seed)))<diameter*.85)
             verified=hasStrokes(center,diameter);
         if(verified && distinct) {
-            found=float4(float2(center)+.5,diameter,1);
-            storeAppearance(center,diameter);
+            float3 face;
+            if(locateFace(center,diameter,face)) {
+                found=float4(face,1);
+                // Ink and paper are sampled against the signature that identified them.
+                storeAppearance(center,diameter);
+            }
         }
         matches[uint2(index,0)]=found;
     }

@@ -5,6 +5,18 @@ Item {
     required property var bridge
     required property bool active
     property var hints: []
+    // Vector capitals keep the ink centered inside the button at fractional display scales.
+    readonly property var letters: ({
+        F: "M6 16 V4 H14 M6 10 H13",
+        T: "M4.5 4 H15.5 M10 4 V16",
+        R: "M6 16 V4 H10.5 C16.5 4 16.5 10.7 10.5 10.7 H6 M10.5 10.7 L15 16",
+        X: "M5.5 4 L14.5 16 M14.5 4 L5.5 16",
+        C: "M14.6 5.3 C8.8 1 4.8 5 4.8 10 C4.8 15 8.8 19 14.6 14.7",
+        Q: "M10 3.8 C3.3 3.8 3.3 15.2 10 15.2 C16.7 15.2 16.7 3.8 10 3.8 Z M10.9 12 L15 16.2",
+        E: "M14 4 H6 V16 H14 M6 10 H13",
+        S: "M14.1 5.1 C9.4 1.9 4.6 4.6 5.8 8 C6.8 10.5 13.8 9.4 14.2 12.6 C14.8 16.7 8.7 17.5 5.4 14.9",
+        W: "M3.5 4 L6.6 16 L10 7.5 L13.4 16 L16.5 4"
+    })
     visible: active
     function sync() {
         if (!bridge) return
@@ -71,10 +83,11 @@ Item {
             color: Qt.rgba(((faceRgb >>> 16) & 255) / 255, ((faceRgb >>> 8) & 255) / 255, (faceRgb & 255) / 255, 1)
             readonly property string key: hint ? hint.key : ""
             readonly property bool pictogram: ["Space", "Backspace", "Mouse1", "Mouse2", "WheelUp", "WheelDown"].includes(key)
+            readonly property string letterPath: overlay.letters[key] ?? ""
             FontMetrics { id: metrics; font: legend.font }
             Text {
                 id: legend
-                visible: !cap.pictogram
+                visible: !cap.pictogram && !cap.letterPath
                 text: visible ? cap.key : ""
                 readonly property rect ink: metrics.tightBoundingRect(text)
                 x: cap.snap((cap.width - ink.width) / 2 - ink.x)
@@ -86,10 +99,12 @@ Item {
                 color: "#161616"
             }
             Loader {
-                anchors.centerIn: parent
-                width: cap.snap(cap.height * (cap.shoulder ? .94 : .74))
+                x: cap.snap(cap.cx - cap.x - width / 2)
+                y: cap.snap(cap.cy - cap.y - height / 2)
+                width: cap.snap(cap.height * (cap.letterPath ? (cap.shoulder ? 1.16 : .94)
+                                                         : cap.shoulder ? .94 : .74))
                 height: width
-                active: cap.pictogram && cap.visible
+                active: (cap.pictogram || !!cap.letterPath) && cap.visible
                 sourceComponent: Canvas {
                     readonly property string glyph: cap.key
                     onGlyphChanged: requestPaint()
@@ -101,7 +116,10 @@ Item {
                         c.lineWidth = 1.9
                         c.lineJoin = c.lineCap = "round"
                         c.beginPath()
-                        if (glyph === "Space") {
+                        if (cap.letterPath) {
+                            c.lineWidth = 2.15
+                            c.path = cap.letterPath
+                        } else if (glyph === "Space") {
                             c.moveTo(2,7.5); c.lineTo(2,12.5); c.lineTo(18,12.5); c.lineTo(18,7.5)
                         } else if (glyph === "Backspace") {
                             c.moveTo(1.5,10); c.lineTo(7.5,4.5); c.lineTo(18.5,4.5); c.lineTo(18.5,15.5)

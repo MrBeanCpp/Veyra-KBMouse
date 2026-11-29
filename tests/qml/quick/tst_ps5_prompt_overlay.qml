@@ -23,6 +23,30 @@ Item {
     TestCase {
         name: "Ps5PromptOverlay"
         when: windowShown
+        function test_visibleLetterInk() {
+            layer.active = true
+            for (const key of ["R", "T", "Q"]) {
+                const shoulder = key === "Q"
+                feed.rows = [{key, shoulder, x: .5, y: .5, pad: .10, faceRgb: 0xaaaaaa}]
+                feed.ps5PromptFrame()
+                const cap = layer.children.find(item => item.hint?.key === key)
+                verify(cap && cap.visible)
+                tryVerify(() => {
+                    const im = grabImage(cap)
+                    let l = im.width, r = -1, t = im.height, b = -1
+                    for (let y = 0; y < im.height; ++y) {
+                        for (let x = 0; x < im.width; ++x) {
+                            if (im.alpha(x,y) < 200 || im.red(x,y) > 65) continue
+                            l = Math.min(l,x); r = Math.max(r,x)
+                            t = Math.min(t,y); b = Math.max(b,y)
+                        }
+                    }
+                    return b-t+1 >= im.height * .56 && b-t+1 <= im.height * .90
+                        && Math.abs(l+r+1-im.width) <= 3 && Math.abs(t+b+1-im.height) <= 3
+                }, 120)
+            }
+            layer.active = false
+        }
         function test_positionAndExpiry() {
             layer.active = true
             verify(feed.listening)

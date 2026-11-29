@@ -56,7 +56,7 @@ void Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* l
         const auto& hint=hints.items[i];
         if (!hint.floating || hint.signature==decltype(hint.signature){}) continue;
         const auto key=ps5prompts::keyFor(hint.button,mode);
-        if (key>Key::Backspace) continue;
+        if (key>Key::Backspace && key!=Key::Tab) continue;
         const auto d=unsigned(std::lround(hint.diameter*desc.Height));
         targets[count++]={&hint,key,unsigned(std::lround(hint.x*desc.Width)),unsigned(std::lround(hint.y*desc.Height)),
                           d,std::clamp(d*3,32u,128u)};
@@ -75,6 +75,7 @@ void Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* l
         std::array<uint32_t,16> params{t.x,t.y,t.d,t.radius};
         std::copy(t.hint->signature.begin(),t.hint->signature.end(),params.begin()+4);
         params[12]=i; params[13]=unsigned(desc.Width); params[14]=desc.Height;
+        params[15]=t.key==Key::Tab;
         search_.bind(list,reinterpret_cast<const float*>(params.data()),pipeline::gpuHandleOf(search_,1+commandSlot).ptr,
                      pipeline::gpuHandleOf(search_,0).ptr);
         list->Dispatch(1,1,1);

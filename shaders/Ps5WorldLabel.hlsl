@@ -11,6 +11,12 @@ float stroke(float2 p,float2 a,float2 b){
     float2 v=b-a;return length(p-a-v*saturate(dot(p-a,v)/dot(v,v)));
 }
 float glyph(float2 p){
+    if(key==9) {
+        float t=min(stroke(p,float2(-.34,-.19),float2(-.10,-.19)),stroke(p,float2(-.22,-.19),float2(-.22,.18)));
+        float a=min(abs(length(p-float2(0,.068))-.091),stroke(p,float2(.09,-.025),float2(.09,.17)));
+        float b=min(abs(length(p-float2(.255,.068))-.091),stroke(p,float2(.164,-.20),float2(.164,.16)));
+        return min(t,min(a,b));
+    }
     if(key==0) return min(stroke(p,float2(-.18,-.30),float2(-.18,.30)),
         min(stroke(p,float2(-.18,-.30),float2(.19,-.30)),stroke(p,float2(-.18,-.025),float2(.12,-.025))));
     if(key==1) return min(stroke(p,float2(-.24,-.30),float2(.24,-.30)),stroke(p,float2(0,-.30),float2(0,.30)));
@@ -24,7 +30,9 @@ float4 psMain(float4 pos:SV_Position):SV_Target {
     float4 hit=matches.Load(int3(index,0,0));
     if(hit.w==0) discard;
     float2 p=((pos.xy-origin)/scale-hit.xy)/hit.z;
-    if(dot(p,p)>.45*.45) discard;
+    if(key==9) {
+        if(any(abs(p)>float2(.41,.275))) discard;
+    } else if(dot(p,p)>.45*.45) discard;
     float2 blend=smoothstep(-.17,.17,p);
     float4 upper=lerp(matches.Load(int3(index,1,0)),matches.Load(int3(index,2,0)),blend.x);
     float4 lower=lerp(matches.Load(int3(index,3,0)),matches.Load(int3(index,4,0)),blend.x);

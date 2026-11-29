@@ -19,6 +19,70 @@ struct Box {
 }; // In the cropped region.
 int at(GrayRegion r, int x, int y) { return r.pixels[y * r.stride + x]; }
 
+bool roundAction(Button button) {
+    return button == Button::Triangle || button == Button::Square ||
+           button == Button::Cross || button == Button::Circle;
+}
+
+// A round keyline has an outward brightness gradient in both axes at its
+// diagonal extremities. A square letter can have an equally bright rim, but
+// its horizontal and vertical strokes generally have just one such gradient.
+bool curvedKeyline(GrayRegion image, int x, int y, int diameter) {
+    const int first = std::lround(.297f * diameter), last = std::lround(.396f * diameter);
+    int corners = 0;
+    for (int sy : {-1, 1}) {
+        for (int sx : {-1, 1}) {
+            for (int k = first; k <= last; ++k) {
+                const int px = x + sx * k, py = y + sy * k;
+                const auto sample = [&](int dx, int dy) { return at(image, px+sx*dx, py+sy*dy); };
+                const int normal = sample(-1,-1) - sample(1,1);
+                const int tangent = sample(-1,1) - sample(1,-1);
+                const int gx = normal + tangent + 2*(sample(-1,0) - sample(1,0));
+                const int gy = normal - tangent + 2*(sample(0,-1) - sample(0,1));
+                if (std::min(gx,gy) > 41 && std::min(gx,gy) > .46f*std::max(gx,gy)) {
+                    ++corners;
+                    break;
+                }
+            }
+        }
+    }
+    return corners >= 3;
+}
+
+// The unprinted band around a face button is continuous. A silhouette can
+// introduce two large brightness jumps (entering and leaving it). Text strokes
+// and cog teeth produce repeated jumps even when their centers match a glyph.
+bool hasButtonFace(GrayRegion image, int x, int y, int d) {
+    constexpr float rays[][2] = {{1,0},{.9239f,.3827f},{.7071f,.7071f},{.3827f,.9239f}};
+    const int margin = int(std::ceil(.56f*d));
+    if (x < margin || y < margin || x+margin >= image.rect.width || y+margin >= image.rect.height)
+        return false;
+    int first = 0, previous = 0, peak = 0, variation = 0, largest = 0, second = 0, rim = 0;
+    const auto arc = [&](int delta) {
+        variation += delta;
+        second = std::max(second, std::min(largest, delta));
+        largest = std::max(largest, delta);
+    };
+    for (int i=0; i<16; ++i) {
+        const auto& ray = rays[i%4];
+        const float dx = (i&4 ? -ray[1] : ray[0]) * (i&8 ? -d : d);
+        const float dy = (i&4 ? ray[0] : ray[1]) * (i&8 ? -d : d);
+        const auto sample = [&](float r) {
+            return at(image,x+int(std::lround(r*dx)),y+int(std::lround(r*dy)));
+        };
+        const int paper = std::max(sample(.38f),sample(.42f));
+        const int edge = std::min({sample(.49f),sample(.525f),sample(.55f)});
+        rim += paper-edge > 20;
+        peak = std::max(peak,paper);
+        if (i) arc(std::abs(paper-previous));
+        else first = paper;
+        previous = paper;
+    }
+    arc(std::abs(first-previous));
+    return rim >= 9 && variation-largest-second < peak * (rim >= 14 ? 2.85f : 1.65f)
+        && curvedKeyline(image, x, y, d);
+}
+
 // GTA shades the paper and ink together as an actor passes in front. A printed
 // line still has lighter pixels on both sides, even across that exposure seam.
 bool outlinedAction(GrayRegion image, Box box, Button &button) {
@@ -31,8 +95,10 @@ bool outlinedAction(GrayRegion image, Box box, Button &button) {
                                   {-1,0},{-.707f,-.707f},{0,-1},{.707f,-.707f}};
     const auto read = [&](float x, float y) { return at(image, cx+std::lround(x), cy+std::lround(y)); };
     int border = 0;
-    for (auto p : rim)
-        border += read(p.x*d*.42f,p.y*d*.42f) > read(p.x*d*.55f,p.y*d*.55f)+24;
+    for (auto p : rim) {
+        const auto radial = [&](float r) { return read(p.x*d*r,p.y*d*r); };
+        border += radial(.41f) > std::min({radial(.49f),radial(.52f),radial(.55f)})+24;
+    }
     if (border < 5) return false;
     static constexpr Point triangle[]{{0,-.30f},{.32f,.24f},{-.32f,.24f}};
     static constexpr Point square[]{{-.25f,-.25f},{.25f,-.25f},{.25f,.25f},{-.25f,.25f}};
@@ -180,10 +246,8 @@ bool classify(GrayRegion image, Box box, bool pair, bool world, const Button *tr
             for (unsigned k = 0; k < std::size(glyphs); ++k) {
                 const auto &glyph = glyphs[k];
                 if (directions(glyph.button) != pair) continue;
-                if (world && glyph.button != Button::Triangle && glyph.button != Button::Cross &&
-                    glyph.button != Button::Circle && glyph.button != Button::Square)
-                    continue;
                 const bool bumper = glyph.button == Button::R1 || glyph.button == Button::L1;
+                if (world && !roundAction(glyph.button) && !bumper) continue;
                 if (!pair && bumper != (box.h < box.w * .86f)) continue;
                 int error = 0, localError = 16;
                 for (int idx = 0; idx < 144; ++idx) {
@@ -299,7 +363,7 @@ Rect worldRegion(int w, int h, const Hints &previous) {
         b = std::max(b, y + pad);
     }
     if (l < r) return bounds(l, t, r, b, w, h);
-    return bounds(int(.10 * w), int(.20 * h), int(.94 * w), int(.93 * h), w, h);
+    return bounds(int(.10 * w), int(.20 * h), int(.94 * w), h, w, h);
 }
 
 ScanPlan ScanScheduler::next(Time now, int w, int h, const Hints &previous) {
@@ -349,7 +413,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
         }
     }
     const int unit = std::max(10, int(std::lround(h * .025)));
-    const auto append = [&](Box box, bool pair) {
+    const auto append = [&](Box box, bool pair, bool squareInterior = false) {
         Button button{};
         if (result.count >= result.items.size()) return;
         const int cx = box.x + box.w / 2, cy = box.y + box.h / 2;
@@ -365,13 +429,21 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                 break;
             }
         }
-        if (!classify(image, box, pair, world, tracked, button) &&
-            !(world && !pair && outlinedAction(image, box, button))) return;
+        if (squareInterior) {
+            if (!outlinedAction(image, box, button) || button != Button::Square) return;
+        } else if (!classify(image, box, pair, world, tracked, button) &&
+                   !(world && !pair && outlinedAction(image, box, button))) return;
+        // Compare both shoulder templates to disambiguate L1. Only its Tab
+        // label currently has a world-space renderer.
+        if (world && button == Button::R1) return;
         Hint hint{button, x, y, float(std::max(box.w, box.h)) / h, world};
         if (!pair) {
             hint.x = (image.rect.x + faceCenter(image, box, true, step)) / w;
             hint.y = (image.rect.y + faceCenter(image, box, false, step)) / h;
         }
+        if (roundAction(button) && !hasButtonFace(image,
+                std::lround(hint.x*w)-image.rect.x, std::lround(hint.y*h)-image.rect.y,
+                std::max(box.w,box.h))) return;
         for (unsigned i = 0; i < result.count; ++i) {
             auto &existing = result.items[i];
             if (!samePosition(hint, existing)) continue;
@@ -428,6 +500,18 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                     std::min((r - l + 1) * step, image.rect.width - (l - 1) * step),
                     std::min((b - t + 1) * step, image.rect.height - (t - 1) * step)};
             if (l == 1 || t == 1 || r == nx || b == ny || std::max(box.w, box.h) > unit * 1.8f) continue;
+            // The dark storage badge can blend into the scenery along its rim.
+            // Its square of paper enclosed by the printed ink stays isolated.
+            // Use it only to propose a center; require all four strokes and the
+            // same curved outer keyline as a fully segmented button.
+            if (world && !dimCutoff && band == 1 &&
+                std::min(box.w,box.h) >= unit*.32f && std::max(box.w,box.h) <= unit*.52f &&
+                std::abs(box.w-box.h) <= 2*step && area*step*step >= box.w*box.h*.76f) {
+                const int d = std::lround(unit*1.08f);
+                const int cx = std::lround(faceCenter(image,box,true,step));
+                const int cy = std::lround(faceCenter(image,box,false,step));
+                append({cx-d/2,cy-d/2,d,d}, false, true);
+            }
             // Downscaling can join a hold ring and the button face into one island.
             if (box.w > unit * 1.33f && box.h > unit * 1.33f && std::abs(box.w - box.h) <= unit * .14f) {
                 const int insetX = std::lround(box.w * .22f), insetY = std::lround(box.h * .22f);
@@ -610,7 +694,11 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h) {
             const auto &old = previous_.items[index];
             auto &stable = result.items[j];
             const float tolerance = std::max(1.5f, old.diameter * h * .085f);
-            if (std::abs(stable.diameter - old.diameter) * h <= tolerance)
+            // Floating squares may alternate between a measured face and an
+            // interior-derived proposal. Fingerprint the current measurement;
+            // the display pass fits its own perimeter for drawing.
+            if (!(stable.floating && stable.button == Button::Square) &&
+                std::abs(stable.diameter - old.diameter) * h <= tolerance)
                 stable.diameter = old.diameter;
             if (!stable.floating && nearest <= tolerance) {
                 stable.x = old.x;
@@ -633,6 +721,9 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h) {
         auto hint = previous_.items[i];
         const auto &region = hint.floating ? world : menu;
         if (!region.pixels || !region.rect.width || !follow(i, region, w, h, hint)) continue;
+        if (roundAction(hint.button) && !hasButtonFace(region,
+                std::lround(hint.x*w)-region.rect.x, std::lround(hint.y*h)-region.rect.y,
+                std::lround(hint.diameter*h))) continue;
         if (std::any_of(result.items.begin(), result.items.begin() + result.count,
                         [&](const Hint &other) { return samePosition(other, hint); }))
             continue;
