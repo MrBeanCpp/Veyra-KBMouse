@@ -8,6 +8,17 @@
 namespace veyra::engine::ps5prompts {
 
 enum class Button { Triangle, Square, Cross, Circle, R3, L3, L1, R2, R1, L2, DpadVertical, DpadHorizontal };
+// Native face geometry used for world discovery, GPU tracking and drawing.
+enum class WorldFace : uint32_t { Round = 0, Bumper = 1, Trigger = 2, Unsupported };
+constexpr WorldFace worldFace(Button button) {
+    switch (button) {
+    case Button::Triangle: case Button::Square: case Button::Cross: case Button::Circle:
+    case Button::R3: return WorldFace::Round;
+    case Button::L1: return WorldFace::Bumper;
+    case Button::L2: case Button::R2: return WorldFace::Trigger;
+    default: return WorldFace::Unsupported;
+    }
+}
 struct Rect {
     int x{}, y{}, width{}, height{};
 };

@@ -5,6 +5,7 @@
 namespace veyra::engine {
 namespace {
 using ps5prompts::Key;
+using ps5prompts::WorldFace;
 using Mapping = Ps5PromptCapture::Mapping;
 void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource,
                 D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
@@ -18,7 +19,7 @@ bool Ps5WorldPromptPass::Resources::prepare(ID3D12Device* device, DXGI_FORMAT fo
     std::vector<uint8_t> cs, vs, ps;
     if (!pipeline::loadShaderBytes("Ps5WorldTrack.dxil",cs) ||
         !pipeline::loadShaderBytes("Ps5WorldLabel_vs.dxil",vs) || !pipeline::loadShaderBytes("Ps5WorldLabel_ps.dxil",ps) ||
-        !search.create(device,cs,slots+1,1,1,16) || !label.create(device,vs,ps,1,format,6) ||
+        !search.create(device,cs,slots+1,1,1,16) || !label.create(device,vs,ps,1,format,7) ||
         !descriptors.initialize(device,1)) return false;
     // One center and four samples of the current frame's face / ink for each prompt.
     matches = pipeline::makeTexture(device,16,5,DXGI_FORMAT_R32G32B32A32_FLOAT,true);
@@ -80,7 +81,7 @@ bool Ps5WorldPromptPass::drawFrame(ID3D12Device* device, ID3D12GraphicsCommandLi
 bool Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* source,
                               D3D12_CPU_DESCRIPTOR_HANDLE rtv, unsigned commandSlot, unsigned slots, const View& view,
                               const ps5prompts::Hints& hints, Mapping mode) {
-    struct Target { const ps5prompts::Hint* hint; Key key; unsigned x,y,d,radius; };
+    struct Target { const ps5prompts::Hint* hint; Key key; WorldFace face; unsigned x,y,d,radius; };
     std::array<Target,16> targets;
     unsigned count = 0;
     if (!hints.count || commandSlot>=slots) return false;
@@ -90,9 +91,10 @@ bool Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* l
         const auto& hint=hints.items[i];
         if (!hint.floating || hint.signature==decltype(hint.signature){}) continue;
         const auto key=ps5prompts::keyFor(hint.button,mode);
-        if (key>Key::Backspace && key!=Key::Tab && hint.button!=ps5prompts::Button::L2) continue;
+        const auto face=worldFace(hint.button);
+        if (key==Key::None || face==WorldFace::Unsupported) continue;
         const auto d=unsigned(std::lround(hint.diameter*desc.Height));
-        targets[count++]={&hint,key,unsigned(std::lround(hint.x*desc.Width)),unsigned(std::lround(hint.y*desc.Height)),
+        targets[count++]={&hint,key,face,unsigned(std::lround(hint.x*desc.Width)),unsigned(std::lround(hint.y*desc.Height)),
                           d,std::clamp(d*3,32u,128u)};
     }
     if (!count || !warmUp(device,desc.Format,slots) || commandSlot>=ready_->capacity) return false;
@@ -108,7 +110,7 @@ bool Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* l
         std::array<uint32_t,16> params{t.x,t.y,t.d,t.radius};
         std::copy(t.hint->signature.begin(),t.hint->signature.end(),params.begin()+4);
         params[12]=i; params[13]=unsigned(desc.Width); params[14]=desc.Height;
-        params[15]=t.hint->button==ps5prompts::Button::L2 ? 2u : t.key==Key::Tab ? 1u : 0u;
+        params[15]=uint32_t(t.face);
         search.bind(list,reinterpret_cast<const float*>(params.data()),pipeline::gpuHandleOf(search,1+commandSlot).ptr,
                      pipeline::gpuHandleOf(search,0).ptr);
         list->Dispatch(1,1,1);
@@ -129,10 +131,10 @@ bool Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* l
                               std::min(LONG(view.width),LONG(std::ceil(x+pad*view.scaleX))),
                               std::min(LONG(view.height),LONG(std::ceil(y+pad*view.scaleY)))};
         if (rect.right<=rect.left || rect.bottom<=rect.top) continue;
-        struct { float sx,sy,ox,oy; uint32_t index,key; } params{
-            view.scaleX,view.scaleY,view.originX,view.originY,i,uint32_t(t.key)};
+        struct { float sx,sy,ox,oy; uint32_t index,key,face; } params{
+            view.scaleX,view.scaleY,view.originX,view.originY,i,uint32_t(t.key),uint32_t(t.face)};
         list->RSSetScissorRects(1,&rect);
-        list->SetGraphicsRoot32BitConstants(0,6,&params,0);
+        list->SetGraphicsRoot32BitConstants(0,7,&params,0);
         list->DrawInstanced(3,1,0,0);
     }
     transition(list,matches,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COMMON);

@@ -249,8 +249,6 @@ bool classify(GrayRegion image, Box box, bool pair, bool world, const Button *tr
                 const auto &glyph = glyphs[k];
                 if (directions(glyph.button) != pair) continue;
                 const bool bumper = glyph.button == Button::R1 || glyph.button == Button::L1;
-                const bool trigger = glyph.button == Button::R2 || glyph.button == Button::L2;
-                if (world && !roundAction(glyph.button) && !bumper && !trigger) continue;
                 if (!pair && bumper != (box.h < box.w * .86f)) continue;
                 int error = 0, localError = 16;
                 for (int idx = 0; idx < 144; ++idx) {
@@ -450,8 +448,8 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
             if (!outlinedAction(image, box, button) || button != Button::Square) return;
         } else if (!classify(image, box, pair, world, tracked, button) &&
                    !(world && !pair && outlinedAction(image, box, button))) return;
-        // Keep the right-hand templates as competing matches for L1/L2.
-        if (world && (button == Button::R1 || button == Button::R2)) return;
+        // Unsupported glyphs still compete while classifying similar buttons.
+        if (world && worldFace(button) == WorldFace::Unsupported) return;
         if (tutorial && (!roundAction(button) || !onTutorialPanel(image,cx,cy,box.w) ||
                          !hasRightLabel(image,box))) return;
         Hint hint{button, x, y, float(std::max(box.w, box.h)) / h, world};
@@ -459,7 +457,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
             hint.x = (image.rect.x + faceCenter(image, box, true, step)) / w;
             hint.y = (image.rect.y + faceCenter(image, box, false, step)) / h;
         }
-        if (roundAction(button) && !hasButtonFace(image,
+        if ((roundAction(button) || (world && button == Button::R3)) && !hasButtonFace(image,
                 std::lround(hint.x*w)-image.rect.x, std::lround(hint.y*h)-image.rect.y,
                 std::max(box.w,box.h))) return;
         for (unsigned i = 0; i < result.count; ++i) {
@@ -742,7 +740,7 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h, GrayRe
         if (!region.pixels || !region.rect.width || !follow(i, region, w, h, hint)) continue;
         if (tutorialHint(hint) && !onTutorialPanel(region, std::lround(hint.x*w)-region.rect.x,
                 std::lround(hint.y*h)-region.rect.y, std::lround(hint.diameter*h))) continue;
-        if (roundAction(hint.button) && !hasButtonFace(region,
+        if ((roundAction(hint.button) || (hint.floating && hint.button == Button::R3)) && !hasButtonFace(region,
                 std::lround(hint.x*w)-region.rect.x, std::lround(hint.y*h)-region.rect.y,
                 std::lround(hint.diameter*h))) continue;
         if (std::any_of(result.items.begin(), result.items.begin() + result.count,
