@@ -2,9 +2,11 @@
 #pragma once
 
 #include "veyra/remoteplay/Types.h"
+#include "veyra/remoteplay/MouseAim.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -99,6 +101,8 @@ struct MouseLookDelta {
     MouseLookMode mode = MouseLookMode::OnFoot;
     double inputSeconds = .008;
     bool smoothPrecision = true;
+    std::shared_ptr<const MouseAim> rawAim;
+    double aimPerCount = 0.0;
     double maxRate() const { return mode == MouseLookMode::Aim ? 1.0 : curve.rates.back(); }
 
     double stickForRate(double rate) const {
@@ -150,8 +154,13 @@ public:
     MouseLookMode mode() const { return pending_.mode; }
 
     void add(const MouseLookDelta& input, HostTime now) {
-        if (input.mode != pending_.mode || (lastInput_ && now - lastInput_ > 1'000'000))
+        if (input.mode != pending_.mode || input.rawAim != pending_.rawAim
+            || (lastInput_ && now - lastInput_ > 1'000'000))
             *this = {};
+        if (input.rawAim) {
+            pending_ = input;
+            return;
+        }
         pending_.curve = input.curve;
         pending_.startDeflection = input.startDeflection;
         pending_.mode = input.mode;
@@ -186,6 +195,10 @@ public:
     }
 
     Output sample(HostTime now) {
+        if (pending_.rawAim) {
+            const auto aim = pending_.rawAim->sample(now, pending_.aimPerCount);
+            return {aim.x, aim.y, 0, std::min(aim.rate, 1.0)};
+        }
         Output out;
         if (lastInput_ && now - lastInput_ > 1'000'000) { *this = {}; return out; }
         // A consistently offset sender still holds commands for full 4 ms

@@ -87,7 +87,7 @@ DialogLayer {
         }
         VRow {
             label: qsTr("精准慢移平滑")
-            hint: qsTr("0% 补偿时平滑慢移。未做 F3 低速校准时，也会提高徒步和驾驶环顾的轻推力度。关闭可对比。")
+            hint: qsTr("0% 补偿时，举枪按鼠标报告的时间估算手速，轻移更稳。环顾沿用 F2/F3 曲线。关闭可对比举枪手感。")
             hintBelow: true
             VSwitch {
                 objectName: "ps5-precision-smoothing"

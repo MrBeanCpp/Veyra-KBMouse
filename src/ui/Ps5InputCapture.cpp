@@ -86,6 +86,7 @@ double Ps5InputCapture::secondsSinceSample() {
 }
 
 void Ps5InputCapture::captureStarted() {
+    keyboardMouse_.beginRawMouse();
     sampleClock_.start();
     touchpadRegistered_ = registerTouchpadThread(true);
     touchpadClickSeen_ = false;
@@ -214,7 +215,9 @@ void Ps5InputCapture::key(uint32_t virtualKey, uint32_t scanCode, bool extended,
         && dialogueShortcut_(virtualKey);
     keyboardMouse_.key(virtualKey, down, dialogue);
 }
-void Ps5InputCapture::mouseMove(int dx, int dy) { keyboardMouse_.mouseMove(dx, dy); }
+void Ps5InputCapture::mouseMove(int dx, int dy) {
+    keyboardMouse_.mouseMove(dx, dy, remoteplay::monotonic100ns());
+}
 void Ps5InputCapture::mouseButton(int button, bool down) { keyboardMouse_.mouseButton(button, down); }
 void Ps5InputCapture::scroll(int delta, bool horizontal) { if (!horizontal) keyboardMouse_.scroll(delta); }
 

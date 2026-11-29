@@ -124,6 +124,84 @@ static void aimDispatchTrace() {
         throw std::runtime_error("focus loss kept a stale sweep ID");
     std::cout << "AIM_DISPATCH_TRACE coalescing, repeated state and focus release passed\n";
 }
+static void timestampedMouseAim() {
+    using namespace remoteplay;
+    constexpr HostTime ms = 10'000, start = 10'000'000;
+    const auto require = [](bool ok, const char* message) { if (!ok) throw std::runtime_error(message); };
+    // Drive the normal UI mapper, mailbox and 4 ms owner. Raw Input is allowed
+    // to arrive after the most recent UI poll and before the next owner tick.
+    for (const auto [shortGap,longGap] : {std::pair{8,8}, {12,12}, {16,16}, {24,24}, {12,20}, {1,1}, {1,3}}) {
+        for (const bool jitter : {false, true}) {
+            ui::Ps5KeyboardMouse mouse;
+            RemotePlaySessionSource session;
+            mouse.beginRawMouse();
+            mouse.setMouseStartPercent(0);
+            mouse.setAimSpeedPercent(170);
+            mouse.mouseButton(3,true);
+            int low = 32767, high = 0, nextRaw = 0, nRaw = 0, nextPoll = 0, nPoll = 0, nextSend = 0, nSend = 0;
+            int lastRaw = 0, lastMoving = 0;
+            for (int t = 0; t < 950; ++t) {
+                const auto stamp = start + t * ms;
+                if (t == nextRaw && t < 900) {
+                    // The 1/3 ms case represents constant sub-cap hand speed
+                    // with reports containing different amounts of travel.
+                    const int counts = shortGap > 1 ? 1 : longGap == 1 ? 8 : 2 * std::max(1,t-lastRaw);
+                    mouse.mouseMove(counts,0,stamp);
+                    nextRaw += (++nRaw % 2) ? shortGap : longGap;
+                    lastRaw = t;
+                }
+                if (t == nextPoll) {
+                    ui::Ps5KeyboardMouse::MouseMotion motion;
+                    const auto pad = mouse.sample(.008, &motion,stamp);
+                    require(motion.lookDelta && motion.lookDelta->rawAim, "capture did not connect raw aim");
+                    session.queueControllerLocked(pad,0,&*motion.lookDelta,stamp);
+                    nextPoll += jitter ? (++nPoll % 2 ? 5 : 11) : 8;
+                }
+                if (t != nextSend) continue;
+                const auto pad = session.takeControllerLocked(stamp);
+                require(pad.l2 && !pad.rightY, "raw aim lost L2 or introduced vertical drift");
+                if (t >= 100 && t < 900) {
+                    low = std::min(low,int(pad.rightX));
+                    high = std::max(high,int(pad.rightX));
+                }
+                if (pad.rightX) lastMoving = t;
+                nextSend += jitter ? (++nSend % 2 ? 3 : 5) : 4;
+            }
+            require(low > 0 && high-low <= 2, "steady raw aim pulsed or went neutral between reports");
+            require(longGap != 1 || low == 32767, "fast raw sweep lost full stick");
+            const int stopBound = shortGap == 1 ? 9 : shortGap == longGap ? shortGap-1 : 24;
+            require(lastMoving-lastRaw <= stopBound, "raw aim coasted after stopping");
+            std::cout << "RAW_AIM intervals=" << shortGap << "/" << longGap << " jitter=" << jitter
+                      << " stick=" << low << ".." << high << " lastMovingMs=" << lastMoving-lastRaw << '\n';
+        }
+    }
+    ui::Ps5KeyboardMouse mouse;
+    mouse.beginRawMouse();
+    mouse.setMouseStartPercent(0);
+    mouse.mouseButton(3,true);
+    RemotePlaySessionSource session;
+    ui::Ps5KeyboardMouse::MouseMotion motion;
+    const auto poll = [&](HostTime now) {
+        auto pad = mouse.sample(.008,&motion,now);
+        session.queueControllerLocked(pad,0,motion.lookDelta ? &*motion.lookDelta : nullptr,now);
+    };
+    poll(start);
+    session.takeControllerLocked(start);
+    mouse.mouseMove(1,1,start+ms);
+    const auto diag = session.takeControllerLocked(start+4*ms);
+    require(diag.rightX > 0 && diag.rightX == diag.rightY, "diagonal raw movement waited for a UI poll");
+    mouse.mouseMove(-1,-1,start+5*ms);
+    require(session.takeControllerLocked(start+8*ms).rightX < 0, "direction reversal replayed old aim");
+    mouse.mouseButton(3,false);
+    require(!session.takeControllerLocked(start+12*ms).rightX, "L2 release left stale aim");
+    mouse.key(VK_F6,true);
+    poll(start+16*ms);
+    require(!motion.lookDelta->rawAim && !session.takeControllerLocked(start+16*ms).rightY, "vehicle inherited raw aim");
+    mouse.reset();
+    session.queueControllerLocked({},0,nullptr,start+20*ms);
+    require(session.takeControllerLocked(start+20*ms) == ControllerState{}, "focus loss left active aim");
+}
+
 static void mouseLookDispatch() {
     using Sender = remoteplay::MouseLookSender;
     using Pad = remoteplay::ControllerState;
@@ -1125,6 +1203,7 @@ int main(int argc,char** argv){
     veyra::source::RemotePlaySessionSourceTestAccess::mailbox();
     veyra::source::RemotePlaySessionSourceTestAccess::aimDispatchTrace();
     veyra::source::RemotePlaySessionSourceTestAccess::mouseLookDispatch();
+    veyra::source::RemotePlaySessionSourceTestAccess::timestampedMouseAim();
     keyboardDialogueBindings();
     keyboardMapBindings();
     keyboardWheelSteps();
