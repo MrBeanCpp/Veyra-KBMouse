@@ -152,7 +152,7 @@ DialogLayer {
     DialogGroup {
         visible: veyra.ps5.available === true
         VRow {
-            label: qsTr("键鼠模拟手柄（实验）")
+            label: qsTr("GTA6 键鼠模拟手柄（实验）")
             hint: qsTr("适配 GTA VI「经典 2/3」键位。串流连接后点击画面接管，F1 查看键位，F10 释放。")
             hintBelow: true
             RowLayout {
