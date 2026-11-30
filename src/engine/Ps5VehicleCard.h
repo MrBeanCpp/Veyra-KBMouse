@@ -20,6 +20,8 @@ inline bool matches(ps5prompts::GrayRegion image, int frameHeight) {
     // Offsets in the 1440p HUD: contrast within each glyph survives the change
     // from illuminated green to the much dimmer engine-off face.
     const int rim = px(14), diagonal = px(10), gap = px(51), side = px(4);
+    const int ring = px(20), ringTolerance = std::max(1, px(2));
+    const int outside = ring + 2 * ringTolerance + 1;
     const int leftBand = px(46), rightBand = px(95), above = px(33);
     const int step = std::max(1, px(2));
     const int fieldTolerance = frameHeight < 720 ? 20 : 10; // The scaled rim bleeds into its well.
@@ -54,11 +56,29 @@ inline bool matches(ps5prompts::GrayRegion image, int frameHeight) {
             // A logo can brighten a header sample. Check a neighbouring point
             // on the same side of each badge before ruling out the panel seam.
             const int a = x-leftBand, b = x+rightBand;
-            if (std::abs(row[a]-row[b]) <= 24 && std::abs(row[a]-top[a]) <= 12 &&
-                std::abs(row[b]-bottom[b]) <= 12 &&
-                std::max(row[a]-header[a], row[a+rim]-header[a+rim]) >= 6 &&
+            if (std::abs(row[a]-row[b]) > 24 || std::abs(row[a]-top[a]) > 12 ||
+                std::abs(row[b]-bottom[b]) > 12) continue;
+            if (std::max(row[a]-header[a], row[a+rim]-header[a+rim]) >= 6 &&
                 std::max(row[b]-header[b], row[b-rim]-header[b-rim]) >= 6)
                 return true;
+            // At night the header and footer can blend together. The illuminated
+            // gauges still have a thin arc on the outside of each dark well.
+            if (y < outside || y + outside >= image.rect.height) continue;
+            const auto hasRing = [&](int center) {
+                const auto* p = row + center;
+                int hits = 0;
+                for (const int direction : {-image.stride, image.stride, -1, 1}) {
+                    const int minimum = std::max(field + 24, p[direction * outside] + 15);
+                    for (int r = ring-ringTolerance; r <= ring+ringTolerance; ++r) {
+                        if (p[direction*r] >= minimum) {
+                            ++hits;
+                            break;
+                        }
+                    }
+                }
+                return hits >= 2;
+            };
+            if (hasRing(x) && hasRing(fuel)) return true;
         }
     }
     return false;

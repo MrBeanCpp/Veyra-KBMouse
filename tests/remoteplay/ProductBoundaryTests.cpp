@@ -1162,6 +1162,19 @@ static void vehicleEntryDetection() {
     require(!detector.update(Input::OnFoot, {}, 4498 * ms, false, true), "Hotwire switched early");
     require(detector.update(Input::OnFoot, {}, 4499 * ms, false, true) == Detector::Hotwire,
             "One second of uninterrupted hotwiring did not switch");
+    detector.reset();
+    require(!detector.update(Input::OnFoot, {}, ms, true) &&
+            !detector.update(Input::OnFoot, {}, 600 * ms, true), "Repeated Z without a card confirmed entry");
+    const auto repeated = detector.cardRequest(1001 * ms);
+    require(repeated && !detector.cardRequest(1000 * ms), "Repeated Z delayed the first scan");
+    require(!detector.update(Input::OnFoot, {}, 1900 * ms, true) && detector.cardRequest(1900 * ms) == repeated,
+            "Repeated Z interrupted an active scan");
+    require(detector.cardRequest(4899 * ms) == repeated && !detector.cardRequest(4900 * ms),
+            "Repeated Z did not extend the same bounded observation");
+    require(!detector.update(Input::OnFoot, {}, 4900 * ms, true, false, repeated) &&
+            !detector.cardRequest(5899 * ms) && detector.cardRequest(5900 * ms) &&
+            detector.cardRequest(5900 * ms) != repeated,
+            "An expired Z scan leaked into a new press");
     std::cout << "PS5_VEHICLE_ENTRY triggers, vehicle card, inspection, hotwire and cancellation passed\n";
 }
 
