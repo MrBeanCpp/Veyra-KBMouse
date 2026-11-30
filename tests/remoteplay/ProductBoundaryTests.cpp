@@ -1143,7 +1143,26 @@ static void vehicleEntryDetection() {
     detector.reset();
     require(!detector.update(Input::InteractPressed, {}, 2 * ms), "Rearming after a reset confirmed entry");
     require(!detector.update(Input::OnFoot, driving, 3 * ms), "Session reset kept an old trigger baseline");
-    std::cout << "PS5_VEHICLE_ENTRY transition, deadline, stale feedback and reset passed\n";
+    detector.reset();
+    require(!detector.update(Input::OnFoot, {}, ms, true), "HUD inspection alone confirmed driving");
+    require(!detector.cardRequest(1000 * ms), "Z scan started before its delay");
+    const auto inspect = detector.cardRequest(1001 * ms);
+    require(inspect && !detector.cardRequest(3001 * ms), "Z scan window missing or unbounded");
+    require(detector.update(Input::OnFoot, {}, 1100 * ms, false, false, inspect) == Detector::VehicleCard,
+            "Fresh vehicle card did not confirm Z inspection");
+    require(!detector.cardRequest(1100 * ms), "Confirmed scan remained armed");
+    require(!detector.update(Input::InteractPressed, {}, 1200 * ms, false, false, inspect),
+            "Stale card confirmed a later interaction");
+    const auto interaction = detector.cardRequest(1200 * ms);
+    require(interaction && detector.update(Input::OnFoot, {}, 1300 * ms, false, false, interaction) == Detector::VehicleCard,
+            "Card-only entry failed without a trigger transition");
+    require(!detector.update(Input::OnFoot, {}, 1500 * ms, false, true), "Hotwire switched on press");
+    detector.releaseHotwire();
+    require(!detector.update(Input::OnFoot, {}, 3499 * ms, false, true), "A new hold inherited the old start");
+    require(!detector.update(Input::OnFoot, {}, 4498 * ms, false, true), "Hotwire switched early");
+    require(detector.update(Input::OnFoot, {}, 4499 * ms, false, true) == Detector::Hotwire,
+            "One second of uninterrupted hotwiring did not switch");
+    std::cout << "PS5_VEHICLE_ENTRY triggers, vehicle card, inspection, hotwire and cancellation passed\n";
 }
 
 int virtualInput(){

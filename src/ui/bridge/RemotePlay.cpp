@@ -476,6 +476,7 @@ bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
             const bool driving = j.ps5KeyboardMouse.driving();
             if (captured) j.controller.feedback({}, false);
             else {
+                j.engine.ps5Prompts().setVehicleCardRequest(0);
                 j.engine.remotePlayController({});
                 if (driving != j.prefBool("ps5KeyboardMouseLastDriving", false))
                     setPreference(QStringLiteral("ps5KeyboardMouseLastDriving"), driving);
@@ -930,6 +931,7 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state, bool controlOnly) {
         if (!otherOwnsInput) {
             ps5KeyboardMouseCapture(false);
             i.ps5KeyboardMouse.clearVehicleFeedback();
+            i.engine.ps5Prompts().setVehicleCardRequest(0);
             if (!controlOnly) i.engine.remotePlayController({});
         }
         i.releasePad(controlOnly ? Impl::PadPs5Control : Impl::PadPs5);
@@ -952,8 +954,17 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state, bool controlOnly) {
 
     const auto timestamp = remoteplay::monotonic100ns();
     auto feedback = i.engine.remotePlayFeedback();
-    if (feedbackValid && i.ps5KeyboardMouse.updateVehicleFeedback(feedback, timestamp, mouse))
-        veyra::log::info("ps5-vehicle-feedback", "event=entered_driving");
+    auto& preview = i.engine.ps5Prompts();
+    if (feedbackValid) {
+        const auto evidence = i.ps5KeyboardMouse.updateVehicleFeedback(feedback, timestamp, mouse,
+                                                                       preview.confirmedVehicleCard());
+        if (evidence) {
+            const char* source = evidence == Ps5VehicleEntryDetector::Triggers ? "triggers" :
+                                 evidence == Ps5VehicleEntryDetector::VehicleCard ? "vehicle_card" : "hotwire";
+            veyra::log::info("ps5-vehicle-feedback", std::format("event=entered_driving source={}", source));
+        }
+    }
+    preview.setVehicleCardRequest(feedbackValid ? i.ps5KeyboardMouse.vehicleCardRequest(timestamp) : 0);
     const bool driving = ps5KeyboardMouseDriving();
     const int gear = ps5KeyboardMouseThrottleGear();
     if (driving != state.driving || gear != state.throttleGear) {

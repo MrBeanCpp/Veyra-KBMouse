@@ -1,5 +1,6 @@
 #include "veyra/engine/Ps5PromptCapture.h"
 #include "veyra/engine/Ps5PromptRecognizer.h"
+#include "Ps5VehicleCard.h"
 
 #include <wrl/client.h>
 #include <algorithm>
@@ -128,7 +129,8 @@ struct Ps5PromptCapture::Impl {
         ComPtr<ID3D12Fence> fence;
         uint64_t fenceValue = 0, revision = 0;
         Clock::time_point time;
-        Crop fixed, floating, tutorial;
+        Crop fixed, floating, tutorial, card;
+        int64_t cardWindow = 0;
         int width = 0, height = 0;
         bool bgra = false;
     };
@@ -142,9 +144,11 @@ struct Ps5PromptCapture::Impl {
     ComPtr<ID3D12Device> device;
     ComPtr<ID3D12Resource> buffer;
     ScanScheduler scheduler;
+    Clock::time_point nextCardScan{};
     std::optional<Sample> prepared;
     std::atomic_bool enabled{false}, busy{false};
     std::atomic_uint64_t revision{0};
+    std::atomic<int64_t> cardRequest{0}, confirmedCard{0};
     std::atomic<Mapping> mapping{Mapping::OnFoot};
 
     std::mutex mutex;
@@ -155,8 +159,14 @@ struct Ps5PromptCapture::Impl {
     std::atomic<std::shared_ptr<const Observation>> observed;
     std::jthread worker;
 
+    void startWorker() {
+        if (!worker.joinable()) worker = std::jthread([this](std::stop_token stop) { run(stop); });
+    }
     void run(std::stop_token stopped) {
-        std::vector<uint8_t> fixedGray, floatingGray, tutorialGray;
+        std::vector<uint8_t> fixedGray, floatingGray, tutorialGray, cardGray;
+        int64_t previousCard = 0;
+        Clock::time_point previousCardTime{};
+        int previousCardHeight = 0;
         Recognizer recognizer;
         WorldSeedHistory history;
         int lastWidth = 0, lastHeight = 0;
@@ -181,10 +191,29 @@ struct Ps5PromptCapture::Impl {
             if (stopped.stop_requested()) return;
 
             void *mapped = nullptr;
-            const D3D12_RANGE readRange{0, SIZE_T(sample.tutorial.end())};
-            if (completed != UINT64_MAX && sample.revision == revision.load() && enabled.load() &&
+            const bool scanCard = sample.cardWindow && sample.cardWindow == cardRequest.load();
+            const bool scanLabels = (sample.fixed.rect.width || sample.floating.rect.width || sample.tutorial.rect.width) &&
+                                    sample.revision == revision.load() && enabled.load();
+            const D3D12_RANGE readRange{0, SIZE_T(sample.cardWindow ? sample.card.end() : sample.tutorial.end())};
+            if (completed != UINT64_MAX && (scanLabels || scanCard) &&
                 Clock::now() - sample.time <= expiry && SUCCEEDED(sample.buffer->Map(0, &readRange, &mapped))) {
                 const auto *rgba = static_cast<const uint8_t *>(mapped);
+                constexpr D3D12_RANGE noWrites{};
+                if (scanCard) {
+                    const auto card = grayscale(rgba, sample.card, sample.bgra, cardGray);
+                    const bool found = vehiclecard::matches(card, sample.height);
+                    if (found && previousCard == sample.cardWindow && previousCardHeight == sample.height &&
+                        sample.time - previousCardTime <= 450ms)
+                        confirmedCard.store(sample.cardWindow);
+                    previousCard = found ? sample.cardWindow : 0;
+                    previousCardHeight = sample.height;
+                    previousCardTime = sample.time;
+                }
+                if (!scanLabels) {
+                    sample.buffer->Unmap(0, &noWrites);
+                    busy.store(false);
+                    continue;
+                }
                 const auto fixed = grayscale(rgba, sample.fixed, sample.bgra, fixedGray);
                 const auto floating = grayscale(rgba, sample.floating, sample.bgra, floatingGray);
                 const auto tutorial = grayscale(rgba, sample.tutorial, sample.bgra, tutorialGray);
@@ -196,7 +225,6 @@ struct Ps5PromptCapture::Impl {
                 lastWidth = sample.width;
                 lastHeight = sample.height;
                 const auto hints = recognizer.update(fixed, floating, sample.width, sample.height, tutorial);
-                constexpr D3D12_RANGE noWrites{};
                 sample.buffer->Unmap(0, &noWrites);
                 observed.store(std::make_shared<Observation>(Observation{history.update(hints,sample.time), sample.time, sample.revision}));
                 const bool changed = lastRevision != sample.revision || !hints.sameFixedLabels(lastHints);
@@ -223,6 +251,15 @@ Ps5PromptCapture::Ps5PromptCapture() : impl_(std::make_unique<Impl>()) {}
 Ps5PromptCapture::~Ps5PromptCapture() = default;
 bool Ps5PromptCapture::enabled() const { return impl_->enabled.load(); }
 
+void Ps5PromptCapture::setVehicleCardRequest(int64_t window) {
+    // UI thread. Reuse the bounded readback worker even with prompt icons off.
+    if (impl_->cardRequest.load() == window) return;
+    if (window) impl_->startWorker();
+    impl_->cardRequest.store(window);
+}
+
+int64_t Ps5PromptCapture::confirmedVehicleCard() const { return impl_->confirmedCard.load(); }
+
 void Ps5PromptCapture::setMapping(Mapping mode) { impl_->mapping.store(mode); }
 Ps5PromptCapture::Mapping Ps5PromptCapture::mapping() const { return impl_->mapping.load(); }
 
@@ -236,7 +273,7 @@ void Ps5PromptCapture::setEnabled(bool enabled, std::function<void()> notify) {
     if (s.enabled.exchange(enabled) == enabled) return;
     ++s.revision;
     s.observed.store({});
-    if (enabled && !s.worker.joinable()) s.worker = std::jthread([&s](std::stop_token stop) { s.run(stop); });
+    if (enabled) s.startWorker();
 }
 
 ps5prompts::Hints Ps5PromptCapture::consumeForUi() const {
@@ -256,17 +293,22 @@ ps5prompts::Hints Ps5PromptCapture::latest() const {
 
 bool Ps5PromptCapture::record(ID3D12GraphicsCommandList *list, const Frame &frame) {
     auto &s = *impl_;
-    if (frame.generated || !s.enabled.load() || !frame.texture ||
+    const auto cardRequest = s.cardRequest.load();
+    const bool labels = s.enabled.load();
+    if (frame.generated || (!labels && !cardRequest) || !frame.texture ||
         (frame.format != DXGI_FORMAT_R8G8B8A8_UNORM && frame.format != DXGI_FORMAT_B8G8R8A8_UNORM) ||
         frame.width < 640 || frame.height < 360)
         return false;
     const auto now = Clock::now();
     if (s.busy.load(std::memory_order_acquire)) return false;
-    const auto plan = s.scheduler.next(now, frame.width, frame.height, latest());
-    if (!plan.menu.width && !plan.world.width && !plan.tutorial.width) return false;
+    const bool scanCard = cardRequest && now >= s.nextCardScan && cardRequest != s.confirmedCard.load();
+    const auto plan = labels ? s.scheduler.next(now, frame.width, frame.height, latest()) : ScanPlan{};
+    if (!plan.menu.width && !plan.world.width && !plan.tutorial.width && !scanCard) return false;
     const auto fixed = makeCrop(plan.menu, 0);
     const auto floating = makeCrop(plan.world, fixed.end());
     const auto tutorial = makeCrop(plan.tutorial, floating.end());
+    const auto card = makeCrop(scanCard ? vehiclecard::region(frame.width, frame.height) : Rect{}, tutorial.end());
+    const auto bytes = scanCard ? card.end() : tutorial.end();
     s.busy.store(true, std::memory_order_release);
     ComPtr<ID3D12Device> device;
     if (FAILED(frame.texture->GetDevice(IID_PPV_ARGS(&device)))) {
@@ -274,13 +316,13 @@ bool Ps5PromptCapture::record(ID3D12GraphicsCommandList *list, const Frame &fram
         return false;
     }
     if (!s.buffer || device.Get() != s.device.Get() ||
-        s.buffer->GetDesc().Width < tutorial.end()) {
+        s.buffer->GetDesc().Width < bytes) {
         D3D12_HEAP_PROPERTIES heap{};
         heap.Type = D3D12_HEAP_TYPE_READBACK;
         heap.CreationNodeMask = heap.VisibleNodeMask = 1;
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        desc.Width = tutorial.end();
+        desc.Width = bytes;
         desc.Height = desc.DepthOrArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
         desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
         if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
@@ -311,6 +353,10 @@ bool Ps5PromptCapture::record(ID3D12GraphicsCommandList *list, const Frame &fram
     if (fixed.rect.width) copy(fixed);
     if (floating.rect.width) copy(floating);
     if (tutorial.rect.width) copy(tutorial);
+    if (scanCard) {
+        copy(card);
+        s.nextCardScan = now + 125ms;
+    }
     std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
     list->ResourceBarrier(1, &barrier);
     s.prepared = Impl::Sample{s.buffer,
@@ -321,6 +367,8 @@ bool Ps5PromptCapture::record(ID3D12GraphicsCommandList *list, const Frame &fram
                               fixed,
                               floating,
                               tutorial,
+                              card,
+                              scanCard ? cardRequest : 0,
                               int(frame.width),
                               int(frame.height),
                               frame.format == DXGI_FORMAT_B8G8R8A8_UNORM};

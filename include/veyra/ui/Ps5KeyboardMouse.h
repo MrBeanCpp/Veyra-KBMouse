@@ -33,7 +33,8 @@ public:
     void key(unsigned vk, bool down, bool dialogueVisible = false) {
         if (vk == 'H') {
             clearRawMouse();
-            held_.set('H', down && !calibration.active() && !lowCalibration.active());
+            held_.set('H', down && !calibration.active() && !lowCalibration.active() && !mapShortcutActive());
+            if (!held_['H']) vehicleEntry_.releaseHotwire();
             dx_ = dy_ = 0;
             return;
         }
@@ -55,6 +56,9 @@ public:
             held_.set(vk, down);
             return;
         }
+        // Only an actual on-foot interaction arms entry. A quick driving F tap
+        // is still forwarded as Triangle on exit, while the old HUD fades.
+        if (!driving_ && down && !held_[vk] && (vk == 'F' || vk == 'E')) entryPressed_ = true;
         if (vk == VK_LMENU && down && !held_[vk]) {
             partnerSolo_ = held_.none() && !touchpadHeld_;
             partnerWait_ = 0.30;
@@ -211,18 +215,20 @@ public:
     int throttleGear() const { return throttleGear_; }
     void restoreDrivingMode(bool driving) { setDriving(driving); }
 
-    void clearVehicleFeedback() { vehicleEntry_.reset(); }
+    void clearVehicleFeedback() { entryPressed_ = false; vehicleEntry_.reset(); }
 
-    bool updateVehicleFeedback(const remoteplay::ControllerFeedback& feedback,
-                               remoteplay::HostTime now, bool captured) {
+    remoteplay::HostTime vehicleCardRequest(remoteplay::HostTime now) const { return vehicleEntry_.cardRequest(now); }
+    Ps5VehicleEntryDetector::Evidence updateVehicleFeedback(const remoteplay::ControllerFeedback& feedback,
+                               remoteplay::HostTime now, bool captured, remoteplay::HostTime confirmedCard = 0) {
         using Input = Ps5VehicleEntryDetector::Input;
         auto input = Input::Inactive;
-        if (captured && !mapShortcutActive() && !driving_ && !calibration.active() && !lowCalibration.active()) {
-            input = (pressed_['F'] || pressed_['E']) ? Input::InteractPressed : Input::OnFoot;
+        const bool interact = std::exchange(entryPressed_, false);
+        if (captured && !pressed_['M'] && !mapShortcutActive() && !driving_ && !calibration.active() && !lowCalibration.active()) {
+            input = interact ? Input::InteractPressed : Input::OnFoot;
         }
-        if (!vehicleEntry_.update(input, feedback, now)) return false;
-        setDriving(true, true);
-        return true;
+        const auto evidence = vehicleEntry_.update(input, feedback, now, pressed_['Z'], held_['H'], confirmedCard);
+        if (evidence) setDriving(true, true);
+        return evidence;
     }
 
     remoteplay::ControllerState sample(double seconds, MouseMotion* motion = nullptr, remoteplay::HostTime time = 0) {
@@ -438,6 +444,7 @@ private:
         partnerSolo_ = false;
         partnerMinLeft_ = 0.0;
         vehicleEntry_.cancel();
+        entryPressed_ = false;
     }
 
     std::optional<std::uint32_t> sampleMapShortcut(double seconds) {
@@ -573,6 +580,7 @@ private:
                 held_.set(key, previousHeld[key]);
             }
             held_.set(VK_ESCAPE, previousHeld[VK_ESCAPE]);
+            held_.set('H', previousHeld['H']); // Keep both sticks engaged until the hotwire key is released.
         }
         pressed_.reset();
         pressed_.set(VK_ESCAPE, optionsPressed);
@@ -588,6 +596,7 @@ private:
     }
 
     std::bitset<256> held_, pressed_;
+    bool entryPressed_ = false;
     std::shared_ptr<remoteplay::MouseAim> rawMouse_;
     std::uint32_t dialogueHeld_ = 0, dialoguePressed_ = 0;
     MapStep mapStep_ = MapStep::Idle;

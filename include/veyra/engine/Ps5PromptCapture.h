@@ -14,6 +14,8 @@ class Ps5PromptCapture final : public PresentCapture {
     ~Ps5PromptCapture() override;
     void setEnabled(bool enabled, std::function<void()> notify = {});
     bool enabled() const;
+    void setVehicleCardRequest(int64_t window);
+    int64_t confirmedVehicleCard() const;
     ps5prompts::Hints consumeForUi() const;
     ps5prompts::Hints latest() const;
     using Mapping = ps5prompts::Mapping;
