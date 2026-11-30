@@ -1,5 +1,6 @@
 #include "veyra/engine/Ps5PromptCapture.h"
 #include "veyra/engine/Ps5PromptRecognizer.h"
+#include "veyra/Log.h"
 #include "Ps5VehicleCard.h"
 
 #include <wrl/client.h>
@@ -8,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <format>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -164,7 +166,8 @@ struct Ps5PromptCapture::Impl {
     }
     void run(std::stop_token stopped) {
         std::vector<uint8_t> fixedGray, floatingGray, tutorialGray, cardGray;
-        int64_t previousCard = 0;
+        int64_t previousCardWindow = 0;
+        bool previousCardMatched = false;
         Clock::time_point previousCardTime{};
         int previousCardHeight = 0;
         Recognizer recognizer;
@@ -202,10 +205,14 @@ struct Ps5PromptCapture::Impl {
                 if (scanCard) {
                     const auto card = grayscale(rgba, sample.card, sample.bgra, cardGray);
                     const bool found = vehiclecard::matches(card, sample.height);
-                    if (found && previousCard == sample.cardWindow && previousCardHeight == sample.height &&
-                        sample.time - previousCardTime <= 450ms)
+                    if (previousCardWindow != sample.cardWindow)
+                        log::info("ps5-vehicle-card", std::format("event=first_sample window={} extent={}x{} matched={}",
+                                  sample.cardWindow, sample.width, sample.height, found));
+                    if (found && previousCardMatched && previousCardWindow == sample.cardWindow &&
+                        previousCardHeight == sample.height && sample.time - previousCardTime <= 450ms)
                         confirmedCard.store(sample.cardWindow);
-                    previousCard = found ? sample.cardWindow : 0;
+                    previousCardWindow = sample.cardWindow;
+                    previousCardMatched = found;
                     previousCardHeight = sample.height;
                     previousCardTime = sample.time;
                 }
@@ -254,7 +261,10 @@ bool Ps5PromptCapture::enabled() const { return impl_->enabled.load(); }
 void Ps5PromptCapture::setVehicleCardRequest(int64_t window) {
     // UI thread. Reuse the bounded readback worker even with prompt icons off.
     if (impl_->cardRequest.load() == window) return;
-    if (window) impl_->startWorker();
+    if (window) {
+        impl_->startWorker();
+        log::info("ps5-vehicle-card", std::format("event=scan_requested window={}", window));
+    }
     impl_->cardRequest.store(window);
 }
 

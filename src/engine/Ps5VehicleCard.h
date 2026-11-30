@@ -51,10 +51,13 @@ inline bool matches(ps5prompts::GrayRegion image, int frameHeight) {
                 return true;
             };
             if (!flatWell(x) || !flatWell(fuel)) continue;
-            // Both badges must sit on the same footer below a darker header.
+            // A logo can brighten a header sample. Check a neighbouring point
+            // on the same side of each badge before ruling out the panel seam.
             const int a = x-leftBand, b = x+rightBand;
             if (std::abs(row[a]-row[b]) <= 24 && std::abs(row[a]-top[a]) <= 12 &&
-                std::abs(row[b]-bottom[b]) <= 12 && row[a]-header[a] >= 6 && row[b]-header[b] >= 6)
+                std::abs(row[b]-bottom[b]) <= 12 &&
+                std::max(row[a]-header[a], row[a+rim]-header[a+rim]) >= 6 &&
+                std::max(row[b]-header[b], row[b-rim]-header[b-rim]) >= 6)
                 return true;
         }
     }
