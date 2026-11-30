@@ -105,6 +105,52 @@ bool hasButtonFace(GrayRegion image, int x, int y, int d) {
         && curvedKeyline(image, x, y, d) && !hasShopRing(image, x, y, d);
 }
 
+// The middle of a disabled Square or Circle stays isolated even if the outer
+// disk merges with bright scenery. Measure the hole at native resolution:
+// just inside its bounding corners a square still has paper, a circle has ink.
+bool enclosedMenuAction(GrayRegion image, Box face, int cutoff, Button &button) {
+    const int cx = face.x + face.w/2, cy = face.y + face.h/2;
+    const int outer = std::lround(.39f * face.w), limit = face.w / 3;
+    if (cx < outer || cy < outer || cx+outer >= image.rect.width || cy+outer >= image.rect.height)
+        return false;
+    const auto paper = [&](int dx, int dy) { return at(image,cx+dx,cy+dy) >= cutoff; };
+    if (!paper(0,0) || paper(-outer,0) + paper(outer,0) + paper(0,-outer) + paper(0,outer) < 3)
+        return false;
+    const auto extent = [&](int dx, int dy) {
+        int k = 0;
+        while (k < limit && paper((k+1)*dx,(k+1)*dy)) ++k;
+        return k;
+    };
+    const int left = extent(-1,0), right = extent(1,0), top = extent(0,-1), bottom = extent(0,1);
+    const int width = left+right+1, height = top+bottom+1;
+    if (std::min({left,right,top,bottom}) < 1 || std::max({left,right,top,bottom}) >= limit ||
+        std::min(width,height) < face.w*.28f || std::max(width,height) > face.w*.55f ||
+        std::abs(width-height) > std::max(2,face.w/10)) return false;
+    int corners = 0;
+    for (int dx : {-left,right})
+        for (int dy : {-top,bottom})
+            corners += paper(std::lround(dx*.92f),std::lround(dy*.92f));
+    if (corners == 2) return false;
+    button = corners > 2 ? Button::Square : Button::Circle;
+    return true;
+}
+
+bool verifyRoundFace(GrayRegion image, Hint &hint, int w, int h, int smallDiameter = 0) {
+    const int cx = std::lround(hint.x*w)-image.rect.x, cy = std::lround(hint.y*h)-image.rect.y;
+    if (hasButtonFace(image,cx,cy,std::lround(hint.diameter*h))) return true;
+    // At low resolution moving one pixel can put a rim sample outside the disk.
+    if (!smallDiameter) return false;
+    for (int dy : {0,-1,1})
+        for (int dx : {0,-1,1}) {
+            if (!hasButtonFace(image,cx+dx,cy+dy,smallDiameter)) continue;
+            hint.x = float(image.rect.x+cx+dx)/w;
+            hint.y = float(image.rect.y+cy+dy)/h;
+            hint.diameter = float(smallDiameter)/h;
+            return true;
+        }
+    return false;
+}
+
 // GTA shades the paper and ink together as an actor passes in front. A printed
 // line still has lighter pixels on both sides, even across that exposure seam.
 bool outlinedAction(GrayRegion image, Box box, Button &button) {
@@ -491,7 +537,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
         }
     }
     const int unit = std::max(10, int(std::lround(h * .025)));
-    const auto append = [&](Box box, bool pair, bool squareInterior = false) {
+    const auto append = [&](Box box, bool pair, bool fromInterior = false) {
         Button button{};
         if (result.count >= result.items.size()) return;
         const int cx = box.x + box.w / 2, cy = box.y + box.h / 2;
@@ -516,8 +562,10 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                            (button == Button::R1 || button == Button::L1);
             if (fittedBumper) box = plate;
         }
-        if (squareInterior) {
-            if (!outlinedAction(image, box, button) || button != Button::Square) return;
+        if (fromInterior) {
+            if (world) {
+                if (!outlinedAction(image, box, button) || button != Button::Square) return;
+            } else if (!enclosedMenuAction(image,box,dimCutoff,button)) return;
         } else if (!fittedBumper && !classify(image, box, pair, world, tracked, button) &&
                    !(world && !pair && outlinedAction(image, box, button))) return;
         // Unsupported glyphs still compete while classifying similar buttons.
@@ -525,13 +573,12 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
         if (tutorial && (!roundAction(button) || !onTutorialPanel(image,cx,cy,box.w) ||
                          !hasRightLabel(image,box))) return;
         Hint hint{button, x, y, float(std::max(box.w, box.h)) / h, world};
-        if (!pair && !(squareInterior && !world)) {
+        if (!pair && !(fromInterior && !world)) {
             hint.x = (image.rect.x + faceCenter(image, box, true, step)) / w;
             hint.y = (image.rect.y + faceCenter(image, box, false, step)) / h;
         }
-        if ((roundAction(button) || (world && button == Button::R3)) && !hasButtonFace(image,
-                std::lround(hint.x*w)-image.rect.x, std::lround(hint.y*h)-image.rect.y,
-                std::max(box.w,box.h))) return;
+        if ((roundAction(button) || (world && button == Button::R3)) &&
+            !verifyRoundFace(image,hint,w,h,fromInterior && !world && unit <= 24 ? unit : 0)) return;
         for (unsigned i = 0; i < result.count; ++i) {
             auto &existing = result.items[i];
             if (!samePosition(hint, existing)) continue;
@@ -588,13 +635,11 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                     std::min((r - l + 1) * step, image.rect.width - (l - 1) * step),
                     std::min((b - t + 1) * step, image.rect.height - (t - 1) * step)};
             if (l == 1 || t == 1 || r == nx || b == ny || std::max(box.w, box.h) > unit * 1.8f) continue;
-            // Dark world badges and disabled menu choices can blend into the scenery along their rim.
-            // Its square of paper enclosed by the printed ink stays isolated.
-            // Use it only to propose a center; require all four strokes and the
-            // same curved outer keyline as a fully segmented button.
+            // The enclosed paper proposes a center. Check its glyph and the
+            // surrounding disk before accepting it as a button.
             if (((world && !dimCutoff) || (!world && dimCutoff)) && band == 1 &&
-                std::min(box.w,box.h) >= unit*.32f && std::max(box.w,box.h) <= unit*.52f &&
-                std::abs(box.w-box.h) <= 2*step && area*step*step >= box.w*box.h*.76f) {
+                std::min(box.w,box.h) >= unit*.32f && std::max(box.w,box.h) <= unit*(world ? .52f : .60f) &&
+                std::abs(box.w-box.h) <= 2*step && area*step*step >= box.w*box.h*(world ? .76f : .65f)) {
                 const int d = std::lround(unit*1.08f);
                 // Fixed rows sample at integer pixel centers. A half-pixel
                 // rounding bias can put a small disabled badge on its keyline.
@@ -815,9 +860,8 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h, GrayRe
         if (!region.pixels || !region.rect.width || !follow(i, region, w, h, hint)) continue;
         if (tutorialHint(hint) && !onTutorialPanel(region, std::lround(hint.x*w)-region.rect.x,
                 std::lround(hint.y*h)-region.rect.y, std::lround(hint.diameter*h))) continue;
-        if ((roundAction(hint.button) || (hint.floating && hint.button == Button::R3)) && !hasButtonFace(region,
-                std::lround(hint.x*w)-region.rect.x, std::lround(hint.y*h)-region.rect.y,
-                std::lround(hint.diameter*h))) continue;
+        if ((roundAction(hint.button) || (hint.floating && hint.button == Button::R3)) &&
+            !verifyRoundFace(region,hint,w,h)) continue;
         if (std::any_of(result.items.begin(), result.items.begin() + result.count,
                         [&](const Hint &other) { return samePosition(other, hint); }))
             continue;
