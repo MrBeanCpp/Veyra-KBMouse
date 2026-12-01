@@ -2,6 +2,7 @@
 #include "veyra/remoteplay/ControllerInput.h"
 #include "veyra/ui/Ps5KeyboardMouse.h"
 #include "veyra/ui/Ps5VehicleEntryDetector.h"
+#include "../../src/engine/Ps5VehicleCard.h"
 #include "veyra/remoteplay/Discovery.h"
 #include <string_view>
 #include <tuple>
@@ -1201,6 +1202,48 @@ static void vehicleFlightBindings() {
     }
 }
 
+static void vehicleCardShapes() {
+    using namespace veyra::engine;
+    // A synthetic greyscale card. Vary each gauge independently of the title and ring.
+    constexpr int width = 350, height = 250, engine = 130, fuel = 181, row = 155;
+    std::vector<uint8_t> pixels(width * height, 32);
+    auto box = [&](int x, int y, int w, int h, uint8_t level) {
+        for (int dy = 0; dy < h; ++dy)
+            std::fill_n(pixels.begin() + (y + dy) * width + x, w, level);
+    };
+    auto motor = [&](int x, uint8_t ink) {
+        box(x - 6, row - 4, 13, 11, ink);
+        box(x - 10, row, 21, 4, ink);
+        box(x - 4, row - 7, 9, 2, ink);
+        box(x - 1, row - 6, 3, 4, ink);
+    };
+    auto pump = [&](int x, uint8_t ink) {
+        box(x - 8, row - 7, 12, 15, ink);
+        box(x - 5, row - 5, 6, 4, 32);
+        box(x + 6, row - 5, 2, 10, ink);
+        box(x + 2, row + 4, 6, 2, ink);
+    };
+    auto checkCard = [&](bool expected, const char* message) {
+        if (vehiclecard::matches({pixels.data(), width, {0, 0, width, height}}, 1440) != expected)
+            throw std::runtime_error(message);
+    };
+    for (int x = engine - 20; x < fuel + 20; x += 10)
+        box(x, row - 70, 3, 16, 155);
+    motor(engine, 60);
+    checkCard(false, "engine alone");
+    pump(fuel, 58);
+    checkCard(true, "unstarted vehicle");
+    motor(engine, 154);
+    checkCard(true, "unequal gauge brightness");
+    box(engine - 15, row - 15, 31, 31, 32);
+    pump(engine, 100);
+    checkCard(false, "two pumps");
+    box(engine - 15, row - 15, 31, 31, 32);
+    motor(engine, 120);
+    box(0, 0, width, row - 23, 32);
+    checkCard(false, "warning gauges with no vehicle title");
+}
+
 static void vehicleEntryDetection() {
     using Detector = veyra::ui::Ps5VehicleEntryDetector;
     using Input = Detector::Input;
@@ -1425,6 +1468,7 @@ int main(int argc,char** argv){
     keyboardWeaponWheel();
     vehicleFlightBindings();
     vehicleEntryDetection();
+    vehicleCardShapes();
     veyra::source::RemotePlaySessionSourceTestAccess::controlOnlyBoundary();
     if(!veyra::source::RemotePlaySessionSourceTestAccess::slowConsumer())return 44;
     veyra::source::RemotePlaySessionSource source;

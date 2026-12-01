@@ -3,103 +3,113 @@
 
 #include "veyra/engine/Ps5PromptRecognizer.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 
 namespace veyra::engine::vehiclecard {
 
 // Video coordinates, including room above the optional navigation banner.
 inline ps5prompts::Rect region(int width, int height) {
-    const int left = width * 3 / 100;
-    return {left, height * 65 / 100, width * 14 / 100, height / 5};
+    return {width * 3 / 100, height * 65 / 100, width * 14 / 100, height / 5};
 }
 
-// The low-fuel pump flashes red. Its gauge has only a short arc at the top.
-inline bool hasLowFuelColors(ps5prompts::GrayRegion image, int engine, int fuel, int y,
-                             int side, int rim, int ring) {
-    if (!image.color) return false;
-    const auto pixel = [&](int x, int row) {
-        return image.color + std::size_t(row) * image.colorPitch + x * 4;
-    };
-    const int red = image.bgra ? 2 : 0, blue = 2 - red;
-    const auto redness = [&](int x, int row) {
-        const auto* c = pixel(x, row);
-        return c[red] - std::max(c[1], c[blue]);
-    };
-    const auto* motor = pixel(engine, y);
-    return motor[1] - std::max(motor[red], motor[blue]) >= 24 &&
-           redness(fuel-side, y+side) >= 32 && redness(fuel+side, y-rim) < 20 &&
-           redness(fuel+side, y-ring) >= 32;
+namespace detail {
+
+struct Point { int x, y; };
+using Probes = std::array<Point, 8>;
+using Offsets = std::array<int, 8>;
+
+// Coordinates relative to each badge centre in the 1440p HUD. Sample the
+// engine block and its top cap, and the pump body below its hollow display.
+constexpr Probes engineInk{{{0,0}, {-4,0}, {4,0}, {-2,4}, {3,4}, {0,-3}, {0,-7}, {0,2}}};
+constexpr Probes engineWell{{{-12,0}, {13,0}, {0,12}, {0,-12}, {-7,-6}, {7,-6}, {-8,6}, {9,7}}};
+constexpr Probes pumpInk{{{-4,1}, {1,1}, {-5,4}, {0,4}, {-4,6}, {1,6}, {-4,-6}, {0,-6}}};
+constexpr Probes pumpWell{{{-12,0}, {12,0}, {0,12}, {0,-12}, {-3,-3}, {0,-3}, {-10,7}, {8,6}}};
+
+inline Offsets scaled(const Probes& probes, double scale, int stride) {
+    Offsets offsets;
+    for (std::size_t i = 0; i < probes.size(); ++i)
+        offsets[i] = int(std::lround(probes[i].y * scale)) * stride + int(std::lround(probes[i].x * scale));
+    return offsets;
 }
+
+inline bool matchesGlyph(const uint8_t* p, const Offsets& ink, const Offsets& well) {
+    int inkSum = 0, wellSum = 0;
+    for (std::size_t i = 0; i < ink.size(); ++i) {
+        inkSum += p[ink[i]];
+        wellSum += p[well[i]];
+    }
+    // Normalise each pictogram independently; a dim engine and a flashing
+    // pump need not share a colour or brightness. Allow antialiased edges.
+    if (inkSum - wellSum < 8 * 12) return false;
+    const int midpoint = (inkSum + wellSum) / 16;
+    int inkHits = 0, wellHits = 0;
+    for (std::size_t i = 0; i < ink.size(); ++i) {
+        inkHits += p[ink[i]] > midpoint;
+        wellHits += p[well[i]] < midpoint;
+    }
+    return inkHits >= 6 && wellHits >= 7;
+}
+
+} // namespace detail
 
 inline bool matches(ps5prompts::GrayRegion image, int frameHeight) {
-    const double scale = frameHeight / 1440.;
-    const auto px = [scale](int v) { return int(std::lround(v * scale)); };
-    if (!image.pixels || frameHeight < 360) return false;
-    // Offsets in the 1440p HUD: contrast within each glyph survives the change
-    // from illuminated green to the much dimmer engine-off face.
-    const int rim = px(14), diagonal = px(10), gap = px(51), side = px(4);
-    const int ring = px(20), ringTolerance = std::max(1, px(2));
-    const int outside = ring + 2 * ringTolerance + 1;
-    const int leftBand = px(46), rightBand = px(95), above = px(33);
-    const int step = std::max(1, px(2));
-    const int fieldTolerance = frameHeight < 720 ? 20 : 10; // The scaled rim bleeds into its well.
-    for (int y = above; y < image.rect.height - rim; y += step) {
-        const auto* row = image.pixels + y * image.stride;
-        const auto* top = row - rim * image.stride;
-        const auto* bottom = row + rim * image.stride;
-        const auto* lower = row + side * image.stride;
-        const auto* upper = row - side * image.stride;
-        const auto* header = row - above * image.stride;
-        for (int x = leftBand; x < image.rect.width - rightBand; x += step) {
-            const int engine = row[x], fuel = x + gap;
-            if (engine < top[x]+18 || engine < bottom[x]+18 || engine < row[x-rim]+18 ||
-                engine < row[x+rim]+18 || std::abs(engine-lower[x]) > 22) continue;
-            const int pump = lower[fuel-side];
-            if (pump < upper[fuel-side]+15 ||
-                pump < top[fuel]+18 || pump < bottom[fuel]+18 ||
-                pump < row[fuel-rim]+18 || pump < row[fuel+rim]+18) continue;
-            // The two circular wells have the same flat field all around the
-            // markings. This rejects paired highlights on roadside scenery.
-            const int field = top[x];
-            const auto flatWell = [&](int center) {
-                const auto* arc = row + center - diagonal*image.stride;
-                const auto* base = row + center + diagonal*image.stride;
-                for (int value : {int(top[center]), int(bottom[center]), int(row[center-rim]), int(row[center+rim]),
-                                  int(arc[-diagonal]), int(arc[diagonal]), int(base[-diagonal]), int(base[diagonal])}) {
-                    if (std::abs(value-field) > fieldTolerance) return false;
-                }
-                return true;
-            };
-            if (!flatWell(x) || !flatWell(fuel)) continue;
-            // A logo can brighten a header sample. Check a neighbouring point
-            // on the same side of each badge before ruling out the panel seam.
-            const int a = x-leftBand, b = x+rightBand;
-            if (std::abs(row[a]-row[b]) > 24 || std::abs(row[a]-top[a]) > 12 ||
-                std::abs(row[b]-bottom[b]) > 12) continue;
-            const bool sameIntensity = std::abs(engine-pump) <= 22;
-            if (sameIntensity && std::max(row[a]-header[a], row[a+rim]-header[a+rim]) >= 6 &&
-                std::max(row[b]-header[b], row[b-rim]-header[b-rim]) >= 6)
-                return true;
-            // At night the header and footer can blend together. The illuminated
-            // gauges still have a thin arc on the outside of each dark well.
-            if (y < outside || y + outside >= image.rect.height) continue;
-            const auto hasRing = [&](int center) {
-                const auto* p = row + center;
-                int hits = 0;
-                for (const int direction : {-image.stride, image.stride, -1, 1}) {
-                    const int minimum = std::max(field + 24, p[direction * outside] + 15);
-                    for (int r = ring-ringTolerance; r <= ring+ringTolerance; ++r) {
-                        if (p[direction*r] >= minimum) {
-                            ++hits;
-                            break;
-                        }
+    if (!image.pixels || frameHeight < 360 || image.stride < image.rect.width) return false;
+    for (const double hudScale : {1.0, 0.90, 1.10}) {
+        const double scale = hudScale * frameHeight / 1440.;
+        const auto px = [scale](int v) { return int(std::lround(v * scale)); };
+        const int gap = px(51), rim = px(13), margin = px(34), step = std::max(1, px(2));
+        const int vertical = rim * image.stride, face = px(4) * image.stride;
+        const int diagonal = px(10);
+        const int shoulder = px(9), shaft = px(2) * image.stride;
+        const int titleTop = px(85), titleBottom = px(39), titleHalfWidth = px(79), textStep = std::max(1, px(3));
+        const int upLeft = -diagonal * image.stride - diagonal, upRight = upLeft + 2 * diagonal;
+        const detail::Offsets wellRim{-vertical, vertical, -rim, rim, upLeft, upRight, -upLeft, -upRight};
+        const int fieldTolerance = frameHeight < 720 ? 20 : 12;
+        const auto engineInk = detail::scaled(detail::engineInk, scale, image.stride);
+        const auto engineWell = detail::scaled(detail::engineWell, scale, image.stride);
+        const auto pumpInk = detail::scaled(detail::pumpInk, scale, image.stride);
+        const auto pumpWell = detail::scaled(detail::pumpWell, scale, image.stride);
+        const int xMargin = std::max(margin, titleHalfWidth - gap / 2);
+        for (int y = titleTop; y < image.rect.height - rim; y += step) {
+            const auto* row = image.pixels + y * image.stride;
+            for (int x = xMargin; x < image.rect.width - gap - xMargin; x += step) {
+                const auto* engine = row + x;
+                if (engine[0] < engine[-vertical] + 12 || engine[0] < engine[rim] + 12 ||
+                    engine[0] < engine[vertical] + 12) continue;
+                // The engine shaft spans both sides of its block. The pump,
+                // although also bright in the middle, is narrower at this height.
+                const auto* shaftRow = engine + shaft;
+                const int edge = engine[-vertical] + std::max(8, (engine[0] - engine[-vertical]) / 3);
+                if (std::max(shaftRow[-shoulder], shaftRow[1 - shoulder]) < edge ||
+                    std::max(shaftRow[shoulder], shaftRow[shoulder - 1]) < edge) continue;
+                const auto* pump = engine + gap;
+                if (pump[face] < pump[-face] + 9 || pump[face] < pump[vertical] + 12) continue;
+                // Both wells sit on a continuous footer, including when the title fades.
+                const auto* left = engine - margin;
+                const auto* right = pump + margin;
+                if (std::abs(left[0] - right[0]) > 24 || std::abs(left[0] - left[vertical]) > 15 ||
+                    std::abs(right[0] - right[-vertical]) > 15) continue;
+                const int field = engine[-vertical];
+                const auto flatWell = [&](const uint8_t* center) {
+                    return std::all_of(wellRim.begin(), wellRim.end(), [&](int offset) {
+                        return std::abs(center[offset] - field) <= fieldTolerance;
+                    });
+                };
+                if (!flatWell(engine) || !flatWell(pump)) continue;
+                if (!detail::matchesGlyph(engine, engineInk, engineWell) ||
+                    !detail::matchesGlyph(pump, pumpInk, pumpWell)) continue;
+                // Warning gauges can linger without a card. Look for several light
+                // strokes in the title above them; the actual script/name is immaterial.
+                for (int dy = titleBottom; dy <= titleTop; dy += textStep) {
+                    const auto* title = engine + gap / 2 - dy * image.stride;
+                    int strokes = 0;
+                    for (int dx = -titleHalfWidth; dx + textStep <= titleHalfWidth; dx += textStep) {
+                        if (title[dx + textStep] - title[dx] >= 36 && ++strokes >= 4) return true;
                     }
                 }
-                return hits >= 2;
-            };
-            if (!hasRing(x)) continue;
-            if ((sameIntensity && hasRing(fuel)) || hasLowFuelColors(image, x, fuel, y, side, rim, ring))
-                return true;
+            }
         }
     }
     return false;
