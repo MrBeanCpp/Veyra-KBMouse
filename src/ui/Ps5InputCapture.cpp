@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "veyra/ui/Ps5InputCapture.h"
 
+#include <format>
 #include <utility>
 
 #include "veyra/Log.h"
@@ -213,12 +214,22 @@ void Ps5InputCapture::key(uint32_t virtualKey, uint32_t scanCode, bool extended,
         virtualKey = MapVirtualKeyW(scanCode, MAPVK_VSC_TO_VK_EX) == VK_RSHIFT ? VK_RSHIFT : VK_LSHIFT;
     const bool dialogue = down && (virtualKey == 'R' || virtualKey == 'F' || (virtualKey == 'E' && keyboardMouse_.driving())) && keyboardMouse_.focusHeld()
         && dialogueShortcut_(virtualKey);
+    const bool wasDriving = keyboardMouse_.driving();
     keyboardMouse_.key(virtualKey, down, dialogue);
+    if (wasDriving != keyboardMouse_.driving())
+        veyra::log::info("ps5-vehicle-feedback", std::format("event={} source=key vk={}",
+            wasDriving ? "left_driving" : "entered_driving", virtualKey));
 }
 void Ps5InputCapture::mouseMove(int dx, int dy) {
     keyboardMouse_.mouseMove(dx, dy, remoteplay::monotonic100ns());
 }
-void Ps5InputCapture::mouseButton(int button, bool down) { keyboardMouse_.mouseButton(button, down); }
+void Ps5InputCapture::mouseButton(int button, bool down) {
+    const bool wasDriving = keyboardMouse_.driving();
+    keyboardMouse_.mouseButton(button, down);
+    if (wasDriving != keyboardMouse_.driving())
+        veyra::log::info("ps5-vehicle-feedback", wasDriving ? "event=left_driving source=middle_mouse"
+                                                            : "event=entered_driving source=middle_mouse");
+}
 void Ps5InputCapture::scroll(int delta, bool horizontal) { if (!horizontal) keyboardMouse_.scroll(delta); }
 
 } // namespace veyra::ui
