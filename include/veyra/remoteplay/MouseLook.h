@@ -104,6 +104,24 @@ struct MouseLookDelta {
     std::shared_ptr<const MouseAim> rawMouse;
     double ratePerCount = 0.0;
     static constexpr double mapFullSpeed = 1800.0; // counts/s at full left stick
+    static std::pair<std::int16_t, std::int16_t> mapPan(double vx, double vy, double releaseGain = 1.0) {
+        const double speed = std::hypot(vx, vy);
+        if (!speed || releaseGain <= 0.0) return {};
+        const double input = speed / mapFullSpeed;
+        // GTA's map reads the left stick. Start near the stick magnitude that
+        // moves calibrated free look at one count per 16–24 ms. This is a
+        // map tuning value, independent of the player's camera calibration.
+        constexpr double startStick = .23;
+        constexpr double linearFrom = .55;
+        const double t = std::min(input / linearFrom, 1.0);
+        const double lift = startStick * (1.0 - t) * (1.0 - t) * (1.0 + 2.0 * t);
+        // Fade the lift on release too. A fast swipe retains its original
+        // saturation and release even when its decaying speed crosses the knee.
+        const double radius = std::min(input * releaseGain, 1.0) + lift * releaseGain;
+        const double scale = 32767.0 * radius / speed;
+        return {std::int16_t(std::lround(vx * scale)), std::int16_t(std::lround(vy * scale))};
+    }
+
     double maxRate() const { return mode == MouseLookMode::Aim ? 1.0 : curve.rates.back(); }
 
     double stickForRate(double rate) const {
@@ -204,11 +222,11 @@ public:
             return {aim.x, aim.y, 0, std::min(aim.rate, 1.0)};
         }
         const auto v = pending_.rawMouse->velocity(now);
-        const double speed = std::hypot(v.x, v.y);
         if (pending_.mode == MouseLookMode::Map) {
-            const double scale = 32767.0 * v.gain / std::max(MouseLookDelta::mapFullSpeed, speed * v.gain);
-            return {std::int16_t(std::lround(v.x * scale)), std::int16_t(std::lround(v.y * scale))};
+            const auto [x, y] = MouseLookDelta::mapPan(v.x, v.y, v.gain);
+            return {x, y};
         }
+        const double speed = std::hypot(v.x, v.y);
         // Estimate sparse motion between UI polls, then apply the saved look
         // curve. Crossfade in degrees/s so the response stays continuous.
         // Use the speed before stop decay to keep a fast swipe on its existing

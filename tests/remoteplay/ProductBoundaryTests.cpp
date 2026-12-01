@@ -252,8 +252,9 @@ static void timestampedWalkAndMap() {
             send += ++sends%2 ? 3 : 5;
         }
         const double speed=1000.0/16.0;
-        const double expected=map ? speed/MouseLookDelta::mapFullSpeed : mouse.lookCurve.deflection(.06*speed,0);
-        require(std::abs(low-32767*expected)<2 && high-low<=1,"steady pan did not match calibrated speed");
+        const double walkStick=mouse.lookCurve.deflection(.06*speed,0);
+        require(std::abs(low-32767*walkStick)<(map ? .02*32767 : 2) && high-low<=1,
+                "steady fine movement did not reach the walking micro-adjustment range");
         mouse.mouseMove(-1,0,start+380*ms);
         auto pad=session.takeControllerLocked(start+380*ms);
         require((map ? pad.leftX : pad.rightX)<0, "reversal waited for a UI poll");
@@ -278,6 +279,34 @@ static void timestampedWalkAndMap() {
         session.queueControllerLocked({},0,nullptr,start+400*ms);
         require(session.takeControllerLocked(start+400*ms)==ControllerState{},"focus loss retained mouse movement");
     }
+    // Without timestamped capture the mapper submits the UI sample directly.
+    // Its left stick must have the same response, including after a reversal.
+    ui::Ps5KeyboardMouse mouse;
+    mouse.key('M',true);
+    mouse.key('M',false);
+    for (int i=0;i<100;++i) mouse.sample(.008);
+    for (int direction : {1,-1}) {
+        mouse.mouseMove(direction,0);
+        const auto pad=mouse.sample(.024);
+        const double stick=direction*pad.leftX/32767.0;
+        require(stick>.22 && stick<.28 && !pad.leftY && !pad.rightX,"fine map pan lost its starting push");
+        require(!mouse.sample(.024).leftX,"stationary map retained its starting push");
+    }
+    int previous=0;
+    for (int speed=1;speed<=3600;++speed) {
+        const auto [x,y]=MouseLookDelta::mapPan(speed,0);
+        require(x>=previous && y==0,"map response fell while hand speed increased");
+        previous=x;
+        if (speed>=990) {
+            for (double gain : {1.0,.75,.25,0.0}) {
+                const int original=int(std::lround(32767*std::min(speed*gain/1800,1.0)));
+                require(std::abs(MouseLookDelta::mapPan(speed,0,gain).first-original)<=1,
+                        "fast map movement changed during motion or release");
+            }
+        }
+    }
+    const auto [x,y]=MouseLookDelta::mapPan(-30,40);
+    require(x<0 && y>0 && std::abs(4*x+3*y)<=4,"map startup compensation changed diagonal direction");
     std::cout << "RAW_WALK_MAP calibrated speed, menu input, mode and focus transitions passed\n";
 }
 
