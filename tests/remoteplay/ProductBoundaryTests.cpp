@@ -1098,21 +1098,17 @@ static void keyboardMapBindings() {
 
 static void keyboardWheelSteps() {
     using Pad = veyra::remoteplay::ControllerState;
-    enum class Context { OnFoot, Aim, Radio };
-    for (auto context : {Context::OnFoot, Context::Aim, Context::Radio}) {
+    for (bool radio : {false, true}) {
         veyra::ui::Ps5KeyboardMouse mouse;
-        const bool radio = context == Context::Radio;
         const auto up = radio ? Pad::L1 : Pad::Up;
         const auto down = radio ? Pad::R1 : Pad::Down;
         if (radio) {
             mouse.restoreDrivingMode(true);
             mouse.key('Q', true);
-        } else if (context == Context::Aim) {
-            mouse.mouseButton(3, true);
         }
         const auto expect = [&](double seconds, std::uint32_t wheel, const char* message) {
             const auto pad = mouse.sample(seconds);
-            if (pad.buttons != (wheel | (radio ? Pad::Left : 0)) || pad.l2 != (context == Context::Aim ? 255 : 0))
+            if (pad.buttons != (wheel | (radio ? Pad::Left : 0)) || pad.l2)
                 throw std::runtime_error(message);
         };
         expect(.008, 0, "No wheel output before scrolling");
@@ -1145,12 +1141,64 @@ static void keyboardWheelSteps() {
         expect(.008, down, "Two matching half-detents must produce a step");
         mouse.scroll(-2 * WHEEL_DELTA);
         if (radio) mouse.key('Q', false);
-        else if (context == Context::Aim) mouse.mouseButton(3, false);
         else mouse.reset();
         for (int i = 0; i < 5; ++i) {
             if (mouse.sample(.040).buttons) throw std::runtime_error("Scroll input leaked into the next context");
         }
     }
+}
+
+static void keyboardScopeZoom() {
+    using Pad = veyra::remoteplay::ControllerState;
+    veyra::ui::Ps5KeyboardMouse mouse;
+    mouse.mouseButton(3, true);
+    const auto expect = [&](double seconds, std::uint32_t buttons) {
+        const auto pad = mouse.sample(seconds);
+        if (pad.buttons != buttons || pad.l2 != 255 || pad.r2)
+            throw std::runtime_error("Unexpected aimed scope wheel or trigger state");
+    };
+    mouse.scroll(WHEEL_DELTA / 2);
+    expect(.008, 0);
+    mouse.scroll(WHEEL_DELTA / 2);
+    expect(.008, Pad::Up);
+    expect(.032, Pad::Up);
+    expect(.009, 0);
+    // Release the isolated tap, then join detents that are still close together.
+    mouse.scroll(WHEEL_DELTA);
+    expect(.016, Pad::Up);
+    for (int interval : {24, 40, 16, 72}) {
+        for (int t = 8; t < interval; t += 8) expect(.008, Pad::Up);
+        mouse.scroll(WHEEL_DELTA);
+        expect(.008, Pad::Up);
+    }
+    mouse.scroll(8 * WHEEL_DELTA);
+    mouse.scroll(-WHEEL_DELTA / 2);
+    expect(.008, Pad::Up);
+    mouse.scroll(-WHEEL_DELTA / 2);
+    expect(.008, Pad::Down);
+    mouse.scroll(-6 * WHEEL_DELTA);
+    expect(.008, Pad::Down);
+    expect(.096, Pad::Down);
+    expect(.008, 0);
+    mouse.scroll(4 * WHEEL_DELTA);
+    expect(.008, Pad::Up);
+    mouse.mouseButton(3, false);
+    for (int i = 0; i < 20; ++i) {
+        const auto pad = mouse.sample(.008);
+        if (pad.buttons || pad.l2 || pad.r2) throw std::runtime_error("Scope zoom leaked after releasing aim");
+    }
+    mouse.mouseButton(3, true);
+    mouse.scroll(WHEEL_DELTA);
+    expect(.008, Pad::Up);
+    mouse.key(VK_TAB,true);
+    expect(.008, Pad::L1);
+    mouse.scroll(WHEEL_DELTA);
+    mouse.key(VK_TAB,false);
+    expect(.008, 0);
+    mouse.scroll(-4 * WHEEL_DELTA);
+    expect(.008, Pad::Down);
+    mouse.restoreDrivingMode(true);
+    if (mouse.sample(.008).buttons) throw std::runtime_error("Driving inherited scope zoom");
 }
 
 static void keyboardWeaponWheel() {
@@ -1499,6 +1547,7 @@ int main(int argc,char** argv){
     keyboardDialogueBindings();
     keyboardMapBindings();
     keyboardWheelSteps();
+    keyboardScopeZoom();
     keyboardWeaponWheel();
     vehicleFlightBindings();
     vehicleEntryDetection();

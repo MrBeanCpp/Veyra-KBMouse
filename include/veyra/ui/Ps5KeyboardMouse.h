@@ -85,6 +85,7 @@ public:
                 loadoutX_ = loadoutY_ = 0.0;
             }
         }
+        if (vk == VK_TAB && !driving_ && held_[VK_RBUTTON] && down != held_[vk]) clearScroll();
         if (vk == VK_TAB && down && !held_[vk]) {
             clearRawMouse();
             loadoutHoldSeconds_ = 0.0;
@@ -149,13 +150,9 @@ public:
     void scroll(int delta) {
         if (!delta || calibration.active() || lowCalibration.active()) return;
         cancelPendingPartner();
-        if (mapStep_ == MapStep::Menu) {
-            const int total = mapZoomRemainder_ + delta;
-            const int steps = total / WHEEL_DELTA;
-            mapZoomRemainder_ = total % WHEEL_DELTA;
-            if (!steps) return;
-            if ((mapZoomSteps_ > 0) != (steps > 0)) mapZoomSteps_ = 0;
-            mapZoomSteps_ = std::clamp(mapZoomSteps_ + steps, -2, 2);
+        const bool scope = scopeZoomActive();
+        if (mapStep_ == MapStep::Menu || scope) {
+            zoomWheel_.add(delta, scope);
             return;
         }
         // The first opposite report drops unissued travel, even on a high-resolution wheel.
@@ -268,7 +265,9 @@ public:
             for (const auto& [vk, button] : buttons) {
                 if (keys[vk]) pad.buttons |= button;
             }
-            sampleMapZoom(pad, seconds);
+            const int zoom = zoomWheel_.sample(seconds, .075, .160);
+            if (zoom > 0) pad.r2 = 255;
+            if (zoom < 0) pad.l2 = 255;
             const double mouseX = std::exchange(dx_, 0.0);
             const double mouseY = std::exchange(dy_, 0.0);
             const double interval = std::max(seconds, 0.004);
@@ -316,7 +315,11 @@ public:
         else touchpadTimeLeft_ = std::max(0.0, touchpadTimeLeft_ - seconds);
         if (touchpadHeld_ || touchpadTimeLeft_ > 0.0) pad.buttons |= Pad::Touchpad;
         if (keys[VK_CAPITAL]) pad.buttons |= Pad::L3 | Pad::R3;
-        if (!tuningRadio || radioHoldSeconds_ >= menuHoldSeconds)
+        if (scopeZoomActive()) {
+            const int zoom = zoomWheel_.sample(seconds, .040, .100);
+            if (zoom > 0) pad.buttons |= Pad::Up;
+            if (zoom < 0) pad.buttons |= Pad::Down;
+        } else if (!tuningRadio || radioHoldSeconds_ >= menuHoldSeconds)
             pad.buttons |= sampleScroll(seconds, tuningRadio);
         if (driving_) {
             pad.l2 = keys['S'] ? 255 : 0;
@@ -412,6 +415,9 @@ public:
 
 private:
     bool timestampedMouse() const { return rawMouse_ && smoothPrecision_ && startDeflection_ == 0.0; }
+    bool scopeZoomActive() const {
+        return !driving_ && held_[VK_RBUTTON] && !held_[VK_TAB] && !mapShortcutActive();
+    }
     bool timestampedOnFoot() const { return timestampedMouse() && !driving_; }
     void clearRawMouse() {
         // An owner still sending the old mode must not interpret new mouse
@@ -523,31 +529,40 @@ private:
         pendingScrollDelta_ = 0;
         scrollButton_ = 0;
         scrollTimeLeft_ = 0.0;
-        mapZoomRemainder_ = mapZoomSteps_ = mapZoomDirection_ = 0;
-        mapZoomTimeLeft_ = 0.0;
-        mapZoomDetentAge_ = mapZoomRepeatSeconds;
+        zoomWheel_ = {};
     }
 
-    static constexpr double mapZoomRepeatSeconds = 0.160;
+    struct ZoomWheel {
+        int remainder = 0, steps = 0, direction = 0;
+        double timeLeft = 0.0, detentAge = 0.0;
 
-    void sampleMapZoom(Pad& pad, double seconds) {
-        constexpr double perDetentSeconds = 0.075;
-        mapZoomDetentAge_ = std::min(mapZoomRepeatSeconds, mapZoomDetentAge_ + seconds);
-        mapZoomTimeLeft_ = std::max(0.0, mapZoomTimeLeft_ - seconds);
-        const int steps = std::exchange(mapZoomSteps_, 0);
-        if (steps != 0) {
-            const int direction = steps > 0 ? 1 : -1;
-            const bool repeating = std::abs(steps) > 1
-                || (direction == mapZoomDirection_ && mapZoomDetentAge_ < mapZoomRepeatSeconds);
-            mapZoomDirection_ = direction;
-            mapZoomDetentAge_ = 0.0;
-            mapZoomTimeLeft_ = repeating ? mapZoomRepeatSeconds : perDetentSeconds;
+        void add(int delta, bool discardOpposite) {
+            if (discardOpposite) {
+                if ((remainder < 0) != (delta < 0)) remainder = 0;
+                if ((steps < 0) != (delta < 0)) steps = 0;
+            }
+            const auto total = std::int64_t(remainder) + delta;
+            const int whole = static_cast<int>(total / WHEEL_DELTA);
+            remainder = static_cast<int>(total % WHEEL_DELTA);
+            if (!whole) return;
+            if ((steps > 0) != (whole > 0)) steps = 0;
+            steps = std::clamp(steps + whole, -2, 2);
         }
-        if (mapZoomTimeLeft_ > 0.0) {
-            if (mapZoomDirection_ > 0) pad.r2 = 255;
-            else pad.l2 = 255;
+
+        int sample(double seconds, double tap, double repeat) {
+            detentAge = std::min(repeat, detentAge + seconds);
+            timeLeft = std::max(0.0, timeLeft - seconds);
+            if (steps) {
+                const int next = steps > 0 ? 1 : -1;
+                const bool rolling = std::abs(steps) > 1 || (next == direction && detentAge < repeat);
+                direction = next;
+                detentAge = 0.0;
+                timeLeft = rolling ? repeat : tap;
+                steps = 0;
+            }
+            return timeLeft > 0.0 ? direction : 0;
         }
-    }
+    };
 
     std::uint32_t sampleScroll(double seconds, bool tuningRadio) {
         constexpr double pulseSeconds = 0.040;
@@ -616,11 +631,7 @@ private:
     int pendingScrollDelta_ = 0;
     std::uint32_t scrollButton_ = 0;
     double scrollTimeLeft_ = 0.0;
-    int mapZoomRemainder_ = 0;
-    int mapZoomSteps_ = 0;
-    int mapZoomDirection_ = 0;
-    double mapZoomTimeLeft_ = 0.0;
-    double mapZoomDetentAge_ = mapZoomRepeatSeconds;
+    ZoomWheel zoomWheel_;
     double touchpadTimeLeft_ = 0.0;
     bool touchpadPressed_ = false;
     bool touchpadHeld_ = false;
