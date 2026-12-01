@@ -292,21 +292,42 @@ static void timestampedWalkAndMap() {
         require(stick>.22 && stick<.28 && !pad.leftY && !pad.rightX,"fine map pan lost its starting push");
         require(!mouse.sample(.024).leftX,"stationary map retained its starting push");
     }
+    const auto& look=ui::Ps5MouseDefaults::lookCurve;
     int previous=0;
     for (int speed=1;speed<=3600;++speed) {
-        const auto [x,y]=MouseLookDelta::mapPan(speed,0);
+        const auto [x,y]=MouseLookDelta::mapPan(look,speed,0);
         require(x>=previous && y==0,"map response fell while hand speed increased");
         previous=x;
-        if (speed>=990) {
+        if (speed>=1100) {
             for (double gain : {1.0,.75,.25,0.0}) {
-                const int original=int(std::lround(32767*std::min(speed*gain/1800,1.0)));
-                require(std::abs(MouseLookDelta::mapPan(speed,0,gain).first-original)<=1,
-                        "fast map movement changed during motion or release");
+                const int expected=int(std::lround(32767*std::min(speed*gain/1100,1.0)));
+                require(std::abs(MouseLookDelta::mapPan(look,speed,0,gain).first-expected)<=1,
+                        "fast map movement lost its full stick or release");
             }
         }
     }
-    const auto [x,y]=MouseLookDelta::mapPan(-30,40);
+    const auto [x,y]=MouseLookDelta::mapPan(look,-30,40);
     require(x<0 && y>0 && std::abs(4*x+3*y)<=4,"map startup compensation changed diagonal direction");
+    // Exercise both the UI-only path and the owner with two different F2
+    // calibrations. Low-speed tests alone cannot catch a missing curve at
+    // the mailbox because map micro-adjustments have an independent response.
+    mouse.setMouseStartPercent(0);
+    for (const auto& profile : {look, MouseLookCurve{}}) {
+        mouse.lookCurve=profile;
+        mouse.beginRawMouse();
+        RemotePlaySessionSource session;
+        ui::Ps5KeyboardMouse::MouseMotion motion;
+        const int expected=int(std::lround(32767*profile.deflection(625.0/1100*profile.rates.back(),0)));
+        for (int i=0;i<12;++i) {
+            const auto now=start+i*8*ms;
+            mouse.mouseMove(5,0,now);
+            const auto preview=mouse.sample(.008,&motion,now);
+            require(std::abs(preview.leftX-expected)<=1 && motion.lookDelta,"map preview lost walking calibration");
+            session.queueControllerLocked(preview,0,&*motion.lookDelta,now);
+            const auto sent=session.takeControllerLocked(now);
+            if (i>=4) require(std::abs(sent.leftX-expected)<=1 && !sent.rightX,"map owner lost walking calibration");
+        }
+    }
     std::cout << "RAW_WALK_MAP calibrated speed, menu input, mode and focus transitions passed\n";
 }
 

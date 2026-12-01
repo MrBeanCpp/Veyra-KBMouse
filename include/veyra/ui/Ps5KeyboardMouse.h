@@ -271,7 +271,7 @@ public:
             const double mouseX = std::exchange(dx_, 0.0);
             const double mouseY = std::exchange(dy_, 0.0);
             const double interval = std::max(seconds, 0.004);
-            const auto [leftX, leftY] = remoteplay::MouseLookDelta::mapPan(mouseX / interval, mouseY / interval);
+            const auto [leftX, leftY] = remoteplay::MouseLookDelta::mapPan(lookCurve, mouseX / interval, mouseY / interval);
             pad.leftX = leftX;
             pad.leftY = leftY;
             if (motion) {
@@ -279,6 +279,7 @@ public:
                 if (time && timestampedMouse()) {
                     auto& delta = motion->lookDelta.emplace();
                     delta.mode = remoteplay::MouseLookMode::Map;
+                    delta.curve = lookCurve;
                     delta.rawMouse = rawMouse_;
                 }
             }

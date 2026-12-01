@@ -103,21 +103,29 @@ struct MouseLookDelta {
     bool smoothPrecision = true;
     std::shared_ptr<const MouseAim> rawMouse;
     double ratePerCount = 0.0;
-    static constexpr double mapFullSpeed = 1800.0; // counts/s at full left stick
-    static std::pair<std::int16_t, std::int16_t> mapPan(double vx, double vy, double releaseGain = 1.0) {
+    static std::pair<std::int16_t, std::int16_t> mapPan(const MouseLookCurve& look, double vx, double vy,
+                                                        double releaseGain = 1.0) {
         const double speed = std::hypot(vx, vy);
         if (!speed || releaseGain <= 0.0) return {};
-        const double input = speed / mapFullSpeed;
-        // GTA's map reads the left stick. Start near the stick magnitude that
-        // moves calibrated free look at one count per 16–24 ms. This is a
-        // map tuning value, independent of the player's camera calibration.
+        // Keep the map's existing fine placement, including its starting push.
+        const double input = speed / 1800.0;
         constexpr double startStick = .23;
         constexpr double linearFrom = .55;
         const double t = std::min(input / linearFrom, 1.0);
         const double lift = startStick * (1.0 - t) * (1.0 - t) * (1.0 + 2.0 * t);
-        // Fade the lift on release too. A fast swipe retains its original
-        // saturation and release even when its decaying speed crosses the knee.
-        const double radius = std::min(input * releaseGain, 1.0) + lift * releaseGain;
+        double demand = input + lift;
+        // Blend into the saved walking response using a map-specific speed
+        // range (counts/s). Do not interpret camera degrees as map distance.
+        constexpr double fineEnd = 125.0, blendEnd = 500.0, fullSpeed = 1100.0;
+        if (speed > fineEnd) {
+            const double ratio = speed / fullSpeed;
+            const double travel = ratio >= 1.0 ? ratio : look.deflection(ratio * look.rates.back(), 0.0);
+            const double mix = std::min((speed - fineEnd) / (blendEnd - fineEnd), 1.0);
+            demand = std::lerp(demand, std::max(demand, travel), mix * mix * (3.0 - 2.0 * mix));
+        }
+        // Apply release before clamping so an above-cap swipe stays at full
+        // stick while the mouse is still fast, without adding a trailing tick.
+        const double radius = std::min(demand * releaseGain, 1.0);
         const double scale = 32767.0 * radius / speed;
         return {std::int16_t(std::lround(vx * scale)), std::int16_t(std::lround(vy * scale))};
     }
@@ -223,7 +231,7 @@ public:
         }
         const auto v = pending_.rawMouse->velocity(now);
         if (pending_.mode == MouseLookMode::Map) {
-            const auto [x, y] = MouseLookDelta::mapPan(v.x, v.y, v.gain);
+            const auto [x, y] = MouseLookDelta::mapPan(pending_.curve, v.x, v.y, v.gain);
             return {x, y};
         }
         const double speed = std::hypot(v.x, v.y);
