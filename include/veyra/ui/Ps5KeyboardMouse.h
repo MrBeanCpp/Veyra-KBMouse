@@ -104,7 +104,7 @@ public:
 
     void mouseMove(int dx, int dy, remoteplay::HostTime time = 0) {
         if (mapStep_ == MapStep::Menu) {
-            if (time && timestampedMouse()) rawMouse_->move(dx, dy, time, true);
+            if (time && timestampedMouse()) rawMouse_->move(dx, dy, time, remoteplay::MouseAim::Motion::Map);
             dx_ += dx;
             dy_ += dy;
             return;
@@ -121,7 +121,8 @@ public:
             return;
         }
         if (time && timestampedOnFoot() && (held_[VK_RBUTTON] || freeLook()))
-            rawMouse_->move(dx, dy, time, !held_[VK_RBUTTON]);
+            rawMouse_->move(dx, dy, time, held_[VK_RBUTTON] ? remoteplay::MouseAim::Motion::Aim
+                                                            : remoteplay::MouseAim::Motion::Look);
         // Preserve small opposite HID reports as net displacement. A
         // saturated burst still waiting in this tick yields to a reversal.
         const double tickCapacity = (freeLook() ? lookCurve.rates.back() / degreesPerCount() : aimCountsPerSecond()) * lastLookSeconds_;

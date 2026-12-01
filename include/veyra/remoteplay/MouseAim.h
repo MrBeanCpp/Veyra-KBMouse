@@ -15,6 +15,7 @@ class MouseAim {
 public:
     struct Reading { std::int16_t x{}, y{}; double rate{}; };
     struct Velocity { double x{}, y{}, gain{}; }; // counts per second before stop decay
+    enum class Motion { Aim, Look, Map };
 
     // The 100% baseline is 16 cm/s at the reference 1300 DPI. Other devices
     // can use the existing aim slider without changing their desktop DPI.
@@ -25,21 +26,36 @@ public:
         size_ = 0;
     }
 
-    void move(int dx, int dy, HostTime now, bool panning = false) {
+    void move(int dx, int dy, HostTime now, Motion motion = Motion::Aim) {
         if (!dx && !dy) return;
         std::lock_guard lock(mutex_);
         auto& last = reports_[head_];
         if (size_ && now < last.time) return;
         const HostTime gap = size_ ? now - last.time : 0;
+        const double along = dx * vx_ + dy * vy_;
+        // A single lateral count on a shallow bend must not discard the
+        // ongoing forward movement. Reset only on an opposing map heading.
+        const bool reversing = size_ && along < 0.0 && (motion != Motion::Map
+            || along < -.5 * std::hypot(double(dx), double(dy)) * std::hypot(vx_, vy_));
+        HostTime reversalPeriod = 0;
+        if (motion == Motion::Map && reversing && gap < end_
+            && std::abs(double(dx)) <= 1.0 && std::abs(double(dy)) <= 1.0) {
+            // Crossing the same sensor count on the way back can take only
+            // 1 ms even during a very slow drag. Retain cadence, never the
+            // previous direction. Subsequent reports supply their own periods.
+            const double interval = 1e7 * std::hypot(double(dx), double(dy)) / std::hypot(vx_, vy_);
+            reversalPeriod = static_cast<HostTime>(std::clamp(interval, double(ms), double(24 * ms)));
+        }
         // Forget a genuine pause. A reversal starts contributing on this
         // report, without averaging in the previous camera direction.
-        if (gap > 32 * ms || (size_ && dx * vx_ + dy * vy_ < 0.0)) size_ = 0;
+        if (gap > 32 * ms || reversing) size_ = 0;
         if (size_ && now / ms == last.time / ms) {
             last.x += dx;
             last.y += dy;
         } else {
             const bool single = std::abs(double(dx)) + std::abs(double(dy)) == 1.0;
-            const HostTime period = gap && gap <= 32 * ms ? std::max(ms, gap)
+            const auto measured = std::max(gap, reversalPeriod);
+            const HostTime period = measured && measured <= 32 * ms ? std::max(ms, measured)
                 : single ? frame : 4 * ms;
             head_ = (head_ + 1) % reports_.size();
             reports_[head_] = {now, period, double(dx), double(dy)};
@@ -64,7 +80,7 @@ public:
             hold_ = std::clamp(newest.period + 15 * ms / 10, 25 * ms / 10, 10 * ms);
             end_ = hold_ + 4 * ms;
         }
-        if (panning && std::hypot(newest.x, newest.y) <= 3.0) {
+        if (motion != Motion::Aim && std::hypot(newest.x, newest.y) <= 3.0) {
             // An integer count can take e.g. 8, 8 and 9 ms at constant
             // speed. Two equal gaps alone cannot predict the next deadline.
             HostTime longest = newest.period, shortest = newest.period;
@@ -80,18 +96,41 @@ public:
                 end_ = std::min(24 * ms, hold_ + std::min(longest - shortest, 2 * ms));
             }
         }
-        double x = 0, y = 0;
+        // At moderate map speeds, adjacent 6 ms slices may alternate
+        // mostly X and mostly Y counts on a smooth diagonal.
+        const auto history = motion == Motion::Map && size_ >= 6 && std::hypot(newest.x, newest.y) <= 2.0
+            ? std::max(window, 12 * ms) : window;
+        double x = 0, y = 0, olderX = 0, olderY = 0;
         HostTime covered = 0;
-        for (size_t i = 0; i < size_ && covered < window; ++i) {
+        for (size_t i = 0; i < size_ && covered < history; ++i) {
             const auto& r = reports_[(head_ + reports_.size() - i) % reports_.size()];
-            const auto span = std::min(window - covered, r.period);
-            const double weight = double(span) / r.period;
+            const auto span = std::min(history - covered, r.period);
+            const auto recent = std::clamp<HostTime>(window - covered, 0, span);
+            const double weight = double(recent) / r.period;
             x += r.x * weight;
             y += r.y * weight;
+            if (span > recent) {
+                const double olderWeight = double(span - recent) / r.period;
+                olderX += r.x * olderWeight;
+                olderY += r.y * olderWeight;
+            }
             covered += span;
         }
-        vx_ = x * 1e7 / covered;
-        vy_ = y * 1e7 / covered;
+        const auto recentTime = std::min(window, covered);
+        vx_ = x * 1e7 / recentTime;
+        vy_ = y * 1e7 / recentTime;
+        if (covered > recentTime) {
+            // Borrow the older slice only when headings agree. A sharp
+            // corner or a fast sweep keeps the original short response.
+            const double lengths = std::hypot(x, y) * std::hypot(olderX, olderY);
+            if (lengths > 0.0) {
+                const double cosine = (x * olderX + y * olderY) / lengths;
+                const double alignment = std::clamp((cosine - .85) / .12, 0.0, 1.0);
+                const double weight = alignment * std::clamp((1000.0 - std::hypot(vx_, vy_)) / 200.0, 0.0, 1.0);
+                vx_ = std::lerp(vx_, (x + olderX) * 1e7 / covered, weight);
+                vy_ = std::lerp(vy_, (y + olderY) * 1e7 / covered, weight);
+            }
+        }
     }
 
     Velocity velocity(HostTime now) const {

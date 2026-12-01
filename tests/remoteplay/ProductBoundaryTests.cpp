@@ -331,6 +331,58 @@ static void timestampedWalkAndMap() {
     std::cout << "RAW_WALK_MAP calibrated speed, menu input, mode and focus transitions passed\n";
 }
 
+static void mapDirectionChanges() {
+    using namespace remoteplay;
+    constexpr HostTime ms=10'000, start=10'000'000;
+    for (const bool diagonal : {false,true}) {
+        for (const int period : {4,8,16}) {
+            ui::Ps5KeyboardMouse mouse;
+            RemotePlaySessionSource session;
+            mouse.setMouseStartPercent(0);
+            mouse.lookCurve=ui::Ps5MouseDefaults::lookCurve;
+            mouse.beginRawMouse();
+            mouse.key('M',true);
+            mouse.key('M',false);
+            for (int n=0;n<100;++n) mouse.sample(.008);
+            int before=0;
+            for (int t=0;t<=160;t++) {
+                const auto stamp=start+t*ms;
+                // Each direction moves one count per period. The two reports
+                // either side of the turn are just 1 ms apart.
+                const int dx=t<96 ? int((t+1)%period==0) : -int((t-96)%period==0);
+                if (dx) mouse.mouseMove(dx,diagonal?dx:0,stamp);
+                if (t%8==0) {
+                    ui::Ps5KeyboardMouse::MouseMotion motion;
+                    const auto pad=mouse.sample(.008,&motion,stamp);
+                    session.queueControllerLocked(pad,0,&*motion.lookDelta,stamp);
+                }
+                if (t%4) continue;
+                const auto sent=session.takeControllerLocked(stamp);
+                if (t==92) before=sent.leftX;
+                if (t>=96 && (before<=0 || std::abs(int(sent.leftX)+before)>1
+                    || sent.leftY!=(diagonal?sent.leftX:0) || sent.rightX || sent.rightY))
+                    throw std::runtime_error("map reversal spiked, went neutral or lost its direction");
+            }
+        }
+    }
+    MouseAim bend;
+    for (int t=0;t<=24;t+=2)
+        bend.move(1,t==24?1:0,start+t*ms,MouseAim::Motion::Map);
+    bend.move(0,-1,start+25*ms,MouseAim::Motion::Map);
+    if (bend.velocity(start+25*ms).x<250)
+        throw std::runtime_error("lateral count on a shallow map turn erased forward movement");
+    MouseAim repeated;
+    for (int t=0;t<=64;t+=16) repeated.move(1,0,start+t*ms,MouseAim::Motion::Map);
+    for (int t=65;t<72;++t) {
+        const int sign=t%2?-1:1;
+        repeated.move(sign,0,start+t*ms,MouseAim::Motion::Map);
+        const auto velocity=repeated.velocity(start+t*ms);
+        if (std::abs(velocity.x-sign*62.5)>.01 || velocity.gain!=1.0)
+            throw std::runtime_error("successive one-count reversals invented a fast map drag");
+    }
+    std::cout << "MAP_TURNS cardinal/diagonal reversal and shallow bend passed\n";
+}
+
 static void mouseLookDispatch() {
     using Sender = remoteplay::MouseLookSender;
     using Pad = remoteplay::ControllerState;
@@ -1366,6 +1418,7 @@ int main(int argc,char** argv){
     veyra::source::RemotePlaySessionSourceTestAccess::mouseLookDispatch();
     veyra::source::RemotePlaySessionSourceTestAccess::timestampedMouseAim();
     veyra::source::RemotePlaySessionSourceTestAccess::timestampedWalkAndMap();
+    veyra::source::RemotePlaySessionSourceTestAccess::mapDirectionChanges();
     keyboardDialogueBindings();
     keyboardMapBindings();
     keyboardWheelSteps();
