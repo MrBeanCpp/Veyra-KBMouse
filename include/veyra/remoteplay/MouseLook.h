@@ -107,13 +107,21 @@ struct MouseLookDelta {
                                                         double releaseGain = 1.0) {
         const double speed = std::hypot(vx, vy);
         if (!speed || releaseGain <= 0.0) return {};
-        // Keep the map's existing fine placement, including its starting push.
         const double input = speed / 1800.0;
         constexpr double startStick = .23;
         constexpr double linearFrom = .55;
         const double t = std::min(input / linearFrom, 1.0);
         const double lift = startStick * (1.0 - t) * (1.0 - t) * (1.0 + 2.0 * t);
         double demand = input + lift;
+        // A single count every 12–24 ms is fine map placement. Keep a
+        // starting push, but give timing variations little leverage here.
+        // Rejoin the travel response with matching slopes at both ends.
+        constexpr double precisionEnd = 90.0, travelStart = 300.0; // counts/s
+        if (speed < travelStart) {
+            const double blend = std::max(0.0, (speed - precisionEnd) / (travelStart - precisionEnd));
+            const double fine = .195 + .40 * input;
+            demand = std::lerp(fine, demand, blend * blend * (3.0 - 2.0 * blend));
+        }
         // Blend into the saved walking response using a map-specific speed
         // range (counts/s). Do not interpret camera degrees as map distance.
         constexpr double fineEnd = 125.0, blendEnd = 500.0, fullSpeed = 1100.0;

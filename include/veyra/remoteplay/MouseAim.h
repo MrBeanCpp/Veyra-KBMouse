@@ -32,30 +32,35 @@ public:
         auto& last = reports_[head_];
         if (size_ && now < last.time) return;
         const HostTime gap = size_ ? now - last.time : 0;
+        // Neighboring mouse counts can be separated by a long gap during
+        // fine map placement. Only tiny reports qualify for the longer span.
+        const auto unitStep = [](double x, double y) { return std::abs(x) <= 1 && std::abs(y) <= 1; };
+        const bool fineMap = motion == Motion::Map && unitStep(dx,dy);
+        const HostTime gapLimit = fineMap && size_ && unitStep(last.x,last.y) ? 40 * ms : 32 * ms;
         const double along = dx * vx_ + dy * vy_;
         // A single lateral count on a shallow bend must not discard the
         // ongoing forward movement. Reset only on an opposing map heading.
         const bool reversing = size_ && along < 0.0 && (motion != Motion::Map
             || along < -.5 * std::hypot(double(dx), double(dy)) * std::hypot(vx_, vy_));
         HostTime reversalPeriod = 0;
-        if (motion == Motion::Map && reversing && gap < end_
-            && std::abs(double(dx)) <= 1.0 && std::abs(double(dy)) <= 1.0) {
+        const HostTime priorHold = hold_;
+        if (fineMap && reversing && gap < end_) {
             // Crossing the same sensor count on the way back can take only
             // 1 ms even during a very slow drag. Retain cadence, never the
             // previous direction. Subsequent reports supply their own periods.
             const double interval = 1e7 * std::hypot(double(dx), double(dy)) / std::hypot(vx_, vy_);
-            reversalPeriod = static_cast<HostTime>(std::clamp(interval, double(ms), double(24 * ms)));
+            reversalPeriod = static_cast<HostTime>(std::clamp(interval, double(ms), double(std::max(24 * ms, priorHold))));
         }
         // Forget a genuine pause. A reversal starts contributing on this
         // report, without averaging in the previous camera direction.
-        if (gap > 32 * ms || reversing) size_ = 0;
+        if (gap > gapLimit || reversing) size_ = 0;
         if (size_ && now / ms == last.time / ms) {
             last.x += dx;
             last.y += dy;
         } else {
             const bool single = std::abs(double(dx)) + std::abs(double(dy)) == 1.0;
             const auto measured = std::max(gap, reversalPeriod);
-            const HostTime period = measured && measured <= 32 * ms ? std::max(ms, measured)
+            const HostTime period = measured && measured <= gapLimit ? std::max(ms, measured)
                 : single ? frame : 4 * ms;
             head_ = (head_ + 1) % reports_.size();
             reports_[head_] = {now, period, double(dx), double(dy)};
@@ -84,16 +89,30 @@ public:
             // An integer count can take e.g. 8, 8 and 9 ms at constant
             // speed. Two equal gaps alone cannot predict the next deadline.
             HostTime longest = newest.period, shortest = newest.period;
+            bool fineSteps = fineMap && unitStep(newest.x,newest.y);
             for (size_t i = 1; i < std::min<size_t>(size_, 4); ++i) {
                 const auto& r = reports_[(head_ + reports_.size() - i) % reports_.size()];
                 longest = std::max(longest, r.period);
                 shortest = std::min(shortest, r.period);
+                fineSteps = fineSteps && unitStep(r.x,r.y);
             }
             if (longest >= 4 * ms) {
                 const auto pair = newest.period + previousPeriod;
                 window = std::clamp(pair >= 24 * ms ? pair : 3 * longest, 16 * ms, 48 * ms);
                 hold_ = std::min(24 * ms, longest + ms);
                 end_ = std::min(24 * ms, hold_ + std::min(longest - shortest, 2 * ms));
+                // A confirmed sparse map drag can have no new integer count
+                // for an entire 30 Hz frame. Bridge its measured spacing.
+                // A lone tap still uses the short, initial release.
+                const bool knownCadence = size_ >= 3 || reversalPeriod > 24 * ms
+                    || (size_ == 2 && previousPeriod > 24 * ms);
+                if (fineSteps && knownCadence && shortest >= 16 * ms && longest > 24 * ms) {
+                    window = pair;
+                    // A reversal starts a fresh direction history. Keep its
+                    // last observed deadline until two new gaps are available.
+                    const auto cadence = size_ <= 2 ? std::max(longest, priorHold) : longest;
+                    hold_ = end_ = std::min(cadence, gapLimit);
+                }
             }
         }
         // At moderate map speeds, adjacent 6 ms slices may alternate

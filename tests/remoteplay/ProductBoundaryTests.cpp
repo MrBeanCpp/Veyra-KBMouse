@@ -254,8 +254,9 @@ static void timestampedWalkAndMap() {
         }
         const double speed=1000.0/16.0;
         const double walkStick=mouse.lookCurve.deflection(.06*speed,0);
-        require(std::abs(low-32767*walkStick)<(map ? .02*32767 : 2) && high-low<=1,
-                "steady fine movement did not reach the walking micro-adjustment range");
+        if (map) require(low >= .205*32767 && high <= .215*32767, "slow map drag exceeded fine placement range");
+        else require(std::abs(low-32767*walkStick)<2, "steady walking response lost calibration");
+        require(high-low<=1, "steady fine movement varied with the send clock");
         mouse.mouseMove(-1,0,start+380*ms);
         auto pad=session.takeControllerLocked(start+380*ms);
         require((map ? pad.leftX : pad.rightX)<0, "reversal waited for a UI poll");
@@ -290,7 +291,7 @@ static void timestampedWalkAndMap() {
         mouse.mouseMove(direction,0);
         const auto pad=mouse.sample(.024);
         const double stick=direction*pad.leftX/32767.0;
-        require(stick>.22 && stick<.28 && !pad.leftY && !pad.rightX,"fine map pan lost its starting push");
+        require(stick>.20 && stick<.21 && !pad.leftY && !pad.rightX,"fine map pan outside precision range");
         require(!mouse.sample(.024).leftX,"stationary map retained its starting push");
     }
     const auto& look=ui::Ps5MouseDefaults::lookCurve;
@@ -309,6 +310,9 @@ static void timestampedWalkAndMap() {
     }
     const auto [x,y]=MouseLookDelta::mapPan(look,-30,40);
     require(x<0 && y>0 && std::abs(4*x+3*y)<=4,"map startup compensation changed diagonal direction");
+    const int slower=MouseLookDelta::mapPan(look,40,0).first;
+    const int faster=MouseLookDelta::mapPan(look,80,0).first;
+    require(faster>slower && faster-slower<.01*32767, "small speed changes disturb fine map placement");
     // Exercise both the UI-only path and the owner with two different F2
     // calibrations. Low-speed tests alone cannot catch a missing curve at
     // the mailbox because map micro-adjustments have an independent response.
@@ -380,6 +384,36 @@ static void mapDirectionChanges() {
         const auto velocity=repeated.velocity(start+t*ms);
         if (std::abs(velocity.x-sign*62.5)>.01 || velocity.gain!=1.0)
             throw std::runtime_error("successive one-count reversals invented a fast map drag");
+    }
+    // One-count reports 28–40 ms apart represent a continuous, very slow
+    // drag. The owner can send many times between those reports.
+    for (const auto [period,jitter] : {std::pair{32,0}, {32,4}, {40,0}, {40,4}}) {
+        MouseAim sparse;
+        int next=0, count=0, last=0;
+        for (int t=0;t<=400;++t) {
+            if (t==next) {
+                sparse.move(1,0,start+t*ms,MouseAim::Motion::Map);
+                last=t;
+                next+=period-(++count%2 ? jitter : 0);
+            }
+            if (t>=160) {
+                const auto v=sparse.velocity(start+t*ms);
+                const double expected=2000.0/(2*period-jitter);
+                if (v.gain!=1.0 || std::abs(v.x-expected)>.01 || v.y!=0)
+                    throw std::runtime_error("sparse map drag pulsed or changed speed between reports");
+            }
+        }
+        if (sparse.velocity(start+(last+period)*ms).gain!=0)
+            throw std::runtime_error("sparse map drag outlasted its measured cadence");
+        sparse.move(-1,0,start+(last+1)*ms,MouseAim::Motion::Map);
+        for (int t=1; t<=period; ++t) {
+            const auto v=sparse.velocity(start+(last+t)*ms);
+            if (v.x>=0 || v.gain!=1.0)
+                throw std::runtime_error("sparse map reversal lost the next report's deadline");
+        }
+        sparse.move(1,0,start+(last+72)*ms,MouseAim::Motion::Map);
+        if (sparse.velocity(start+(last+72)*ms).x<=0 || sparse.velocity(start+(last+92)*ms).gain!=0)
+            throw std::runtime_error("isolated map tap inherited the slow drag's direction or release");
     }
     std::cout << "MAP_TURNS cardinal/diagonal reversal and shallow bend passed\n";
 }
