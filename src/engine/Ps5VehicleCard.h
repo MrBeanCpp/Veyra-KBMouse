@@ -13,6 +13,24 @@ inline ps5prompts::Rect region(int width, int height) {
     return {left, height * 65 / 100, width * 14 / 100, height / 5};
 }
 
+// The low-fuel pump flashes red. Its gauge has only a short arc at the top.
+inline bool hasLowFuelColors(ps5prompts::GrayRegion image, int engine, int fuel, int y,
+                             int side, int rim, int ring) {
+    if (!image.color) return false;
+    const auto pixel = [&](int x, int row) {
+        return image.color + std::size_t(row) * image.colorPitch + x * 4;
+    };
+    const int red = image.bgra ? 2 : 0, blue = 2 - red;
+    const auto redness = [&](int x, int row) {
+        const auto* c = pixel(x, row);
+        return c[red] - std::max(c[1], c[blue]);
+    };
+    const auto* motor = pixel(engine, y);
+    return motor[1] - std::max(motor[red], motor[blue]) >= 24 &&
+           redness(fuel-side, y+side) >= 32 && redness(fuel+side, y-rim) < 20 &&
+           redness(fuel+side, y-ring) >= 32;
+}
+
 inline bool matches(ps5prompts::GrayRegion image, int frameHeight) {
     const double scale = frameHeight / 1440.;
     const auto px = [scale](int v) { return int(std::lround(v * scale)); };
@@ -37,7 +55,7 @@ inline bool matches(ps5prompts::GrayRegion image, int frameHeight) {
             if (engine < top[x]+18 || engine < bottom[x]+18 || engine < row[x-rim]+18 ||
                 engine < row[x+rim]+18 || std::abs(engine-lower[x]) > 22) continue;
             const int pump = lower[fuel-side];
-            if (std::abs(engine-pump) > 22 || pump < upper[fuel-side]+15 ||
+            if (pump < upper[fuel-side]+15 ||
                 pump < top[fuel]+18 || pump < bottom[fuel]+18 ||
                 pump < row[fuel-rim]+18 || pump < row[fuel+rim]+18) continue;
             // The two circular wells have the same flat field all around the
@@ -58,7 +76,8 @@ inline bool matches(ps5prompts::GrayRegion image, int frameHeight) {
             const int a = x-leftBand, b = x+rightBand;
             if (std::abs(row[a]-row[b]) > 24 || std::abs(row[a]-top[a]) > 12 ||
                 std::abs(row[b]-bottom[b]) > 12) continue;
-            if (std::max(row[a]-header[a], row[a+rim]-header[a+rim]) >= 6 &&
+            const bool sameIntensity = std::abs(engine-pump) <= 22;
+            if (sameIntensity && std::max(row[a]-header[a], row[a+rim]-header[a+rim]) >= 6 &&
                 std::max(row[b]-header[b], row[b-rim]-header[b-rim]) >= 6)
                 return true;
             // At night the header and footer can blend together. The illuminated
@@ -78,7 +97,9 @@ inline bool matches(ps5prompts::GrayRegion image, int frameHeight) {
                 }
                 return hits >= 2;
             };
-            if (hasRing(x) && hasRing(fuel)) return true;
+            if (!hasRing(x)) continue;
+            if ((sameIntensity && hasRing(fuel)) || hasLowFuelColors(image, x, fuel, y, side, rim, ring))
+                return true;
         }
     }
     return false;
