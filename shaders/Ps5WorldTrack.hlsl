@@ -14,6 +14,16 @@ groupshared uint runnerScore;
 groupshared int2 winner;
 groupshared uint winnerScore;
 float luma(int2 p) { return dot(frame.Load(int3(p,0)).rgb, float3(.299,.587,.114)); }
+bool neutralFace(int2 c, int d) {
+    int a=(int)round(.34*d), b=(int)round(.14*d);
+    uint neutral=0;
+    [unroll] for (uint i=0;i<8;++i) {
+        int2 off=(i&4 ? int2(a,b) : int2(b,a))*int2(i&1 ? 1 : -1,i&2 ? 1 : -1);
+        float3 rgb=frame.Load(int3(c+off,0)).rgb;
+        neutral+=max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b))<=12.01/255.;
+    }
+    return neutral>=3;
+}
 float shopChroma(int2 c, int2 axis, int d, float radiusFraction) {
     float3 rgb=frame.Load(int3(c+axis*(int)round(d*radiusFraction),0)).rgb;
     return min(rgb.g,rgb.b)-rgb.r;
@@ -247,8 +257,9 @@ bool locateFace(int2 center, int d, out float3 face) {
         face.z=width;
         return true;
     }
-    if (!hasButtonFace(center,d)) return false;
     if (!fitCorners(center,d,face)) return false;
+    // A growing prompt can have a larger paper disk than the last CPU sample.
+    if (!hasButtonFace(int2(floor(face.xy)),(int)round(face.z)) && !hasButtonFace(center,d)) return false;
     float4 edges=axisCrossings(face);
     float2 origin=floor(face.xy)+.5;
     if (all(edges.xy>0)) face.x=origin.x+.5*(edges.y-edges.x);
@@ -313,12 +324,16 @@ void main(uint3 tid:SV_GroupThreadID,uint lane:SV_GroupIndex) {
         bool verified=score<8800;
         if (!verified && distinct && score<14400 && length(float2(center-int2(seed)))<diameter*.85)
             verified=hasStrokes(center,diameter);
-        if(verified && distinct) {
+        if(distinct && (verified || (!shoulder && score<14400))) {
             float3 face;
-            if(locateFace(center,diameter,face) && (shoulder || !hasShopRing(center,diameter))) {
-                found=float4(face,1);
-                // Ink and paper are sampled against the signature that identified them.
-                storeAppearance(center,diameter);
+            if(locateFace(center,diameter,face)) {
+                int2 fitted=int2(floor(face.xy));
+                int size=(int)round(face.z);
+                if ((verified || matchAt(fitted,size)<8800./65535.) && neutralFace(fitted,size) &&
+                    (shoulder || !hasShopRing(fitted,size))) {
+                    found=float4(face,1);
+                    storeAppearance(fitted,size);
+                }
             }
         }
         matches[uint2(index,0)]=found;

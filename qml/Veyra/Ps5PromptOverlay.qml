@@ -29,15 +29,26 @@ Item {
     function sync() {
         if (!bridge) return
         bridge.setPs5PromptRecognition(active)
-        if (!active) hints = []
+        if (!active) {
+            menuGap.stop()
+            expiry.stop()
+            hints = []
+        }
     }
     onActiveChanged: sync()
     Component.onCompleted: sync()
 
-    function refresh() {
+    function refresh(allowMenuGap = false) {
         if (!active || !bridge) return
         const dpr = overlay.Screen.devicePixelRatio
         const next = overlay.bridge.ps5PromptLabels(overlay.width * dpr, overlay.height * dpr)
+        // The entire fixed menu can miss one observation during a map pan.
+        // Only bridge an empty update. A changed row or binding takes effect immediately.
+        if (allowMenuGap && !next.length && hints.length > 1) {
+            if (!menuGap.running) menuGap.start()
+            return
+        }
+        menuGap.stop()
         if (next.length) expiry.restart()
         else expiry.stop()
         // Keep delegates and their native-video cutouts still when only the video changed.
@@ -54,12 +65,17 @@ Item {
     Connections {
         target: overlay.bridge
         enabled: overlay.active
-        function onPs5PromptFrame() { overlay.refresh() }
+        function onPs5PromptFrame() { overlay.refresh(true) }
         function onPs5KeyboardMouseChanged() { overlay.refresh() }
     }
     Timer {
         id: expiry
-        interval: 130
+        interval: overlay.hints.length > 1 ? 200 : 130
+        onTriggered: overlay.hints = []
+    }
+    Timer {
+        id: menuGap
+        interval: 80
         onTriggered: overlay.hints = []
     }
 

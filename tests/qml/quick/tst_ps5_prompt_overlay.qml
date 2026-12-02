@@ -23,6 +23,27 @@ Item {
     TestCase {
         name: "Ps5PromptOverlay"
         when: windowShown
+        function test_mapMenuSurvivesOneEmptyUpdate() {
+            layer.active = true
+            const rows = ["Ctrl","C","Space","T","Backspace"].map((key,i) =>
+                ({key, x: .97, y: .55+i*.07, pad: .03}))
+            feed.rows = rows
+            feed.ps5PromptFrame()
+            feed.rows = []
+            feed.ps5PromptFrame()
+            compare(layer.hints.length, 5)
+            feed.rows = rows
+            feed.ps5PromptFrame()
+            wait(90)
+            compare(layer.hints.length, 5)
+            feed.rows = rows.slice(2)
+            feed.ps5PromptFrame()
+            compare(layer.hints.length, 3)
+            feed.rows = []
+            feed.ps5PromptFrame()
+            tryCompare(layer, "hints", [], 250)
+            layer.active = false
+        }
         function test_heldDrinkMenuReordersRows() {
             const row = (key, y) => ({key, x: .4, y, pad: .10, faceRgb: 0xf5f5f5,
                                        shoulder: key !== "Backspace"})

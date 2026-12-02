@@ -27,6 +27,22 @@ bool roundAction(Button button) {
            button == Button::Cross || button == Button::Circle;
 }
 
+// Sample the unprinted face on both sides of each quadrant. Disabled and
+// partly shaded buttons retain neutral paint, even when the scene is colored.
+bool neutralFace(GrayRegion image, const Hint& hint, int w, int h) {
+    if (!image.color || directions(hint.button)) return true;
+    const int cx = std::lround(hint.x*w) - image.rect.x, cy = std::lround(hint.y*h) - image.rect.y;
+    const int outer = std::lround(.34f*hint.diameter*h), inner = std::lround(.14f*hint.diameter*h);
+    if (cx < outer || cy < outer || cx+outer >= image.rect.width || cy+outer >= image.rect.height) return false;
+    int neutral = 0;
+    for (auto [dx,dy] : {std::pair{outer,inner}, {inner,outer}})
+        for (int sx : {-1,1}) for (int sy : {-1,1}) {
+            const auto* p = image.color + (cy+sy*dy)*image.colorPitch + 4*(cx+sx*dx);
+            neutral += std::max({p[0],p[1],p[2]}) - std::min({p[0],p[1],p[2]}) <= 12;
+        }
+    return neutral >= 3;
+}
+
 // The shop POI encloses its basket with turquoise arcs. Compare each arc to
 // both sides of its rim so a button against a uniformly tinted wall still passes.
 bool hasShopRing(GrayRegion image, int x, int y, int d) {
@@ -529,11 +545,27 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                               : 0;
         // Separate face exposures in one component pass. A single low cutoff
         // would join a bright trigger plate to its darker progress ring.
-        const int bright = world ? 134 : 156;
-        for (int x = first; x < nx; ++x) {
-            const int light = src[x * step];
-            dst[x] = dimCutoff ? light >= dimCutoff :
-                world ? uint8_t((light >= 60) + (light >= bright)) : light >= bright;
+        if (dimCutoff) {
+            // Keep disabled gray faces separate from the map underneath without another scan.
+            const int low = !world && dimCutoff == 112 ? 85 : dimCutoff;
+            for (int x = first; x < nx; ++x) {
+                const int light = src[x*step];
+                dst[x] = light >= dimCutoff ? 1 : 2*(light >= low);
+            }
+        } else if (world) {
+            for (int x = 0; x < nx; ++x) {
+                const int light = src[x*step];
+                dst[x] = (light >= 60) + (light >= 134);
+            }
+        } else {
+            for (int x = first; x < nx; ++x) dst[x] = src[x*step] >= 156;
+            if (!tutorial && image.rect.y + y*step >= .915f*h) {
+                // The character-selector bumper is left of the normal menu column.
+                const int left = std::clamp((int(.84f*w)-image.rect.x)/step,0,nx);
+                const int right = std::clamp((int(.94f*w)-image.rect.x)/step,0,nx);
+                for (int x = left; x < right; ++x)
+                    if (!dst[x] && src[x*step] >= 65) dst[x] = 2;
+            }
         }
     }
     const int unit = std::max(10, int(std::lround(h * .025)));
@@ -554,7 +586,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
             }
         }
         bool fittedBumper = false;
-        if (!world && !pair && x > .94f && box.h < .93f*box.w && step > 1 &&
+        if (!world && !tutorial && !pair && box.h < .93f*box.w && step > 1 &&
             box.x >= step && box.y >= step && box.x+box.w+step <= image.rect.width &&
             box.y+box.h+step <= image.rect.height) {
             const Box plate = bumperPlate(image,box,step);
@@ -579,6 +611,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
         }
         if ((roundAction(button) || (world && button == Button::R3)) &&
             !verifyRoundFace(image,hint,w,h,fromInterior && !world && unit <= 24 ? unit : 0)) return;
+        if (!neutralFace(image,hint,w,h)) return;
         for (unsigned i = 0; i < result.count; ++i) {
             auto &existing = result.items[i];
             if (!samePosition(hint, existing)) continue;
@@ -635,6 +668,8 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                     std::min((r - l + 1) * step, image.rect.width - (l - 1) * step),
                     std::min((b - t + 1) * step, image.rect.height - (t - 1) * step)};
             if (l == 1 || t == 1 || r == nx || b == ny || std::max(box.w, box.h) > unit * 1.8f) continue;
+            if (!world && !dimCutoff && band==2 &&
+                (box.w < unit*.73f || box.h < unit*.58f || box.h >= .90f*box.w)) continue;
             // The enclosed paper proposes a center. Check its glyph and the
             // surrounding disk before accepting it as a button.
             if (((world && !dimCutoff) || (!world && dimCutoff)) && band == 1 &&
@@ -862,6 +897,7 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h, GrayRe
                 std::lround(hint.y*h)-region.rect.y, std::lround(hint.diameter*h))) continue;
         if ((roundAction(hint.button) || (hint.floating && hint.button == Button::R3)) &&
             !verifyRoundFace(region,hint,w,h)) continue;
+        if (!neutralFace(region,hint,w,h)) continue;
         if (std::any_of(result.items.begin(), result.items.begin() + result.count,
                         [&](const Hint &other) { return samePosition(other, hint); }))
             continue;
