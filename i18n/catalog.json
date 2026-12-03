@@ -1041,19 +1041,6 @@
    "ru": "%1 Закрыть"
   },
   {
-   "zh": "%1 已用于 %2。",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "%1 已用於 %2。",
-   "en": "%1 is already assigned to %2.",
-   "ja": "%1 は既に %2 に割り当てられています。",
-   "ko": "%1 키는 이미 %2에 할당되어 있습니다.",
-   "es": "%1 ya está asignada a %2.",
-   "fr": "%1 est déjà attribué à %2.",
-   "de": "%1 ist bereits %2 zugewiesen.",
-   "pt-BR": "%1 já está atribuído a %2.",
-   "ru": "%1 уже назначено на %2."
-  },
-  {
    "zh": "%1 已用于其他操作",
    "src": "src/ui/bridge/Preferences.cpp",
    "zh-TW": "%1 已用於其他操作",
@@ -1078,19 +1065,6 @@
    "de": "%1 ist für eine feste Funktion reserviert",
    "pt-BR": "%1 está reservado para uma função fixa",
    "ru": "%1 зарезервировано для фиксированной функции"
-  },
-  {
-   "zh": "%1 开镜 · %2×",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "%1 瞄準 · %2×",
-   "en": "%1 Aim down sights · %2×",
-   "ja": "%1 エイム · %2×",
-   "ko": "%1 조준 · %2×",
-   "es": "%1 Apuntar · %2×",
-   "fr": "%1 Viser · %2×",
-   "de": "%1 Zielen · %2×",
-   "pt-BR": "%1 Mirar · %2×",
-   "ru": "%1 Прицеливание · %2×"
   },
   {
    "zh": "%1 最多 %2 个",
@@ -1169,19 +1143,6 @@
    "de": "%1 Posten",
    "pt-BR": "%1 itens",
    "ru": "%1 Пункты"
-  },
-  {
-   "zh": "%1，主键 %2，备用键 %3",
-   "src": "qml/BindingRow.qml",
-   "zh-TW": "%1，主按鍵 %2，備用按鍵 %3",
-   "en": "%1, primary %2, alternate %3",
-   "ja": "%1、メインキー %2、代替キー %3",
-   "ko": "%1, 기본 키 %2, 보조 키 %3",
-   "es": "%1, tecla principal %2, alternativa %3",
-   "fr": "%1, touche principale %2, touche secondaire %3",
-   "de": "%1, Haupttaste %2, Zusatztaste %3",
-   "pt-BR": "%1, tecla principal %2, alternativa %3",
-   "ru": "%1, основная клавиша %2, дополнительная %3"
   },
   {
    "zh": "(未命名设备)",
@@ -6982,19 +6943,6 @@
    "ru": "Консоль Xbox"
   },
   {
-   "zh": "Xbox 原生键鼠（实验）",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "Xbox 原生鍵鼠（實驗）",
-   "en": "Xbox native keyboard & mouse (experimental)",
-   "ja": "Xbox のネイティブキーボード・マウス（試験的）",
-   "ko": "Xbox 기본 키보드 및 마우스 입력(실험적)",
-   "es": "Teclado y ratón nativos de Xbox (experimental)",
-   "fr": "Clavier et souris natifs Xbox (expérimental)",
-   "de": "Native Tastatur und Maus für Xbox (experimentell)",
-   "pt-BR": "Teclado e mouse nativos do Xbox (experimental)",
-   "ru": "Нативный ввод с клавиатуры и мыши Xbox (экспериментально)"
-  },
-  {
    "zh": "Xbox 已重新连接",
    "src": "src/engine/EngineController.cpp",
    "zh-TW": "Xbox 已重新連接",
@@ -8516,19 +8464,6 @@
    "ru": "Связь с хозяином была потеряна."
   },
   {
-   "zh": "与鼠标驱动的档位填同一个值。想调快慢，请调灵敏度。",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "填寫與滑鼠驅動程式相同的 DPI。要調整快慢，請調整靈敏度。",
-   "en": "Match the DPI set in your mouse driver. Use sensitivity to change aim speed.",
-   "ja": "マウスドライバーと同じ DPI を入力します。照準速度は感度で調整します。",
-   "ko": "마우스 드라이버와 동일한 DPI를 입력하세요. 조준 속도는 감도로 조절합니다.",
-   "es": "Usa el mismo DPI que en el controlador del ratón. Ajusta la sensibilidad para cambiar la velocidad de apuntado.",
-   "fr": "Saisissez le même DPI que dans le pilote de la souris. Réglez la sensibilité pour changer la vitesse de visée.",
-   "de": "DPI wie im Maustreiber einstellen. Das Zieltempo lässt sich über die Empfindlichkeit anpassen.",
-   "pt-BR": "Use o mesmo DPI do driver do mouse. Ajuste a sensibilidade para mudar a velocidade da mira.",
-   "ru": "Укажите DPI из драйвера мыши. Скорость прицеливания меняется чувствительностью."
-  },
-  {
    "zh": "专业模式",
    "src": "qml/SettingsPage.qml",
    "zh-TW": "專業模式",
@@ -9790,32 +9725,6 @@
    "ru": "По пути программы находится файл неподходящего типа. Восстановите Veyra официальным установщиком."
   },
   {
-   "zh": "主键",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "主按鍵",
-   "en": "Primary",
-   "ja": "メインキー",
-   "ko": "기본 키",
-   "es": "Principal",
-   "fr": "Principale",
-   "de": "Haupttaste",
-   "pt-BR": "Principal",
-   "ru": "Основная"
-  },
-  {
-   "zh": "主键／备用键",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "主按鍵／備用按鍵",
-   "en": "Primary / alternate",
-   "ja": "メイン／代替キー",
-   "ko": "기본 키／보조 키",
-   "es": "Principal / alternativa",
-   "fr": "Principale / secondaire",
-   "de": "Haupt- / Zusatztaste",
-   "pt-BR": "Principal / alternativa",
-   "ru": "Основная / дополнительная"
-  },
-  {
    "zh": "举个例子。游戏原帧是 `ABCDEFG`，采到的可能是 `AABBCCDDEEFFGG`。相同的两张图之间补不出新的运动。在「补帧」里选 **60→30** 或 **自动去除**，让补帧从 `A→B→C` 这样的不同画面开始。锁 30 帧可先试 60→30，帧率经常变化就对照自动去除和实际内容帧率。",
    "src": "qml/CaptureGuideDialog.qml",
    "zh-TW": "舉個例子。遊戲原幀是 `ABCDEFG`，擷取到的可能是 `AABBCCDDEEFFGG`。相同畫面之間沒有新的動作可以補。在「補幀」裡選 **60→30** 或 **自動去除**，讓補幀從 `A→B→C` 這樣不同的畫面開始。鎖 30 幀可先試 60→30，幀率常變就對照自動去除和實際內容幀率。",
@@ -9827,19 +9736,6 @@
    "de": "Schickt das Spiel `ABCDEFG`, kann die Karte `AABBCCDDEEFFGG` liefern. Zwei identische Bilder liefern keine neue Bewegung. Wähle unter Zwischenbilder **60→30** oder **Automatisch entfernen**, damit verschiedene Bilder wie `A→B→C` verwendet werden. Bei festen 30 FPS probiere zuerst 60→30. Bei schwankender Bildrate vergleiche das automatische Entfernen mit der tatsächlichen Bildrate des Spiels.",
    "pt-BR": "O jogo pode enviar `ABCDEFG` e a captura entregar `AABBCCDDEEFFGG`. Dois quadros idênticos não têm movimento novo. Em Interpolação, selecione **60→30** ou **Remoção automática** para usar quadros diferentes como `A→B→C`. Em um jogo travado a 30 FPS, comece com 60→30. Se variar muito, compare a remoção automática com a taxa de quadros real do jogo.",
    "ru": "Допустим, игра выдаёт `ABCDEFG`, а захват — `AABBCCDDEEFFGG`. Две одинаковые картинки не содержат нового движения. В разделе «Интерполяция» выберите **60→30** или **Автоматическое удаление**, чтобы использовать разные кадры вроде `A→B→C`. При фиксированных 30 FPS начните с 60→30. Если частота скачет, сравните автоматическое удаление с фактической частотой кадров игры."
-  },
-  {
-   "zh": "也可以直接点击画面",
-   "src": "qml/ControllerPanelWindow.qml",
-   "zh-TW": "也可以直接點擊畫面",
-   "en": "You can also click the picture",
-   "ja": "映像をクリックしても開始できます",
-   "ko": "화면을 클릭해도 됩니다",
-   "es": "También puedes hacer clic en la imagen",
-   "fr": "Vous pouvez aussi cliquer sur l’image",
-   "de": "Sie können auch ins Bild klicken",
-   "pt-BR": "Você também pode clicar na imagem",
-   "ru": "Можно также щёлкнуть по изображению"
   },
   {
    "zh": "二次处理比例",
@@ -9866,19 +9762,6 @@
    "de": "5-Band-Neural-Tiefen-Equalizer",
    "pt-BR": "Equalizador Neural de Profundidade (5 bandas)",
    "ru": "5-полосный нейроэквалайзер глубины"
-  },
-  {
-   "zh": "交互",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "互動",
-   "en": "Interaction",
-   "ja": "操作",
-   "ko": "상호작용",
-   "es": "Interacción",
-   "fr": "Interaction",
-   "de": "Interaktion",
-   "pt-BR": "Interação",
-   "ru": "Взаимодействие"
   },
   {
    "zh": "交流群",
@@ -10193,19 +10076,6 @@
    "ru": "Только сжатый формат"
   },
   {
-   "zh": "仅开镜",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "僅開鏡",
-   "en": "While aiming",
-   "ja": "照準時のみ",
-   "ko": "조준 중에만",
-   "es": "Solo al apuntar",
-   "fr": "En visée",
-   "de": "Beim Zielen",
-   "pt-BR": "Somente ao mirar",
-   "ru": "При прицеливании"
-  },
-  {
    "zh": "仅接受驱动尺寸范围与步进支持的值；连接时核对实际格式",
    "src": "qml/CaptureSourceDialog.qml",
    "zh-TW": "僅接受驅動尺寸範圍與步進支援的值；連線時核對實際格式",
@@ -10269,19 +10139,6 @@
    "de": "Clear Playlist; Dateien auf der Festplatte aufbewahren",
    "pt-BR": "Limpar a lista de reprodução; manter os ficheiros no disco",
    "ru": "Чистый плейлист; сохраняйте файлы на диске"
-  },
-  {
-   "zh": "仅用于 Xbox",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "僅用於 Xbox",
-   "en": "Xbox only",
-   "ja": "Xbox 専用",
-   "ko": "Xbox 전용",
-   "es": "Solo Xbox",
-   "fr": "Xbox uniquement",
-   "de": "Nur Xbox",
-   "pt-BR": "Apenas Xbox",
-   "ru": "Только Xbox"
   },
   {
    "zh": "仅皮肤",
@@ -10583,19 +10440,6 @@
    "ru": "Низкая задержка: сначала NR, затем SR"
   },
   {
-   "zh": "低延迟模式 · 补帧暂停",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "低延遲模式 · 補幀暫停",
-   "en": "Low latency · Frame generation paused",
-   "ja": "低遅延モード · フレーム生成を一時停止",
-   "ko": "저지연 모드 · 프레임 생성 일시 정지",
-   "es": "Baja latencia · Generación de fotogramas en pausa",
-   "fr": "Faible latence · Génération d’images en pause",
-   "de": "Niedrige Latenz · Frame-Generierung pausiert",
-   "pt-BR": "Baixa latência · Geração de quadros pausada",
-   "ru": "Низкая задержка · Генерация кадров приостановлена"
-  },
-  {
    "zh": "低延迟竞技采集",
    "src": "src/ui/bridge/Chain.cpp",
    "zh-TW": "低延遲競技採集",
@@ -10711,19 +10555,6 @@
    "de": "Residual-Ebenen nutzen das Delta der vorgeschalteten echten NR-Ebene. Stelle die Schutzwerte dort ein.",
    "pt-BR": "Camadas residuais reutilizam a variação da camada NR real anterior. Ajuste as proteções nessa camada.",
    "ru": "Остаточные слои используют дельту реального NR-слоя выше. Настраивайте защиту от искажений в том слое."
-  },
-  {
-   "zh": "低死区 FPS",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "低死區 FPS",
-   "en": "Low-deadzone FPS",
-   "ja": "FPS・低デッドゾーン",
-   "ko": "낮은 데드존 FPS",
-   "es": "FPS con zona muerta baja",
-   "fr": "FPS à faible zone morte",
-   "de": "FPS mit kleiner Totzone",
-   "pt-BR": "FPS com zona morta baixa",
-   "ru": "FPS с малой мёртвой зоной"
   },
   {
    "zh": "低负载",
@@ -10880,32 +10711,6 @@
    "de": "Bewegungsdaten für temporale DLSS / FSR / XeSS-Rekonstruktion",
    "pt-BR": "Dados de movimento para reconstrução temporal DLSS / FSR / XeSS",
    "ru": "Данные о движении для временного масштабирования DLSS / FSR / XeSS"
-  },
-  {
-   "zh": "侧1",
-   "src": "qml/KeyCap.qml",
-   "zh-TW": "側1",
-   "en": "X1",
-   "ja": "側面1",
-   "ko": "측면 1",
-   "es": "X1",
-   "fr": "X1",
-   "de": "X1",
-   "pt-BR": "X1",
-   "ru": "Бок. 1"
-  },
-  {
-   "zh": "侧2",
-   "src": "qml/KeyCap.qml",
-   "zh-TW": "側2",
-   "en": "X2",
-   "ja": "側面2",
-   "ko": "측면 2",
-   "es": "X2",
-   "fr": "X2",
-   "de": "X2",
-   "pt-BR": "X2",
-   "ru": "Бок. 2"
   },
   {
    "zh": "保存",
@@ -12391,19 +12196,6 @@
    "ru": "При вылете такой путь вообще не существует: нулевая стоимость"
   },
   {
-   "zh": "关闭本面板",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "關閉此面板",
-   "en": "Close this panel",
-   "ja": "このパネルを閉じる",
-   "ko": "이 패널 닫기",
-   "es": "Cerrar este panel",
-   "fr": "Fermer ce panneau",
-   "de": "Dieses Fenster schließen",
-   "pt-BR": "Fechar este painel",
-   "ru": "Закрыть панель"
-  },
-  {
    "zh": "关闭窗口",
    "src": "qml/ControllerPanelWindow.qml",
    "zh-TW": "關閉視窗",
@@ -13171,19 +12963,6 @@
    "ru": "Присоединиться к частям не удалось ({} ошибка {})"
   },
   {
-   "zh": "分段转向",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "分段轉向",
-   "en": "Progressive steering",
-   "ja": "段階式ステアリング",
-   "ko": "점진적 조향",
-   "es": "Giro progresivo",
-   "fr": "Direction progressive",
-   "de": "Progressive Lenkung",
-   "pt-BR": "Direção progressiva",
-   "ru": "Плавное нарастание поворота"
-  },
-  {
    "zh": "分离中间调",
    "src": "src/ui/bridge/Colour.cpp",
    "zh-TW": "分離中間調",
@@ -13314,19 +13093,6 @@
    "ru": "Выделить преобразованный подзаголовок"
   },
   {
-   "zh": "切到%1",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "切換至%1",
-   "en": "Switch to %1",
-   "ja": "%1 に切り替え",
-   "ko": "%1 모드로 전환",
-   "es": "Cambiar a %1",
-   "fr": "Passer à %1",
-   "de": "Zu %1 wechseln",
-   "pt-BR": "Mudar para %1",
-   "ru": "Перейти в режим «%1»"
-  },
-  {
    "zh": "切到「补帧」，在这里选算法、倍率和档位。倍率决定每组原始画面之间生成多少帧。",
    "src": "qml/OnboardingGuide.qml",
    "zh-TW": "切換到「補幀」，在這裡選擇演算法、倍率和品質。倍率決定兩張原始畫面之間會生成多少幀。",
@@ -13338,19 +13104,6 @@
    "de": "Wähle unter Zwischenbilder den Algorithmus, Multiplikator und die Qualität. Der Multiplikator legt fest, wie viele Bilder zwischen den Originalbildern erzeugt werden.",
    "pt-BR": "Em Interpolação, escolha o algoritmo, o multiplicador e a qualidade. O multiplicador determina quantos quadros são gerados entre os originais.",
    "ru": "В разделе «Интерполяция» выберите алгоритм, множитель и качество. Множитель определяет число кадров, создаваемых между исходными."
-  },
-  {
-   "zh": "切回%1",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "切回%1",
-   "en": "Return to %1",
-   "ja": "%1 に戻る",
-   "ko": "%1 모드로 돌아가기",
-   "es": "Volver a %1",
-   "fr": "Revenir à %1",
-   "de": "Zurück zu %1",
-   "pt-BR": "Voltar para %1",
-   "ru": "Вернуться в режим «%1»"
   },
   {
    "zh": "切回列表模式",
@@ -13548,45 +13301,6 @@
    "ru": "Переключить стиль модели (0 Естественный · 1 Кино · 2 Яркий)"
   },
   {
-   "zh": "切换模式",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "切換模式",
-   "en": "Toggle on press",
-   "ja": "押すたびに切替",
-   "ko": "누를 때 전환",
-   "es": "Alternar al pulsar",
-   "fr": "Basculer à chaque pression",
-   "de": "Bei Tastendruck umschalten",
-   "pt-BR": "Alternar ao pressionar",
-   "ru": "Переключать нажатием"
-  },
-  {
-   "zh": "切换步行/驾驶",
-   "src": "qml/ControllerConnectionPage.qml",
-   "zh-TW": "切換步行／駕駛",
-   "en": "Switch between on foot and driving",
-   "ja": "徒歩／運転を切り替え",
-   "ko": "도보/운전 전환",
-   "es": "Cambiar entre a pie y al volante",
-   "fr": "Basculer entre marche et conduite",
-   "de": "Zwischen Fußgänger und Fahren wechseln",
-   "pt-BR": "Alternar entre a pé e dirigindo",
-   "ru": "Переключить режим пешком / в машине"
-  },
-  {
-   "zh": "切换步行／驾驶",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "切換步行／駕駛",
-   "en": "Switch on-foot / driving",
-   "ja": "徒歩・運転を切り替え",
-   "ko": "도보·운전 전환",
-   "es": "Alternar entre a pie y conducción",
-   "fr": "Basculer entre marche et conduite",
-   "de": "Zwischen Laufen und Fahren wechseln",
-   "pt-BR": "Alternar entre a pé e direção",
-   "ru": "Переключить ходьбу и вождение"
-  },
-  {
    "zh": "切换画质预设",
    "src": "qml/CineBar.qml",
    "zh-TW": "切換畫質預設",
@@ -13743,19 +13457,6 @@
    "ru": "Создать выходной трек"
   },
   {
-   "zh": "创建键",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "建立鍵",
-   "en": "Create button",
-   "ja": "クリエイトボタン",
-   "ko": "만들기 버튼",
-   "es": "Botón Crear",
-   "fr": "Touche Créer",
-   "de": "Create-Taste",
-   "pt-BR": "Botão Criar",
-   "ru": "Кнопка Create"
-  },
-  {
    "zh": "初始化失败；详细原因见诊断日志",
    "src": "include/veyra/engine/BackendRecovery.h",
    "zh-TW": "初始化失敗；詳細原因見診斷日誌",
@@ -13767,19 +13468,6 @@
    "de": "Initialisierung fehlgeschlagen; siehe Diagnoseprotokoll für Details",
    "pt-BR": "A inicialização falhou; veja o log diagnóstico para detalhes",
    "ru": "Инициализация не удалась; см. диагностический журнал для деталей"
-  },
-  {
-   "zh": "初始转向",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "初始轉向",
-   "en": "Initial steering",
-   "ja": "ステアリングの初期量",
-   "ko": "초기 조향",
-   "es": "Giro inicial",
-   "fr": "Braquage initial",
-   "de": "Anfänglicher Lenkeinschlag",
-   "pt-BR": "Esterço inicial",
-   "ru": "Начальный поворот руля"
   },
   {
    "zh": "删除",
@@ -13819,32 +13507,6 @@
    "de": "Löschen fehlgeschlagen; Ordnerberechtigungen überprüfen.",
    "pt-BR": "A remoção falhou; verifique as permissões da pasta.",
    "ru": "Удаление не удалось; проверьте разрешения папок."
-  },
-  {
-   "zh": "删除档案",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "刪除設定檔",
-   "en": "Delete profile",
-   "ja": "プロファイルを削除",
-   "ko": "프로필 삭제",
-   "es": "Eliminar perfil",
-   "fr": "Supprimer le profil",
-   "de": "Profil löschen",
-   "pt-BR": "Excluir perfil",
-   "ru": "Удалить профиль"
-  },
-  {
-   "zh": "删除档案“%1”？",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "刪除設定檔「%1」？",
-   "en": "Delete the “%1” profile?",
-   "ja": "プロファイル「%1」を削除しますか？",
-   "ko": "‘%1’ 프로필을 삭제하시겠습니까?",
-   "es": "¿Eliminar el perfil «%1»?",
-   "fr": "Supprimer le profil « %1 » ?",
-   "de": "Profil „%1“ löschen?",
-   "pt-BR": "Excluir o perfil “%1”?",
-   "ru": "Удалить профиль «%1»?"
   },
   {
    "zh": "删除模型",
@@ -14014,19 +13676,6 @@
    "de": "Geräte aktualisieren",
    "pt-BR": "Atualizar dispositivos",
    "ru": "Обновить устройства"
-  },
-  {
-   "zh": "刹车",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "煞車",
-   "en": "Brake",
-   "ja": "ブレーキ",
-   "ko": "브레이크",
-   "es": "Freno",
-   "fr": "Frein",
-   "de": "Bremse",
-   "pt-BR": "Freio",
-   "ru": "Тормоз"
   },
   {
    "zh": "前往",
@@ -14263,19 +13912,6 @@
    "ru": "Загрузить файл…"
   },
   {
-   "zh": "动作备注",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "動作備註",
-   "en": "Action note",
-   "ja": "操作メモ",
-   "ko": "동작 메모",
-   "es": "Nota de la acción",
-   "fr": "Note de l’action",
-   "de": "Aktionsnotiz",
-   "pt-BR": "Nota da ação",
-   "ru": "Заметка о действии"
-  },
-  {
    "zh": "动态 HUD 保护",
    "src": "qml/DynamicHudRow.qml",
    "zh-TW": "動態 HUD 保護",
@@ -14456,19 +14092,6 @@
    "de": "Halbe Auflösung",
    "pt-BR": "Meia resolução",
    "ru": "Половинное разрешение"
-  },
-  {
-   "zh": "半油门／刹车",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "半油門／煞車",
-   "en": "Half throttle / brake",
-   "ja": "半アクセル／ブレーキ",
-   "ko": "절반 가속 / 제동",
-   "es": "Aceleración / freno a la mitad",
-   "fr": "Accélération / frein à mi-course",
-   "de": "Halbgas / halbe Bremse",
-   "pt-BR": "Meio acelerador / freio",
-   "ru": "Половина газа / тормоза"
   },
   {
    "zh": "单位 0.01 EV：正值提亮暗部，负值压暗",
@@ -15485,19 +15108,6 @@
    "ru": "Двойной слой"
   },
   {
-   "zh": "双摇杆向内推",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "雙搖桿向內推",
-   "en": "Push both sticks inward",
-   "ja": "左右のスティックを内側に倒す",
-   "ko": "양쪽 스틱을 안쪽으로 밀기",
-   "es": "Inclinar ambos sticks hacia el centro",
-   "fr": "Pousser les deux sticks vers le centre",
-   "de": "Beide Sticks nach innen neigen",
-   "pt-BR": "Mover os dois analógicos para dentro",
-   "ru": "Наклонить оба стика к центру"
-  },
-  {
    "zh": "双行不自动缩小；更多字体、描边与位置样式在字幕设置里",
    "src": "qml/SettingsPage.qml",
    "zh-TW": "雙行不自動縮小；更多字體、描邊與位置樣式在字幕設定裡",
@@ -15561,19 +15171,6 @@
    "de": "Nicht verwendet, solange doppelte SR oder das Verkleinern nach der SR aktiv ist.",
    "pt-BR": "Não é usada enquanto a SR dupla ou a redução depois da SR estiver ligada.",
    "ru": "Не используется, пока включены двойное SR или уменьшение после SR."
-  },
-  {
-   "zh": "反转纵向",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "反轉縱向",
-   "en": "Invert vertical axis",
-   "ja": "上下反転",
-   "ko": "상하 반전",
-   "es": "Invertir eje vertical",
-   "fr": "Inverser l’axe vertical",
-   "de": "Vertikale Achse umkehren",
-   "pt-BR": "Inverter eixo vertical",
-   "ru": "Инвертировать вертикаль"
   },
   {
    "zh": "反馈时请附上以下转储文件。",
@@ -16304,84 +15901,6 @@
    "ru": "Справа внизу"
   },
   {
-   "zh": "右摇杆",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "右搖桿",
-   "en": "Right stick",
-   "ja": "右スティック",
-   "ko": "오른쪽 스틱",
-   "es": "Palanca derecha",
-   "fr": "Stick droit",
-   "de": "Rechter Stick",
-   "pt-BR": "Analógico direito",
-   "ru": "Правый стик"
-  },
-  {
-   "zh": "右摇杆 上",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "右搖桿 上",
-   "en": "Right stick up",
-   "ja": "右スティック 上",
-   "ko": "오른쪽 스틱 위",
-   "es": "Stick derecho arriba",
-   "fr": "Stick droit haut",
-   "de": "Rechter Stick hoch",
-   "pt-BR": "Analógico direito para cima",
-   "ru": "Правый стик вверх"
-  },
-  {
-   "zh": "右摇杆 下",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "右搖桿 下",
-   "en": "Right stick down",
-   "ja": "右スティック 下",
-   "ko": "오른쪽 스틱 아래",
-   "es": "Stick derecho abajo",
-   "fr": "Stick droit bas",
-   "de": "Rechter Stick runter",
-   "pt-BR": "Analógico direito para baixo",
-   "ru": "Правый стик вниз"
-  },
-  {
-   "zh": "右摇杆 右",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "右搖桿 右",
-   "en": "Right stick right",
-   "ja": "右スティック 右",
-   "ko": "오른쪽 스틱 오른쪽",
-   "es": "Stick derecho derecha",
-   "fr": "Stick droit droite",
-   "de": "Rechter Stick rechts",
-   "pt-BR": "Analógico direito para a direita",
-   "ru": "Правый стик вправо"
-  },
-  {
-   "zh": "右摇杆 左",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "右搖桿 左",
-   "en": "Right stick left",
-   "ja": "右スティック 左",
-   "ko": "오른쪽 스틱 왼쪽",
-   "es": "Stick derecho izquierda",
-   "fr": "Stick droit gauche",
-   "de": "Rechter Stick links",
-   "pt-BR": "Analógico direito para a esquerda",
-   "ru": "Правый стик влево"
-  },
-  {
-   "zh": "右摇杆经常推满。可降低映射灵敏度，或调高游戏内灵敏度。",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "右搖桿常推到底。可降低映射靈敏度，或調高遊戲內靈敏度。",
-   "en": "The right stick often reaches full deflection. Lower mapping sensitivity or raise in-game sensitivity.",
-   "ja": "右スティックが頻繁に最大入力になります。割り当ての感度を下げるか、ゲーム内感度を上げてください。",
-   "ko": "오른쪽 스틱이 자주 최대에 도달합니다. 매핑 감도를 낮추거나 게임 감도를 높이세요.",
-   "es": "La palanca derecha llega a menudo al máximo. Baja la sensibilidad del mapeo o sube la del juego.",
-   "fr": "Le stick droit atteint souvent sa course maximale. Baissez la sensibilité du mappage ou augmentez celle du jeu.",
-   "de": "Der rechte Stick erreicht oft den Vollausschlag. Senke die Mapping-Empfindlichkeit oder erhöhe die Spielempfindlichkeit.",
-   "pt-BR": "O analógico direito chega ao máximo com frequência. Reduza a sensibilidade do mapeamento ou aumente a do jogo.",
-   "ru": "Правый стик часто отклонён полностью. Уменьшите чувствительность преобразования или повысьте чувствительность в игре."
-  },
-  {
    "zh": "右键空白添加 · 拖到连线上插入 · 拖远（上下超过一截）或按住 Alt 松手即断开 · 端口拖拽/点击连线 · 中键平移 · 滚轮缩放",
    "src": "qml/NodePage.qml",
    "zh-TW": "右鍵空白添加 · 拖到連線上插入 · 拖遠（上下超過一截）或按住 Alt 鬆手即斷開 · 端口拖拽/點擊連線 · 中鍵平移 · 滾輪縮放",
@@ -16525,19 +16044,6 @@
    "ru": "Одновременно смягчает резкие локальные скачки яркости и цвета"
   },
   {
-   "zh": "同时转发实体手柄",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "同時轉送實體手把",
-   "en": "Also forward a controller",
-   "ja": "コントローラー入力も転送",
-   "ko": "컨트롤러 입력도 전달",
-   "es": "Enviar también la entrada del mando",
-   "fr": "Transmettre aussi les commandes de la manette",
-   "de": "Controller-Eingaben ebenfalls weiterleiten",
-   "pt-BR": "Encaminhar também os comandos do controle",
-   "ru": "Также передавать ввод с геймпада"
-  },
-  {
    "zh": "名称 A → Z",
    "src": "qml/PlaylistWindow.qml",
    "zh-TW": "名稱 A → Z",
@@ -16666,19 +16172,6 @@
    "de": "5 s zurück",
    "pt-BR": "Voltar 5 s",
    "ru": "Назад на 5 с"
-  },
-  {
-   "zh": "向 Xbox 发送键鼠报告。家用串流是否接受取决于主机和游戏，无响应时关闭此项。",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "向 Xbox 傳送鍵鼠報告。家用串流是否接受取決於主機和遊戲，無反應時關閉此項。",
-   "en": "Sends keyboard and mouse reports to Xbox. Home streaming support depends on the console and game. Turn this off if input does not respond.",
-   "ja": "Xbox にキーボードとマウスの入力を送ります。対応状況は本体とゲームによって異なります。反応しない場合はオフにしてください。",
-   "ko": "Xbox로 키보드와 마우스 입력을 보냅니다. 가정용 스트리밍 지원은 콘솔과 게임에 따라 다릅니다. 반응이 없으면 끄세요.",
-   "es": "Envía entradas de teclado y ratón a Xbox. La compatibilidad depende de la consola y el juego. Desactiva la opción si no hay respuesta.",
-   "fr": "Envoie les entrées clavier et souris à la Xbox. La compatibilité dépend de la console et du jeu. Désactivez cette option si les entrées ne répondent pas.",
-   "de": "Sendet Tastatur- und Mausberichte an die Xbox. Die Unterstützung hängt von Konsole und Spiel ab. Bei fehlender Reaktion ausschalten.",
-   "pt-BR": "Envia relatórios de teclado e mouse para o Xbox. O suporte depende do console e do jogo. Desative se não houver resposta.",
-   "ru": "Отправляет ввод клавиатуры и мыши в Xbox. Поддержка зависит от консоли и игры. Выключите при отсутствии отклика."
   },
   {
    "zh": "否",
@@ -17097,19 +16590,6 @@
    "ru": "Длина повтора"
   },
   {
-   "zh": "回车",
-   "src": "qml/KeyCap.qml",
-   "zh-TW": "輸入",
-   "en": "Enter",
-   "ja": "Enter",
-   "ko": "입력",
-   "es": "Intro",
-   "fr": "Entrée",
-   "de": "Eingabe",
-   "pt-BR": "Enter",
-   "ru": "Ввод"
-  },
-  {
    "zh": "固定",
    "src": "qml/SettingsPage.qml",
    "zh-TW": "固定",
@@ -17433,19 +16913,6 @@
    "de": "Bildressourcenzuweisung fehlgeschlagen",
    "pt-BR": "Alocação de recursos de imagem falhou",
    "ru": "Распределение ресурсов изображения провалилось"
-  },
-  {
-   "zh": "图示",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "圖示",
-   "en": "Diagram",
-   "ja": "図",
-   "ko": "그림",
-   "es": "Diagrama",
-   "fr": "Schéma",
-   "de": "Diagramm",
-   "pt-BR": "Diagrama",
-   "ru": "Схема"
   },
   {
    "zh": "圆刚独立音频链路异常，正在尝试切换回默认 DirectShow 音频输入",
@@ -18397,19 +17864,6 @@
    "ru": "Цепочка в порядке"
   },
   {
-   "zh": "备用键",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "備用按鍵",
-   "en": "Alternate",
-   "ja": "代替キー",
-   "ko": "보조 키",
-   "es": "Alternativa",
-   "fr": "Secondaire",
-   "de": "Zusatztaste",
-   "pt-BR": "Alternativa",
-   "ru": "Дополнительная"
-  },
-  {
    "zh": "复制",
    "src": "qml/ManagePresetsDialog.qml",
    "zh-TW": "複製",
@@ -19019,19 +18473,6 @@
    "de": "Immer nach jedem Bildeffekt",
    "pt-BR": "Sempre após cada efeito de imagem",
    "ru": "Всегда после каждого фотоэффекта"
-  },
-  {
-   "zh": "始终开启",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "始終開啟",
-   "en": "Always on",
-   "ja": "常に有効",
-   "ko": "항상 켬",
-   "es": "Siempre activo",
-   "fr": "Toujours actif",
-   "de": "Immer ein",
-   "pt-BR": "Sempre ativo",
-   "ru": "Всегда включено"
   },
   {
    "zh": "始终显示",
@@ -21400,71 +20841,6 @@
    "ru": "Слева внизу"
   },
   {
-   "zh": "左摇杆",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "左搖桿",
-   "en": "Left stick",
-   "ja": "左スティック",
-   "ko": "왼쪽 스틱",
-   "es": "Palanca izquierda",
-   "fr": "Stick gauche",
-   "de": "Linker Stick",
-   "pt-BR": "Analógico esquerdo",
-   "ru": "Левый стик"
-  },
-  {
-   "zh": "左摇杆 上",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "左搖桿 上",
-   "en": "Left stick up",
-   "ja": "左スティック 上",
-   "ko": "왼쪽 스틱 위",
-   "es": "Stick izquierdo arriba",
-   "fr": "Stick gauche haut",
-   "de": "Linker Stick hoch",
-   "pt-BR": "Analógico esquerdo para cima",
-   "ru": "Левый стик вверх"
-  },
-  {
-   "zh": "左摇杆 下",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "左搖桿 下",
-   "en": "Left stick down",
-   "ja": "左スティック 下",
-   "ko": "왼쪽 스틱 아래",
-   "es": "Stick izquierdo abajo",
-   "fr": "Stick gauche bas",
-   "de": "Linker Stick runter",
-   "pt-BR": "Analógico esquerdo para baixo",
-   "ru": "Левый стик вниз"
-  },
-  {
-   "zh": "左摇杆 右",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "左搖桿 右",
-   "en": "Left stick right",
-   "ja": "左スティック 右",
-   "ko": "왼쪽 스틱 오른쪽",
-   "es": "Stick izquierdo derecha",
-   "fr": "Stick gauche droite",
-   "de": "Linker Stick rechts",
-   "pt-BR": "Analógico esquerdo para a direita",
-   "ru": "Левый стик вправо"
-  },
-  {
-   "zh": "左摇杆 左",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "左搖桿 左",
-   "en": "Left stick left",
-   "ja": "左スティック 左",
-   "ko": "왼쪽 스틱 왼쪽",
-   "es": "Stick izquierdo izquierda",
-   "fr": "Stick gauche gauche",
-   "de": "Linker Stick links",
-   "pt-BR": "Analógico esquerdo para a esquerda",
-   "ru": "Левый стик влево"
-  },
-  {
    "zh": "已从上次位置 %1 继续",
    "src": "src/ui/QmlPlayerBridge.cpp",
    "zh-TW": "已從上次位置 %1 繼續",
@@ -21723,19 +21099,6 @@
    "de": "Ausschalten. Nach jedem App-Start manuell aktivieren.",
    "pt-BR": "Desligar. Habilitar manualmente após cada lançamento de aplicativo.",
    "ru": "Включите вручную после каждого запуска приложения."
-  },
-  {
-   "zh": "已切到%1",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "已切換至%1",
-   "en": "Switched to %1",
-   "ja": "%1に切り替えました",
-   "ko": "%1 모드로 전환됨",
-   "es": "Modo %1 activado",
-   "fr": "Mode %1 activé",
-   "de": "%1 aktiviert",
-   "pt-BR": "Modo %1 ativado",
-   "ru": "Включён режим «%1»"
   },
   {
    "zh": "已切换播放内容，录制已保存",
@@ -22113,19 +21476,6 @@
    "de": "Die frühere Kurve dieses Films wurde wiederhergestellt",
    "pt-BR": "Restaurou a curva anterior deste filme",
    "ru": "Восстановлена предыдущая кривая этого фильма"
-  },
-  {
-   "zh": "已套用默认键位，可在「键位」里修改。",
-   "src": "qml/ControllerMethodPage.qml",
-   "zh-TW": "已套用預設按鍵，可在「按鍵」中調整。",
-   "en": "Default bindings are active. Edit them under Bindings.",
-   "ja": "既定の割り当てを適用しました。「キー割り当て」で変更できます。",
-   "ko": "기본 키 배치를 적용했습니다. ‘키 배치’에서 수정할 수 있습니다.",
-   "es": "Se aplicaron las asignaciones predeterminadas. Cámbialas en «Asignaciones».",
-   "fr": "Les touches par défaut sont actives. Modifiez-les dans « Attribution ».",
-   "de": "Die Standardbelegung ist aktiv. Du kannst sie unter „Belegung“ ändern.",
-   "pt-BR": "As teclas padrão estão ativas. Edite em «Mapeamento».",
-   "ru": "Используются назначения по умолчанию. Измените их в разделе «Клавиши»."
   },
   {
    "zh": "已存在同名颜色预设",
@@ -22687,19 +22037,6 @@
    "ru": "VB-CABLE уже установлен"
   },
   {
-   "zh": "已检测到手柄",
-   "src": "qml/ControllerMethodPage.qml",
-   "zh-TW": "已偵測到手把",
-   "en": "Controller detected",
-   "ja": "コントローラーを検出しました",
-   "ko": "컨트롤러가 감지되었습니다",
-   "es": "Mando detectado",
-   "fr": "Manette détectée",
-   "de": "Controller erkannt",
-   "pt-BR": "Controle detectado",
-   "ru": "Геймпад обнаружен"
-  },
-  {
    "zh": "已添加 %1 项 · 列表共 %2 项",
    "src": "src/ui/PlaylistModel.cpp",
    "zh-TW": "已新增 %1 項 · 清單共 %2 項",
@@ -23103,19 +22440,6 @@
    "ru": "Подключено к %1 · Геймпад"
   },
   {
-   "zh": "已连接 %1 · 键鼠映射",
-   "src": "qml/ControllerConnectionPage.qml",
-   "zh-TW": "已連線 %1 · 鍵鼠對應",
-   "en": "Connected to %1 · Keyboard & mouse",
-   "ja": "%1 に接続済み · キーボードとマウス",
-   "ko": "%1에 연결됨 · 키보드와 마우스",
-   "es": "Conectado a %1 · Teclado y ratón",
-   "fr": "Connecté à %1 · Clavier et souris",
-   "de": "Mit %1 verbunden · Tastatur und Maus",
-   "pt-BR": "Conectado a %1 · Teclado e mouse",
-   "ru": "Подключено к %1 · Клавиатура и мышь"
-  },
-  {
    "zh": "已连接 Xbox，但 20 秒内没有收到画面。请重新连接。",
    "src": "src/engine/EngineController.cpp",
    "zh-TW": "已連接 Xbox，但 20 秒內沒有收到畫面。請重新連接。",
@@ -23218,19 +22542,6 @@
    "de": "Tastatur und Maus freigegeben (klicken Sie auf das Bild, um es erneut aufzunehmen)",
    "pt-BR": "Teclado e mouse liberados (clique na imagem para capturar novamente)",
    "ru": "Выпущена клавиатура и мышь (нажмите на картинку, чтобы снова захватить)"
-  },
-  {
-   "zh": "已释放键鼠",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "已釋放鍵盤滑鼠",
-   "en": "Keyboard and mouse released",
-   "ja": "キーボードとマウスを解放しました",
-   "ko": "키보드와 마우스 해제됨",
-   "es": "Teclado y ratón liberados",
-   "fr": "Clavier et souris libérés",
-   "de": "Tastatur und Maus freigegeben",
-   "pt-BR": "Teclado e mouse liberados",
-   "ru": "Клавиатура и мышь освобождены"
   },
   {
    "zh": "已锁定全屏 · Ctrl+L 解锁，Esc 退出全屏",
@@ -23452,19 +22763,6 @@
    "de": "Normal versteckt; fällt nach unten, wenn der Zeiger die Oberseite des Fensters berührt",
    "pt-BR": "Oculto normalmente; cai quando o ponteiro toca no topo da janela",
    "ru": "Скрытый обычно; падает вниз, когда указатель касается верхней части окна"
-  },
-  {
-   "zh": "平滑时间",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "平滑時間",
-   "en": "Smoothing time",
-   "ja": "平滑化時間",
-   "ko": "보정 시간",
-   "es": "Tiempo de suavizado",
-   "fr": "Durée de lissage",
-   "de": "Glättungszeit",
-   "pt-BR": "Tempo de suavização",
-   "ru": "Время сглаживания"
   },
   {
    "zh": "平滑舒展",
@@ -24013,19 +23311,6 @@
    "ru": "Начать диагностику…"
   },
   {
-   "zh": "开始键鼠控制",
-   "src": "qml/ControllerPanelWindow.qml",
-   "zh-TW": "開始鍵鼠控制",
-   "en": "Start keyboard & mouse",
-   "ja": "キーボードとマウスで操作",
-   "ko": "키보드·마우스 제어 시작",
-   "es": "Empezar a usar teclado y ratón",
-   "fr": "Activer le clavier et la souris",
-   "de": "Tastatur und Maus aktivieren",
-   "pt-BR": "Ativar teclado e mouse",
-   "ru": "Включить клавиатуру и мышь"
-  },
-  {
    "zh": "开播自动选档",
    "src": "qml/ProDisplayPanel.qml",
    "zh-TW": "開播自動選檔",
@@ -24050,58 +23335,6 @@
    "de": "Einschalten",
    "pt-BR": "Energia ligada",
    "ru": "Включи питание"
-  },
-  {
-   "zh": "开镜与移动",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "開鏡與移動",
-   "en": "Aiming and movement",
-   "ja": "照準と移動",
-   "ko": "조준 및 이동",
-   "es": "Apuntado y movimiento",
-   "fr": "Visée et déplacement",
-   "de": "Zielen und Bewegung",
-   "pt-BR": "Mira e movimento",
-   "ru": "Прицеливание и движение"
-  },
-  {
-   "zh": "开镜延时",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "開鏡延遲",
-   "en": "Aim delay",
-   "ja": "照準遅延",
-   "ko": "조준 지연",
-   "es": "Retardo al apuntar",
-   "fr": "Délai de visée",
-   "de": "Zielverzögerung",
-   "pt-BR": "Atraso ao mirar",
-   "ru": "Задержка прицеливания"
-  },
-  {
-   "zh": "开镜灵敏度",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "開鏡靈敏度",
-   "en": "Aim sensitivity",
-   "ja": "照準感度",
-   "ko": "조준 감도",
-   "es": "Sensibilidad al apuntar",
-   "fr": "Sensibilité en visée",
-   "de": "Zie­lempfindlichkeit",
-   "pt-BR": "Sensibilidade ao mirar",
-   "ru": "Чувствительность прицела"
-  },
-  {
-   "zh": "开镜触发键",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "開鏡觸發鍵",
-   "en": "Aim trigger",
-   "ja": "照準ボタン",
-   "ko": "조준 버튼",
-   "es": "Botón de apuntado",
-   "fr": "Touche de visée",
-   "de": "Zieltaste",
-   "pt-BR": "Botão de mira",
-   "ru": "Кнопка прицеливания"
   },
   {
    "zh": "引擎异常，请查看诊断",
@@ -25937,32 +25170,6 @@
    "ru": "Быстрая обрезка чёрных полос захвата или кино, а ниже — точный зум и сдвиг"
   },
   {
-   "zh": "快速转身倍率",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "快速轉身倍率",
-   "en": "Fast turn multiplier",
-   "ja": "高速旋回倍率",
-   "ko": "빠른 회전 배율",
-   "es": "Multiplicador de giro rápido",
-   "fr": "Multiplicateur de rotation rapide",
-   "de": "Multiplikator für schnelle Drehung",
-   "pt-BR": "Multiplicador de giro rápido",
-   "ru": "Множитель быстрого поворота"
-  },
-  {
-   "zh": "快速转身补偿",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "快速轉身補償",
-   "en": "Carry excess turn",
-   "ja": "高速旋回の余剰を繰り越す",
-   "ko": "빠른 회전 잔여량 보정",
-   "es": "Compensar el exceso de giro",
-   "fr": "Reporter l’excédent de rotation",
-   "de": "Überschüssige Drehung nachholen",
-   "pt-BR": "Compensar giro excedente",
-   "ru": "Компенсация быстрого поворота"
-  },
-  {
    "zh": "快速预览：一层 NR",
    "src": "src/ui/bridge/Chain.cpp",
    "zh-TW": "快速預覽：一層 NR",
@@ -26223,19 +25430,6 @@
    "ru": "Постоянное качество: размер зависит от рисунка; оценивается из того, что было написано после начала работы."
   },
   {
-   "zh": "恢复%1布局的默认键位？",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "還原%1配置的預設按鍵？",
-   "en": "Restore the default bindings for %1?",
-   "ja": "%1 の割り当てを初期設定に戻しますか？",
-   "ko": "%1 배치의 기본 키를 복원하시겠습니까?",
-   "es": "¿Restaurar las teclas predeterminadas de %1?",
-   "fr": "Rétablir les touches par défaut pour %1 ?",
-   "de": "Standardbelegung für %1 wiederherstellen?",
-   "pt-BR": "Restaurar os atalhos padrão de %1?",
-   "ru": "Восстановить стандартные кнопки для режима «%1»?"
-  },
-  {
    "zh": "恢复中",
    "src": "src/ui/bridge/Status.cpp",
    "zh-TW": "恢復中",
@@ -26260,19 +25454,6 @@
    "de": "Original wiederherstellen",
    "pt-BR": "Restaurar original",
    "ru": "Восстановить исходный"
-  },
-  {
-   "zh": "恢复当前档案的默认鼠标手感？",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "恢復目前設定檔的預設滑鼠手感？",
-   "en": "Reset this profile’s mouse settings?",
-   "ja": "このプロファイルのマウス設定を初期値に戻しますか？",
-   "ko": "이 프로필의 마우스 설정을 초기화할까요?",
-   "es": "¿Restablecer los ajustes del ratón de este perfil?",
-   "fr": "Réinitialiser les réglages de la souris de ce profil ?",
-   "de": "Mauseinstellungen dieses Profils zurücksetzen?",
-   "pt-BR": "Redefinir os ajustes do mouse deste perfil?",
-   "ru": "Сбросить настройки мыши для этого профиля?"
   },
   {
    "zh": "恢复此层默认",
@@ -26312,19 +25493,6 @@
    "de": "Auf Standard zurücksetzen",
    "pt-BR": "Restaurar padrão",
    "ru": "Вернуть по умолчанию"
-  },
-  {
-   "zh": "恢复默认键位",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "還原預設按鍵",
-   "en": "Restore default bindings",
-   "ja": "割り当てを初期設定に戻す",
-   "ko": "기본 키 복원",
-   "es": "Restaurar teclas predeterminadas",
-   "fr": "Rétablir les touches par défaut",
-   "de": "Standardbelegung wiederherstellen",
-   "pt-BR": "Restaurar teclas padrão",
-   "ru": "Восстановить стандартные кнопки"
   },
   {
    "zh": "想把 SDR 画面转换为 HDR，可以在支持的显卡和 HDR 显示器上试用 RTX Video HDR。",
@@ -26390,19 +25558,6 @@
    "de": "Gewünschte Bildeffekte",
    "pt-BR": "Efeitos de imagem desejados",
    "ru": "Нужные эффекты картинки"
-  },
-  {
-   "zh": "慢走",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "慢走",
-   "en": "Walk slowly",
-   "ja": "ゆっくり歩く",
-   "ko": "천천히 걷기",
-   "es": "Caminar despacio",
-   "fr": "Marche lente",
-   "de": "Langsam gehen",
-   "pt-BR": "Andar devagar",
-   "ru": "Медленная ходьба"
   },
   {
    "zh": "我主要看 1440p60、4K30 的 SDR 档位。原帖举例",
@@ -26481,19 +25636,6 @@
    "de": "Ich prüfe zuerst, in welchen Formaten die Karte tatsächlich Bilder an den PC liefert. Die Angaben für HDMI-Passthrough und Aufnahme stehen getrennt.",
    "pt-BR": "Primeiro vejo o que a placa consegue enviar para o computador. Confira as especificações de passagem HDMI e de captura separadamente.",
    "ru": "Сначала смотрю, какое изображение карта может передать на компьютер. Характеристики сквозного HDMI и захвата нужно смотреть отдельно."
-  },
-  {
-   "zh": "战斗",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "戰鬥",
-   "en": "Combat",
-   "ja": "戦闘",
-   "ko": "전투",
-   "es": "Combate",
-   "fr": "Combat",
-   "de": "Kampf",
-   "pt-BR": "Combate",
-   "ru": "Бой"
   },
   {
    "zh": "截图",
@@ -26990,19 +26132,6 @@
    "ru": "Управление геймпадом"
   },
   {
-   "zh": "手柄控制与键鼠映射（Ctrl+Alt+F1）",
-   "src": "qml/ProPage.qml",
-   "zh-TW": "手把控制與鍵鼠對應（Ctrl+Alt+F1）",
-   "en": "Controller & Keyboard/Mouse Mapping (Ctrl+Alt+F1)",
-   "ja": "コントローラー操作とキーマウ割り当て（Ctrl+Alt+F1）",
-   "ko": "컨트롤러 제어 및 키마 매핑 (Ctrl+Alt+F1)",
-   "es": "Control y mapeo teclado/ratón (Ctrl+Alt+F1)",
-   "fr": "Manette et mappage clavier/souris (Ctrl+Alt+F1)",
-   "de": "Controller & Tastatur/Maus-Mapping (Ctrl+Alt+F1)",
-   "pt-BR": "Controle e mapeamento teclado/mouse (Ctrl+Alt+F1)",
-   "ru": "Геймпад и клавиатура/мышь (Ctrl+Alt+F1)"
-  },
-  {
    "zh": "手柄控制未开启",
    "src": "qml/ControllerConnectionPage.qml",
    "zh-TW": "手把控制未開啟",
@@ -27029,32 +26158,6 @@
    "ru": "Контроллер поддерживает гироскоп"
   },
   {
-   "zh": "手柄映射",
-   "src": "qml/CaptureSourceDialog.qml",
-   "zh-TW": "手把映射",
-   "en": "Controller mapping",
-   "ja": "コントローラー割り当て",
-   "ko": "컨트롤러 매핑",
-   "es": "Asignación del mando",
-   "fr": "Configuration de la manette",
-   "de": "Controller-Belegung",
-   "pt-BR": "Mapeamento do controle",
-   "ru": "Настройка геймпада"
-  },
-  {
-   "zh": "手柄映射侧边面板",
-   "src": "qml/SettingsPage.qml",
-   "zh-TW": "手把對應側邊面板",
-   "en": "Controller Mapping Side Panel",
-   "ja": "コントローラー割り当てサイドパネル",
-   "ko": "컨트롤러 매핑 사이드 패널",
-   "es": "Panel lateral de mapeo de mando",
-   "fr": "Panneau latéral de mappage manette",
-   "de": "Controller-Mapping-Seitenleiste",
-   "pt-BR": "Painel lateral de mapeamento de controle",
-   "ru": "Боковая панель раскладки геймпада"
-  },
-  {
    "zh": "手柄没有陀螺仪",
    "src": "qml/Ps5SourceDialog.qml",
    "zh-TW": "手把沒有陀螺儀",
@@ -27079,19 +26182,6 @@
    "de": "Controller-Fenster",
    "pt-BR": "Painel do controle",
    "ru": "Панель контроллера"
-  },
-  {
-   "zh": "手速 %1 cm/s · 右摇杆 %2%",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "手速 %1 cm/s · 右搖桿 %2%",
-   "en": "Hand speed %1 cm/s · Right stick %2%",
-   "ja": "マウス速度 %1 cm/s · 右スティック %2%",
-   "ko": "마우스 속도 %1 cm/s · 오른쪽 스틱 %2%",
-   "es": "Velocidad %1 cm/s · Palanca derecha %2%",
-   "fr": "Vitesse %1 cm/s · Stick droit %2 %",
-   "de": "Mausgeschwindigkeit %1 cm/s · Rechter Stick %2 %",
-   "pt-BR": "Velocidade %1 cm/s · Analógico direito %2%",
-   "ru": "Скорость %1 см/с · Правый стик %2%"
   },
   {
    "zh": "打包失败，文件夹里的数据仍可使用",
@@ -27952,32 +27042,6 @@
    "ru": "Постоянное понижение: этот ПК не тянет вариант полностью, тест завершён раньше"
   },
   {
-   "zh": "按 Esc 退出试用。",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "按 Esc 結束試用。",
-   "en": "Press Esc to stop testing.",
-   "ja": "Esc キーでテストを終了します。",
-   "ko": "Esc 키를 눌러 테스트를 종료하세요.",
-   "es": "Pulsa Esc para salir de la prueba.",
-   "fr": "Appuyez sur Échap pour arrêter le test.",
-   "de": "Mit Esc den Test beenden.",
-   "pt-BR": "Pressione Esc para encerrar o teste.",
-   "ru": "Нажмите Esc, чтобы завершить проверку."
-  },
-  {
-   "zh": "按下 %1 对应的键后延时切换。",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "按下 %1 對應的按鍵後延遲切換。",
-   "en": "Switches after a delay when you press the key mapped to %1.",
-   "ja": "%1 に割り当てたキーを押すと、設定した時間の後で切り替わります。",
-   "ko": "%1에 연결된 키를 누르면 설정한 시간 뒤에 전환됩니다.",
-   "es": "Cambia tras una pausa al pulsar la tecla asignada a %1.",
-   "fr": "Change après un délai lorsque vous appuyez sur la touche attribuée à %1.",
-   "de": "Wechselt nach einer Verzögerung, wenn du die %1 zugewiesene Taste drückst.",
-   "pt-BR": "Troca após o atraso quando você pressiona a tecla atribuída a %1.",
-   "ru": "Переключает с задержкой при нажатии клавиши, назначенной на %1."
-  },
-  {
    "zh": "按下列结构放入文件，再点「下载模型」检查。",
    "src": "qml/LiveTranslationDialog.qml",
    "zh-TW": "請依下列結構放入檔案，再點選「下載模型」檢查。",
@@ -28002,32 +27066,6 @@
    "de": "Neue Taste drücken…",
    "pt-BR": "Pressione a nova tecla…",
    "ru": "Нажмите новую клавишу…"
-  },
-  {
-   "zh": "按下新的快捷键…",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "按下新的快速鍵…",
-   "en": "Press the new shortcut…",
-   "ja": "新しいショートカットを押してください…",
-   "ko": "새 단축키를 누르세요…",
-   "es": "Pulsa el nuevo atajo…",
-   "fr": "Appuyez sur le nouveau raccourci…",
-   "de": "Neues Tastenkürzel drücken…",
-   "pt-BR": "Pressione o novo atalho…",
-   "ru": "Нажмите новое сочетание клавиш…"
-  },
-  {
-   "zh": "按下键盘或鼠标键。Esc 取消，Backspace 清除。",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "按下鍵盤或滑鼠按鍵。Esc 取消，Backspace 清除。",
-   "en": "Press a key or mouse button. Esc cancels, Backspace clears.",
-   "ja": "キーかマウスボタンを押してください。Esc で取り消し、Backspace で解除します。",
-   "ko": "키보드나 마우스 버튼을 누르세요. Esc는 취소, Backspace는 지우기입니다.",
-   "es": "Pulsa una tecla o un botón del ratón. Esc cancela y Retroceso borra.",
-   "fr": "Appuyez sur une touche ou un bouton de la souris. Échap annule, Retour arrière efface.",
-   "de": "Taste oder Maustaste drücken. Esc bricht ab, Rücktaste löscht.",
-   "pt-BR": "Pressione uma tecla ou um botão do mouse. Esc cancela, Backspace limpa.",
-   "ru": "Нажмите клавишу или кнопку мыши. Esc отменяет, Backspace очищает."
   },
   {
    "zh": "按住 V 查看原画",
@@ -28522,19 +27560,6 @@
    "de": "Steuert Farbe und Kontrast der Ausgabe",
    "pt-BR": "Controla cor e contraste da saída",
    "ru": "Управляет цветом и контрастом на выходе"
-  },
-  {
-   "zh": "推满后最多补足 150 ms 的转动量，停手后镜头可能继续转动。",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "推到底後最多補足 150 ms 的轉動量，停手後鏡頭可能繼續轉動。",
-   "en": "Carries forward up to 150 ms of rotation at full stick. The camera may keep turning after the mouse stops.",
-   "ja": "最大入力を超えた回転を最大 150 ms ぶん持ち越します。マウスを止めても視点が動き続けることがあります。",
-   "ko": "스틱 최대 입력을 넘긴 회전량을 최대 150 ms 이월합니다. 마우스를 멈춰도 시점이 계속 움직일 수 있습니다.",
-   "es": "Compensa hasta 150 ms de giro al llegar al máximo. La cámara puede seguir girando cuando el ratón se detiene.",
-   "fr": "Reporte jusqu’à 150 ms de rotation au-delà de la course maximale. La caméra peut continuer à tourner après l’arrêt de la souris.",
-   "de": "Holt bis zu 150 ms Drehung nach Vollausschlag nach. Die Kamera kann sich nach dem Anhalten der Maus weiterdrehen.",
-   "pt-BR": "Reaproveita até 150 ms de giro após deflexão total. A câmera pode continuar girando após o mouse parar.",
-   "ru": "Переносит до 150 мс поворота при полном отклонении. Камера может продолжить поворот после остановки мыши."
   },
   {
    "zh": "推理引擎与内部分辨率",
@@ -29460,19 +28485,6 @@
    "ru": "Лёгкая модель ИИ (быстрее на 25–40%). Рекомендуется для 4K и средних видеокарт; на флагманах можно выключить ради макс. текстур."
   },
   {
-   "zh": "改用这个",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "改用這個",
-   "en": "Move here",
-   "ja": "ここに割り当てる",
-   "ko": "여기로 옮기기",
-   "es": "Asignar aquí",
-   "fr": "Attribuer ici",
-   "de": "Hier zuweisen",
-   "pt-BR": "Atribuir aqui",
-   "ru": "Назначить сюда"
-  },
-  {
    "zh": "效果",
    "src": "qml/ColourPanel.qml",
    "zh-TW": "效果",
@@ -29549,19 +28561,6 @@
    "de": "Höhere Werte geben einen sanfteren Highlight-Übergang",
    "pt-BR": "Valores mais elevados dão uma transição de realce mais suave",
    "ru": "Более высокие значения дают более мягкий переход"
-  },
-  {
-   "zh": "数值越小，越容易快速推满右摇杆。",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "數值越小，越容易快速推滿右搖桿。",
-   "en": "Lower values reach full right-stick deflection sooner.",
-   "ja": "値が小さいほど右スティックが最大入力に達しやすくなります。",
-   "ko": "값이 작을수록 오른쪽 스틱 최대 입력에 더 빨리 도달합니다.",
-   "es": "Un valor menor alcanza antes la inclinación máxima del stick derecho.",
-   "fr": "Une valeur basse permet d’atteindre plus vite la déflexion maximale du stick droit.",
-   "de": "Niedrigere Werte führen schneller zum Vollausschlag des rechten Sticks.",
-   "pt-BR": "Valores menores atingem mais rápido o limite do analógico direito.",
-   "ru": "Чем ниже значение, тем быстрее правый стик достигает полного отклонения."
   },
   {
    "zh": "数据仍可分析；如果反复出现，请缩短诊断时长。",
@@ -30019,19 +29018,6 @@
    "ru": "Автопереподключение"
   },
   {
-   "zh": "新建档案",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "新增檔案",
-   "en": "New profile",
-   "ja": "新規プロファイル",
-   "ko": "새 프로필",
-   "es": "Nuevo perfil",
-   "fr": "Nouveau profil",
-   "de": "Neues Profil",
-   "pt-BR": "Novo perfil",
-   "ru": "Новый профиль"
-  },
-  {
    "zh": "新版已安装，重启 Veyra 后生效。",
    "src": "qml/UpdateDialog.qml",
    "zh-TW": "新版已安裝，重新啟動 Veyra 後生效。",
@@ -30043,19 +29029,6 @@
    "de": "Das Update ist installiert. Starten Sie Veyra neu, um die neue Version zu verwenden.",
    "pt-BR": "A atualização foi instalada. Reinicie o Veyra para usar a nova versão.",
    "ru": "Обновление установлено. Перезапустите Veyra, чтобы использовать новую версию."
-  },
-  {
-   "zh": "新版甩枪补偿",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "新版甩槍補償",
-   "en": "Flick compensation",
-   "ja": "フリック補正",
-   "ko": "플릭 보정",
-   "es": "Compensación de giros rápidos",
-   "fr": "Compensation des mouvements rapides",
-   "de": "Flick-Korrektur",
-   "pt-BR": "Compensação de movimentos rápidos",
-   "ru": "Компенсация резких поворотов"
   },
   {
    "zh": "新预设名称",
@@ -30071,58 +29044,6 @@
    "ru": "Имя нового пресета"
   },
   {
-   "zh": "方向键 上",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "方向鍵 上",
-   "en": "D-pad up",
-   "ja": "方向キー 上",
-   "ko": "방향 패드 위",
-   "es": "Cruceta arriba",
-   "fr": "Croix directionnelle haut",
-   "de": "Steuerkreuz hoch",
-   "pt-BR": "Direcional para cima",
-   "ru": "Крестовина вверх"
-  },
-  {
-   "zh": "方向键 下",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "方向鍵 下",
-   "en": "D-pad down",
-   "ja": "方向キー 下",
-   "ko": "방향 패드 아래",
-   "es": "Cruceta abajo",
-   "fr": "Croix directionnelle bas",
-   "de": "Steuerkreuz runter",
-   "pt-BR": "Direcional para baixo",
-   "ru": "Крестовина вниз"
-  },
-  {
-   "zh": "方向键 右",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "方向鍵 右",
-   "en": "D-pad right",
-   "ja": "方向キー 右",
-   "ko": "방향 패드 오른쪽",
-   "es": "Cruceta derecha",
-   "fr": "Croix directionnelle droite",
-   "de": "Steuerkreuz rechts",
-   "pt-BR": "Direcional para a direita",
-   "ru": "Крестовина вправо"
-  },
-  {
-   "zh": "方向键 左",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "方向鍵 左",
-   "en": "D-pad left",
-   "ja": "方向キー 左",
-   "ko": "방향 패드 왼쪽",
-   "es": "Cruceta izquierda",
-   "fr": "Croix directionnelle gauche",
-   "de": "Steuerkreuz links",
-   "pt-BR": "Direcional para a esquerda",
-   "ru": "Крестовина влево"
-  },
-  {
    "zh": "方式",
    "src": "qml/AntiAliasEditor.qml",
    "zh-TW": "方式",
@@ -30134,19 +29055,6 @@
    "de": "Methode",
    "pt-BR": "Método",
    "ru": "Способ"
-  },
-  {
-   "zh": "方形死区比例",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "方形死區比例",
-   "en": "Square deadzone mix",
-   "ja": "矩形デッドゾーンの比率",
-   "ko": "사각 데드존 비율",
-   "es": "Proporción de zona muerta cuadrada",
-   "fr": "Part de zone morte carrée",
-   "de": "Anteil quadratischer Totzone",
-   "pt-BR": "Proporção de zona morta quadrada",
-   "ru": "Доля квадратной мёртвой зоны"
   },
   {
    "zh": "方案",
@@ -31618,19 +30526,6 @@
    "ru": "Предыдущий процесс Veyra (PID %1) ещё не завершился. Возможно, Windows ждёт окончания операции с устройством. Если вы используете карту захвата USB, переподключите её и снова откройте Veyra. Если проблема остаётся, перезагрузите компьютер."
   },
   {
-   "zh": "旧算法（兼容）",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "舊演算法（相容）",
-   "en": "Legacy algorithm (compatibility)",
-   "ja": "旧アルゴリズム（互換性）",
-   "ko": "이전 알고리즘(호환성)",
-   "es": "Algoritmo anterior (compatibilidad)",
-   "fr": "Ancien algorithme (compatibilité)",
-   "de": "Alter Algorithmus (Kompatibilität)",
-   "pt-BR": "Algoritmo antigo (compatibilidade)",
-   "ru": "Прежний алгоритм (совместимость)"
-  },
-  {
    "zh": "时域历史惯性",
    "src": "qml/NrLayerEditor.qml",
    "zh-TW": "時域歷史慣性",
@@ -32801,19 +31696,6 @@
    "ru": "Кривая, показания и подсказки"
   },
   {
-   "zh": "曲线小于 1 提高低速响应；等于 1 为线性；大于 1 便于微调。",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "曲線小於 1 可提高低速反應；等於 1 為線性；大於 1 方便微調。",
-   "en": "Below 1 increases low-speed response. At 1 the curve is linear. Above 1 allows finer adjustments.",
-   "ja": "1 未満で低速応答が上がり、1 で線形、1 超で微調整しやすくなります。",
-   "ko": "1 미만은 저속 반응 강화, 1은 선형, 1 초과는 미세 조정에 적합합니다.",
-   "es": "Menos de 1 aumenta la respuesta lenta. 1 es lineal y más de 1 permite ajustes finos.",
-   "fr": "Sous 1 la réponse à basse vitesse augmente. 1 est linéaire. Au-dessus de 1 le réglage est plus fin.",
-   "de": "Unter 1 steigt die Reaktion bei niedriger Geschwindigkeit. 1 ist linear. Über 1 wird die Feinsteuerung präziser.",
-   "pt-BR": "Abaixo de 1 aumenta a resposta lenta. Em 1 é linear. Acima de 1 favorece ajustes finos.",
-   "ru": "Ниже 1 усиливается отклик на медленное движение. 1 — линейно. Выше 1 проще вносить мелкие поправки."
-  },
-  {
    "zh": "曲线当前是关闭的，跟随暂时不会改变画面。",
    "src": "qml/ProDisplayPanel.qml",
    "zh-TW": "曲線目前是關閉的，跟隨暫時不會改變畫面。",
@@ -32864,32 +31746,6 @@
    "de": "Auf der Kurve ist keine feste Grenze gesetzt",
    "pt-BR": "A curva não tem limite fixo",
    "ru": "На кривой нет жёсткого предела"
-  },
-  {
-   "zh": "曲线（专家）",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "曲線（進階）",
-   "en": "Response curve (expert)",
-   "ja": "反応カーブ（上級者向け）",
-   "ko": "반응 곡선(전문가용)",
-   "es": "Curva de respuesta (experto)",
-   "fr": "Courbe de réponse (expert)",
-   "de": "Reaktionskurve (für Experten)",
-   "pt-BR": "Curva de resposta (especialista)",
-   "ru": "Кривая отклика (для экспертов)"
-  },
-  {
-   "zh": "更多手柄设置",
-   "src": "qml/ControllerPanelWindow.qml",
-   "zh-TW": "更多手把設定",
-   "en": "More controller settings",
-   "ja": "その他のコントローラー設定",
-   "ko": "추가 컨트롤러 설정",
-   "es": "Más ajustes del mando",
-   "fr": "Autres réglages de la manette",
-   "de": "Weitere Controller-Einstellungen",
-   "pt-BR": "Mais configurações do controle",
-   "ru": "Другие настройки геймпада"
   },
   {
    "zh": "更多操作",
@@ -33150,19 +32006,6 @@
    "de": "Zuletzt",
    "pt-BR": "Recentes",
    "ru": "Недавние"
-  },
-  {
-   "zh": "最近 10 秒 · 按键 P50/P95 %1 ms · 鼠标 P50/P95 %2 ms · 发送间隔 P95 %3 ms · 满杆 %4%",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "最近 10 秒 · 按鍵 P50/P95 %1 ms · 滑鼠 P50/P95 %2 ms · 傳送間隔 P95 %3 ms · 滿桿 %4%",
-   "en": "Last 10 s · Keys P50/P95 %1 ms · Mouse P50/P95 %2 ms · Send interval P95 %3 ms · Full stick %4%",
-   "ja": "直近 10 秒 · キー P50/P95 %1 ms · マウス P50/P95 %2 ms · 送信間隔 P95 %3 ms · 最大入力 %4%",
-   "ko": "최근 10초 · 키 P50/P95 %1 ms · 마우스 P50/P95 %2 ms · 전송 간격 P95 %3 ms · 스틱 최대 %4%",
-   "es": "Últimos 10 s · Teclas P50/P95 %1 ms · Ratón P50/P95 %2 ms · Intervalo de envío P95 %3 ms · Palanca al máximo %4%",
-   "fr": "10 dernières s · Touches P50/P95 %1 ms · Souris P50/P95 %2 ms · Intervalle d’envoi P95 %3 ms · Stick au maximum %4 %",
-   "de": "Letzte 10 s · Tasten P50/P95 %1 ms · Maus P50/P95 %2 ms · Sendeabstand P95 %3 ms · Vollausschlag %4 %",
-   "pt-BR": "Últimos 10 s · Teclas P50/P95 %1 ms · Mouse P50/P95 %2 ms · Intervalo de envio P95 %3 ms · Analógico no máximo %4%",
-   "ru": "Последние 10 с · Клавиши P50/P95 %1 мс · Мышь P50/P95 %2 мс · Интервал отправки P95 %3 мс · Полное отклонение %4%"
   },
   {
    "zh": "最近 10 秒里最慢的 1% 提交间隔折算的帧率，和 RTSS 等叠加工具的算法相同",
@@ -34634,19 +33477,6 @@
    "ru": "Калибровка…"
   },
   {
-   "zh": "校准当前游戏",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "校正目前遊戲",
-   "en": "Calibrate current game",
-   "ja": "実行中のゲームを調整",
-   "ko": "현재 게임 보정",
-   "es": "Calibrar el juego actual",
-   "fr": "Étalonner le jeu en cours",
-   "de": "Aktuelles Spiel kalibrieren",
-   "pt-BR": "Calibrar jogo atual",
-   "ru": "Калибровать текущую игру"
-  },
-  {
    "zh": "校验更新包",
    "src": "qml/UpdateDialog.qml",
    "zh-TW": "驗證更新套件",
@@ -34775,58 +33605,6 @@
    "de": "Profil",
    "pt-BR": "Perfil",
    "ru": "Профиль"
-  },
-  {
-   "zh": "档案名称",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "設定檔名稱",
-   "en": "Profile name",
-   "ja": "プロファイル名",
-   "ko": "프로필 이름",
-   "es": "Nombre del perfil",
-   "fr": "Nom du profil",
-   "de": "Profilname",
-   "pt-BR": "Nome do perfil",
-   "ru": "Имя профиля"
-  },
-  {
-   "zh": "档案操作",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "設定檔操作",
-   "en": "Profile actions",
-   "ja": "プロファイルの操作",
-   "ko": "프로필 작업",
-   "es": "Acciones del perfil",
-   "fr": "Actions du profil",
-   "de": "Profilaktionen",
-   "pt-BR": "Ações do perfil",
-   "ru": "Действия с профилем"
-  },
-  {
-   "zh": "档案：%1",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "設定檔：%1",
-   "en": "Profile: %1",
-   "ja": "プロファイル：%1",
-   "ko": "프로필: %1",
-   "es": "Perfil: %1",
-   "fr": "Profil : %1",
-   "de": "Profil: %1",
-   "pt-BR": "Perfil: %1",
-   "ru": "Профиль: %1"
-  },
-  {
-   "zh": "档案：%1 · 布局：%2",
-   "src": "qml/ControllerConnectionPage.qml",
-   "zh-TW": "設定檔：%1 · 配置：%2",
-   "en": "Profile: %1 · Layout: %2",
-   "ja": "プロファイル：%1 · レイアウト：%2",
-   "ko": "프로필: %1 · 배치: %2",
-   "es": "Perfil: %1 · Distribución: %2",
-   "fr": "Profil : %1 · Disposition : %2",
-   "de": "Profil: %1 · Belegung: %2",
-   "pt-BR": "Perfil: %1 · Layout: %2",
-   "ru": "Профиль: %1 · Раскладка: %2"
   },
   {
    "zh": "检查",
@@ -35386,58 +34164,6 @@
    "de": "Horizontal",
    "pt-BR": "Horizontal",
    "ru": "По горизонтали"
-  },
-  {
-   "zh": "横向灵敏度",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "橫向靈敏度",
-   "en": "Horizontal sensitivity",
-   "ja": "水平感度",
-   "ko": "가로 감도",
-   "es": "Sensibilidad horizontal",
-   "fr": "Sensibilité horizontale",
-   "de": "Horizontale Empfindlichkeit",
-   "pt-BR": "Sensibilidade horizontal",
-   "ru": "Горизонтальная чувствительность"
-  },
-  {
-   "zh": "横向约 %1 cm/s 时推满右摇杆",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "橫向約 %1 cm/s 時右搖桿推到底",
-   "en": "About %1 cm/s horizontally for full right stick",
-   "ja": "横方向に約 %1 cm/s で右スティックが最大",
-   "ko": "가로로 약 %1 cm/s에서 오른쪽 스틱 최대",
-   "es": "Palanca derecha al máximo a unos %1 cm/s en horizontal",
-   "fr": "Stick droit au maximum vers %1 cm/s à l’horizontale",
-   "de": "Rechter Stick bei etwa %1 cm/s horizontal voll ausgelenkt",
-   "pt-BR": "Analógico direito no máximo a cerca de %1 cm/s na horizontal",
-   "ru": "Полное отклонение правого стика примерно при %1 см/с по горизонтали"
-  },
-  {
-   "zh": "横纵分开",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "分開調整水平與垂直",
-   "en": "Adjust axes separately",
-   "ja": "横・縦を個別に調整",
-   "ko": "가로·세로 따로 조절",
-   "es": "Ajustar los ejes por separado",
-   "fr": "Régler les axes séparément",
-   "de": "Achsen getrennt einstellen",
-   "pt-BR": "Ajustar os eixos separadamente",
-   "ru": "Настраивать оси раздельно"
-  },
-  {
-   "zh": "横纵联动",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "連動水平與垂直",
-   "en": "Link horizontal and vertical axes",
-   "ja": "横・縦の調整を連動",
-   "ko": "가로·세로 연동",
-   "es": "Vincular los ejes horizontal y vertical",
-   "fr": "Lier les axes horizontal et vertical",
-   "de": "Horizontale und vertikale Achse koppeln",
-   "pt-BR": "Vincular os eixos horizontal e vertical",
-   "ru": "Связать горизонтальную и вертикальную оси"
   },
   {
    "zh": "橙色",
@@ -36831,19 +35557,6 @@
    "ru": "Эта карта захвата не предлагает этот формат. Выберите поддерживаемое разрешение, частоту кадров и формат пикселей."
   },
   {
-   "zh": "步行",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "步行",
-   "en": "On foot",
-   "ja": "徒歩",
-   "ko": "도보",
-   "es": "A pie",
-   "fr": "À pied",
-   "de": "Zu Fuß",
-   "pt-BR": "A pé",
-   "ru": "Пешком"
-  },
-  {
    "zh": "步骤 %1/%2",
    "src": "qml/UpdateDialog.qml",
    "zh-TW": "步驟 %1/%2",
@@ -36855,19 +35568,6 @@
    "de": "Schritt %1/%2",
    "pt-BR": "Etapa %1/%2",
    "ru": "Шаг %1/%2"
-  },
-  {
-   "zh": "死区补偿",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "死區補償",
-   "en": "Deadzone compensation",
-   "ja": "デッドゾーン補正",
-   "ko": "데드존 보정",
-   "es": "Compensación de zona muerta",
-   "fr": "Compensation de la zone morte",
-   "de": "Totzonenkompensation",
-   "pt-BR": "Compensação da zona morta",
-   "ru": "Компенсация мёртвой зоны"
   },
   {
    "zh": "残差",
@@ -37377,32 +36077,6 @@
    "ru": "Не смог продолжить последний поток Xbox; выберите снова в Xbox"
   },
   {
-   "zh": "油门",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "油門",
-   "en": "Throttle",
-   "ja": "アクセル",
-   "ko": "가속",
-   "es": "Acelerador",
-   "fr": "Accélérateur",
-   "de": "Gas",
-   "pt-BR": "Acelerador",
-   "ru": "Газ"
-  },
-  {
-   "zh": "油门／刹车上升时间",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "油門／煞車上升時間",
-   "en": "Throttle / brake ramp time",
-   "ja": "アクセル／ブレーキの立ち上がり時間",
-   "ko": "가속 / 제동 증가 시간",
-   "es": "Tiempo de aumento de aceleración / frenado",
-   "fr": "Temps de montée de l’accélérateur / frein",
-   "de": "Anstiegszeit für Gas / Bremse",
-   "pt-BR": "Tempo de aumento do acelerador / freio",
-   "ru": "Время нарастания газа / тормоза"
-  },
-  {
    "zh": "洋红",
    "src": "qml/ColourMixer.qml",
    "zh-TW": "洋紅",
@@ -37507,19 +36181,6 @@
    "ru": "Мягкий градиент с дизерингом на светлом фоне (без полос)"
   },
   {
-   "zh": "测游戏死区",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "測遊戲死區",
-   "en": "Measure game deadzone",
-   "ja": "ゲームのデッドゾーンを測る",
-   "ko": "게임 데드존 측정",
-   "es": "Medir la zona muerta del juego",
-   "fr": "Mesurer la zone morte du jeu",
-   "de": "Spiel-Totzone messen",
-   "pt-BR": "Medir zona morta do jogo",
-   "ru": "Измерить мёртвую зону игры"
-  },
-  {
    "zh": "测试已停止，已恢复原设置",
    "src": "qml/AutoTuneDialog.qml",
    "zh-TW": "測試已停止，已恢復原設定",
@@ -37557,19 +36218,6 @@
    "de": "Ergebnisse (deine Einstellungen sind zurück; „Anwenden“ übernimmt eine Variante)",
    "pt-BR": "Resultados (suas configurações voltaram; toque em “Aplicar” para usar uma)",
    "ru": "Результаты (ваши настройки восстановлены; нажмите «Применить», чтобы выбрать вариант)"
-  },
-  {
-   "zh": "测输入延迟",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "測輸入延遲",
-   "en": "Measure input latency",
-   "ja": "入力遅延を測る",
-   "ko": "입력 지연 측정",
-   "es": "Medir la latencia de entrada",
-   "fr": "Mesurer la latence des entrées",
-   "de": "Eingabelatenz messen",
-   "pt-BR": "Medir latência de entrada",
-   "ru": "Измерить задержку ввода"
   },
   {
    "zh": "浓烈色彩 / 立体光影",
@@ -37988,19 +36636,6 @@
    "ru": "Игры и программы · "
   },
   {
-   "zh": "游戏内灵敏度决定转速上限。能调的话，降低游戏死区、关闭加速、选线性曲线。改动后请重新设置 Veyra 中的游戏死区和曲线。",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "遊戲內靈敏度決定轉速上限。可調整時，降低遊戲死區、關閉加速並選擇線性曲線。變更後請重新設定 Veyra 中的遊戲死區和曲線。",
-   "en": "In-game sensitivity sets the top turn speed. If available, lower the deadzone, turn off acceleration and select a linear curve. Update the game deadzone and curve in Veyra afterward.",
-   "ja": "ゲーム内感度で最大回転速度が決まります。変更できる場合はデッドゾーンを小さくし、加速を無効にして線形曲線を選びます。その後 Veyra のゲーム用デッドゾーンと曲線を設定し直してください。",
-   "ko": "게임 감도가 최대 회전 속도를 결정합니다. 가능하면 데드존을 줄이고 가속을 끄고 선형 곡선을 선택하세요. 이후 Veyra의 게임 데드존과 곡선을 다시 설정하세요.",
-   "es": "La sensibilidad del juego marca la velocidad máxima de giro. Si es posible, reduce la zona muerta, desactiva la aceleración y elige una curva lineal. Después actualiza la zona muerta y la curva en Veyra.",
-   "fr": "La sensibilité du jeu fixe la vitesse de rotation maximale. Si possible, réduisez la zone morte, désactivez l’accélération et choisissez une courbe linéaire. Actualisez ensuite la zone morte et la courbe du jeu dans Veyra.",
-   "de": "Die Spielempfindlichkeit bestimmt die maximale Drehgeschwindigkeit. Wenn möglich, verkleinere die Totzone, schalte Beschleunigung aus und wähle eine lineare Kurve. Passe danach die Spiel-Totzone und Kurve in Veyra an.",
-   "pt-BR": "A sensibilidade no jogo define a velocidade máxima de giro. Se possível, reduza a zona morta, desligue a aceleração e use uma curva linear. Depois, ajuste novamente a zona morta e a curva no Veyra.",
-   "ru": "Чувствительность в игре задаёт предельную скорость поворота. Если доступно, уменьшите мёртвую зону, отключите ускорение и выберите линейную кривую. Затем заново настройте мёртвую зону и кривую игры в Veyra."
-  },
-  {
    "zh": "游戏加加（GamePP）",
    "src": "qml/Main.qml",
    "zh-TW": "遊戲加加（GamePP）",
@@ -38012,19 +36647,6 @@
    "de": "GamePP",
    "pt-BR": "GamePP",
    "ru": "Игровой автомат"
-  },
-  {
-   "zh": "游戏响应曲线",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "遊戲回應曲線",
-   "en": "In-game response curve",
-   "ja": "ゲーム内の応答曲線",
-   "ko": "게임 내 반응 곡선",
-   "es": "Curva de respuesta del juego",
-   "fr": "Courbe de réponse du jeu",
-   "de": "Ansprechkurve im Spiel",
-   "pt-BR": "Curva de resposta do jogo",
-   "ru": "Кривая отклика в игре"
   },
   {
    "zh": "游戏字幕防拖影",
@@ -38066,19 +36688,6 @@
    "ru": "Частота кадров игры (определяет удаление повторов)"
   },
   {
-   "zh": "游戏曲线补偿（推荐）",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "遊戲曲線補償（建議）",
-   "en": "Game curve compensation (recommended)",
-   "ja": "ゲームの反応カーブ補正（推奨）",
-   "ko": "게임 반응 곡선 보정(권장)",
-   "es": "Compensación de la curva del juego (recomendada)",
-   "fr": "Compensation de la courbe du jeu (recommandée)",
-   "de": "Spielkurvenausgleich (empfohlen)",
-   "pt-BR": "Compensação da curva do jogo (recomendada)",
-   "ru": "Компенсация кривой игры (рекомендуется)"
-  },
-  {
    "zh": "游戏本身的帧率",
    "src": "qml/AutoTuneDialog.qml",
    "zh-TW": "遊戲本身的幀率",
@@ -38116,58 +36725,6 @@
    "de": "Konsolen skalieren ein 1080p- oder 1440p-Bild oft auf eine 4K-Ausgabe hoch. Eingeschaltet wird die tatsächliche Renderauflösung erkannt, das Bild exakt auf sie zurückgerechnet und dann per SR vergrößert; native Bilder werden wie gewohnt verarbeitet. Für Live-Video, SDR und HDR10. Im Listenmodus läuft die Kantenglättung dann nach der SR.",
    "pt-BR": "Consoles costumam ampliar uma imagem 1080p ou 1440p para uma saída 4K. Ligada, a resolução real de renderização é detectada, a imagem é restaurada exatamente para ela e depois passa pela SR; imagens nativas são processadas normalmente. Para vídeo ao vivo, SDR e HDR10. No modo de lista, o antisserrilhado passa a ser executado depois da SR.",
    "ru": "Консоли часто увеличивают картинку 1080p или 1440p до выхода 4K. Если включено, определяется фактическое разрешение рендеринга, картинка точно восстанавливается до него и затем проходит SR; нативная картинка обрабатывается как обычно. Для видео в реальном времени, SDR и HDR10. В режиме списка сглаживание выполняется после SR."
-  },
-  {
-   "zh": "游戏校准",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "遊戲校正",
-   "en": "Game calibration",
-   "ja": "ゲームのキャリブレーション",
-   "ko": "게임 보정",
-   "es": "Calibración del juego",
-   "fr": "Étalonnage du jeu",
-   "de": "Spielkalibrierung",
-   "pt-BR": "Calibração do jogo",
-   "ru": "Калибровка игры"
-  },
-  {
-   "zh": "游戏档案",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "遊戲設定檔",
-   "en": "Game profile",
-   "ja": "ゲームプロファイル",
-   "ko": "게임 프로필",
-   "es": "Perfil de juego",
-   "fr": "Profil de jeu",
-   "de": "Spielprofil",
-   "pt-BR": "Perfil de jogo",
-   "ru": "Игровой профиль"
-  },
-  {
-   "zh": "游戏横向死区",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "遊戲橫向死區",
-   "en": "In-game horizontal deadzone",
-   "ja": "ゲーム内の横方向デッドゾーン",
-   "ko": "게임 내 가로 데드존",
-   "es": "Zona muerta horizontal del juego",
-   "fr": "Zone morte horizontale du jeu",
-   "de": "Horizontale Totzone im Spiel",
-   "pt-BR": "Zona morta horizontal do jogo",
-   "ru": "Горизонтальная мёртвая зона в игре"
-  },
-  {
-   "zh": "游戏纵向死区",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "遊戲縱向死區",
-   "en": "In-game vertical deadzone",
-   "ja": "ゲーム内の縦方向デッドゾーン",
-   "ko": "게임 내 세로 데드존",
-   "es": "Zona muerta vertical del juego",
-   "fr": "Zone morte verticale du jeu",
-   "de": "Vertikale Totzone im Spiel",
-   "pt-BR": "Zona morta vertical do jogo",
-   "ru": "Вертикальная мёртвая зона в игре"
   },
   {
    "zh": "源 %1 fps",
@@ -38339,58 +36896,6 @@
    "ru": "Ползунки"
   },
   {
-   "zh": "滚轮向上",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "滾輪向上",
-   "en": "Wheel up",
-   "ja": "ホイール 上",
-   "ko": "휠 위",
-   "es": "Rueda arriba",
-   "fr": "Molette haut",
-   "de": "Mausrad hoch",
-   "pt-BR": "Roda para cima",
-   "ru": "Колесо вверх"
-  },
-  {
-   "zh": "滚轮向下",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "滾輪向下",
-   "en": "Wheel down",
-   "ja": "ホイール 下",
-   "ko": "휠 아래",
-   "es": "Rueda abajo",
-   "fr": "Molette bas",
-   "de": "Mausrad runter",
-   "pt-BR": "Roda para baixo",
-   "ru": "Колесо вниз"
-  },
-  {
-   "zh": "滚轮向右",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "滾輪向右",
-   "en": "Wheel right",
-   "ja": "ホイール 右",
-   "ko": "휠 오른쪽",
-   "es": "Rueda derecha",
-   "fr": "Molette droite",
-   "de": "Mausrad rechts",
-   "pt-BR": "Roda para a direita",
-   "ru": "Колесо вправо"
-  },
-  {
-   "zh": "滚轮向左",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "滾輪向左",
-   "en": "Wheel left",
-   "ja": "ホイール 左",
-   "ko": "휠 왼쪽",
-   "es": "Rueda izquierda",
-   "fr": "Molette gauche",
-   "de": "Mausrad links",
-   "pt-BR": "Roda para a esquerda",
-   "ru": "Колесо влево"
-  },
-  {
    "zh": "滚轮：%1 %2",
    "src": "qml/NrTuningWindow.qml",
    "zh-TW": "滾輪：%1 %2",
@@ -38415,45 +36920,6 @@
    "de": "Abrollfestigkeit (%)",
    "pt-BR": "Resistência ao rolamento (%)",
    "ru": "Сила отката (%)"
-  },
-  {
-   "zh": "满杆占比 %1%",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "搖桿推滿時間佔比 %1%",
-   "en": "Full stick %1% of the time",
-   "ja": "スティック最大入力の割合 %1%",
-   "ko": "스틱 최대 입력 비율 %1%",
-   "es": "Palanca al máximo el %1% del tiempo",
-   "fr": "Stick à fond %1% du temps",
-   "de": "Stick am Anschlag: %1% der Zeit",
-   "pt-BR": "Analógico no máximo em %1% do tempo",
-   "ru": "Стик отклонён до упора %1% времени"
-  },
-  {
-   "zh": "满杆手速",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "滿桿手速",
-   "en": "Speed for full stick",
-   "ja": "最大入力に達するマウス速度",
-   "ko": "스틱 최대 입력에 필요한 속도",
-   "es": "Velocidad para inclinar la palanca al máximo",
-   "fr": "Vitesse pour incliner le stick au maximum",
-   "de": "Mausgeschwindigkeit bei Vollausschlag",
-   "pt-BR": "Velocidade para deflexão total do analógico",
-   "ru": "Скорость для полного отклонения стика"
-  },
-  {
-   "zh": "满杆速度（800 DPI）",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "滿桿速度（800 DPI）",
-   "en": "Full stick speed (800 DPI)",
-   "ja": "最大入力に達する速度 (800 DPI)",
-   "ko": "스틱 최대 입력 속도(800 DPI)",
-   "es": "Velocidad para inclinación máxima (800 DPI)",
-   "fr": "Vitesse de déflexion maximale (800 DPI)",
-   "de": "Geschwindigkeit für Vollausschlag (800 DPI)",
-   "pt-BR": "Velocidade de inclinação máxima (800 DPI)",
-   "ru": "Скорость полного отклонения (800 DPI)"
   },
   {
    "zh": "灵敏度",
@@ -38547,19 +37013,6 @@
    "ru": "Clicking Start замораживает настройки этой партии. "
   },
   {
-   "zh": "点击画面开始键鼠控制",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "點擊畫面開始鍵鼠控制",
-   "en": "Click the picture to start keyboard & mouse control",
-   "ja": "画面をクリックしてキーボードとマウスで操作",
-   "ko": "화면을 클릭해 키보드와 마우스로 조작",
-   "es": "Haz clic en la imagen para controlar con teclado y ratón",
-   "fr": "Cliquez sur l’image pour utiliser le clavier et la souris",
-   "de": "Bild anklicken, um mit Tastatur und Maus zu steuern",
-   "pt-BR": "Clique na imagem para controlar com teclado e mouse",
-   "ru": "Нажмите на изображение для управления клавиатурой и мышью"
-  },
-  {
    "zh": "点击画面选择片源",
    "src": "qml/MinimalPage.qml",
    "zh-TW": "點擊畫面選擇片源",
@@ -38623,19 +37076,6 @@
    "de": "Klicken Sie auf eine Datei auf der linken Seite zur Vorschau",
    "pt-BR": "Clique em um arquivo à esquerda para visualizar",
    "ru": "Нажмите файл слева для предварительного просмотра"
-  },
-  {
-   "zh": "点手柄上的按键即可录入主键。",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "點擊手把按鍵即可錄入主按鍵。",
-   "en": "Click a controller button to record its primary binding.",
-   "ja": "コントローラーのボタンをクリックしてメインキーを登録します。",
-   "ko": "컨트롤러 버튼을 클릭해 기본 키를 등록하세요.",
-   "es": "Haz clic en un botón del mando para asignar su tecla principal.",
-   "fr": "Cliquez sur un bouton de la manette pour enregistrer sa touche principale.",
-   "de": "Zum Belegen der Haupttaste eine Controller-Taste anklicken.",
-   "pt-BR": "Clique em um botão do controle para gravar sua tecla principal.",
-   "ru": "Нажмите кнопку на схеме, чтобы назначить основную клавишу."
   },
   {
    "zh": "点曲线",
@@ -39091,19 +37531,6 @@
    "de": "Spielen Sie mit Tastatur und Maus oder einem PC-Controller. Das Bild kommt weiterhin von der Capture-Karte.",
    "pt-BR": "Jogue com teclado e mouse ou com um controle do PC enquanto a placa de captura fornece a imagem.",
    "ru": "Играйте с клавиатурой и мышью или геймпадом ПК. Изображение по-прежнему поступает с платы захвата."
-  },
-  {
-   "zh": "用键鼠模拟手柄，可改键位和瞄准手感。",
-   "src": "qml/ControllerMethodPage.qml",
-   "zh-TW": "用鍵鼠模擬手把，可調整按鍵與瞄準手感。",
-   "en": "Use a keyboard and mouse as a controller, with editable bindings and aim settings.",
-   "ja": "キーボードとマウスでコントローラーを再現し、割り当てと照準を調整できます。",
-   "ko": "키보드와 마우스로 컨트롤러를 흉내 내고 키 배치와 조준 감각을 조정할 수 있습니다.",
-   "es": "Usa el teclado y el ratón como mando. Puedes ajustar las teclas y el apuntado.",
-   "fr": "Utilisez le clavier et la souris comme manette, avec touches et visée réglables.",
-   "de": "Verwende Tastatur und Maus als Controller und passe Belegung und Zielsteuerung an.",
-   "pt-BR": "Use teclado e mouse como controle, com teclas e mira ajustáveis.",
-   "ru": "Используйте клавиатуру и мышь как геймпад с настраиваемыми клавишами и прицеливанием."
   },
   {
    "zh": "由旧的 NR 预设导入",
@@ -40198,19 +38625,6 @@
    "ru": "Целевые строки"
   },
   {
-   "zh": "直接使用这台电脑上的手柄，串流软件创建的虚拟手柄也可用。",
-   "src": "qml/ControllerMethodPage.qml",
-   "zh-TW": "可直接使用這台電腦的手把，也支援串流軟體建立的虛擬手把。",
-   "en": "Use a controller on this PC, including virtual controllers created by streaming apps.",
-   "ja": "この PC のコントローラーを使えます。配信アプリが作成した仮想コントローラーにも対応します。",
-   "ko": "이 PC의 컨트롤러를 사용합니다. 스트리밍 앱에서 만든 가상 컨트롤러도 사용할 수 있습니다.",
-   "es": "Usa un mando de este PC, incluidos los mandos virtuales de otras aplicaciones de transmisión.",
-   "fr": "Utilisez une manette de ce PC, y compris une manette virtuelle créée par une application de diffusion.",
-   "de": "Verwende einen Controller an diesem PC, auch virtuelle Controller aus Streaming-Apps.",
-   "pt-BR": "Use um controle deste PC, incluindo controles virtuais de aplicativos de transmissão.",
-   "ru": "Используйте геймпад этого ПК, включая виртуальные геймпады программ трансляции."
-  },
-  {
    "zh": "直接打开 HTTP、HTTPS、RTSP、RTP 或 UDP 视频流",
    "src": "qml/NetworkSourceDialog.qml",
    "zh-TW": "直接開啟 HTTP、HTTPS、RTSP、RTP 或 UDP 影片串流",
@@ -40482,32 +38896,6 @@
    "de": "Schlafen (kann geweckt werden)",
    "pt-BR": "Dormir (pode ser acordado)",
    "ru": "Сон (можно разбудить)"
-  },
-  {
-   "zh": "瞄准曲线",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "瞄準曲線",
-   "en": "Aim curve",
-   "ja": "照準カーブ",
-   "ko": "조준 곡선",
-   "es": "Curva de apuntado",
-   "fr": "Courbe de visée",
-   "de": "Zielkurve",
-   "pt-BR": "Curva de mira",
-   "ru": "Кривая прицеливания"
-  },
-  {
-   "zh": "瞄准算法",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "瞄準演算法",
-   "en": "Aim algorithm",
-   "ja": "エイムの方式",
-   "ko": "조준 알고리즘",
-   "es": "Algoritmo de apuntado",
-   "fr": "Algorithme de visée",
-   "de": "Zielalgorithmus",
-   "pt-BR": "Algoritmo de mira",
-   "ru": "Алгоритм прицеливания"
   },
   {
    "zh": "知道了",
@@ -41056,19 +39444,6 @@
    "ru": "Пусто"
   },
   {
-   "zh": "空格",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "空白鍵",
-   "en": "Space",
-   "ja": "スペース",
-   "ko": "스페이스",
-   "es": "Espacio",
-   "fr": "Espace",
-   "de": "Leertaste",
-   "pt-BR": "Espaço",
-   "ru": "Пробел"
-  },
-  {
    "zh": "空间分离半径",
    "src": "qml/NrTuningWindow.qml",
    "zh-TW": "空間分離半徑",
@@ -41353,19 +39728,6 @@
    "de": "Zum ersten Mal hier?",
    "pt-BR": "Primeira vez aqui?",
    "ru": "Вы здесь впервые?"
-  },
-  {
-   "zh": "第三人称",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "第三人稱",
-   "en": "Third-person",
-   "ja": "三人称",
-   "ko": "3인칭",
-   "es": "Tercera persona",
-   "fr": "Troisième personne",
-   "de": "Third-Person",
-   "pt-BR": "Terceira pessoa",
-   "ru": "От третьего лица"
   },
   {
    "zh": "第二次 %1",
@@ -42172,19 +40534,6 @@
    "de": "Vertikal",
    "pt-BR": "Vertical",
    "ru": "По вертикали"
-  },
-  {
-   "zh": "纵向灵敏度",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "縱向靈敏度",
-   "en": "Vertical sensitivity",
-   "ja": "垂直感度",
-   "ko": "세로 감도",
-   "es": "Sensibilidad vertical",
-   "fr": "Sensibilité verticale",
-   "de": "Vertikale Empfindlichkeit",
-   "pt-BR": "Sensibilidade vertical",
-   "ru": "Вертикальная чувствительность"
   },
   {
    "zh": "纹理",
@@ -45125,19 +43474,6 @@
    "ru": "Меню"
   },
   {
-   "zh": "菜单摇杆",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "選單搖桿",
-   "en": "Menu stick",
-   "ja": "メニュー用スティック",
-   "ko": "메뉴 스틱",
-   "es": "Palanca de menú",
-   "fr": "Stick de menu",
-   "de": "Menü-Stick",
-   "pt-BR": "Analógico do menu",
-   "ru": "Стик меню"
-  },
-  {
    "zh": "蓝",
    "src": "qml/ColourCurve.qml",
    "zh-TW": "藍",
@@ -45814,19 +44150,6 @@
    "ru": "Режим вида"
   },
   {
-   "zh": "视角",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "視角",
-   "en": "Camera",
-   "ja": "視点",
-   "ko": "시점",
-   "es": "Cámara",
-   "fr": "Caméra",
-   "de": "Kamera",
-   "pt-BR": "Câmera",
-   "ru": "Камера"
-  },
-  {
    "zh": "视频",
    "src": "qml/ExportPage.qml",
    "zh-TW": "影片",
@@ -46295,32 +44618,6 @@
    "ru": "Сенсорная панель"
   },
   {
-   "zh": "触摸板上滑",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "觸控板上滑",
-   "en": "Swipe up",
-   "ja": "上にスワイプ",
-   "ko": "위로 스와이프",
-   "es": "Deslizar arriba",
-   "fr": "Balayer vers le haut",
-   "de": "Nach oben wischen",
-   "pt-BR": "Deslizar para cima",
-   "ru": "Смахнуть вверх"
-  },
-  {
-   "zh": "触摸板下滑",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "觸控板下滑",
-   "en": "Swipe down",
-   "ja": "下にスワイプ",
-   "ko": "아래로 스와이프",
-   "es": "Deslizar abajo",
-   "fr": "Balayer vers le bas",
-   "de": "Nach unten wischen",
-   "pt-BR": "Deslizar para baixo",
-   "ru": "Смахнуть вниз"
-  },
-  {
    "zh": "触摸板仅转发按压",
    "src": "qml/Ps5SourceDialog.qml",
    "zh-TW": "觸控板只轉發按壓",
@@ -46332,45 +44629,6 @@
    "de": "Nur Touchpad-Klicks",
    "pt-BR": "Apenas cliques do touchpad",
    "ru": "Только нажатия сенсорной панели"
-  },
-  {
-   "zh": "触摸板右滑",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "觸控板右滑",
-   "en": "Swipe right",
-   "ja": "右にスワイプ",
-   "ko": "오른쪽 스와이프",
-   "es": "Deslizar a la derecha",
-   "fr": "Balayer à droite",
-   "de": "Nach rechts wischen",
-   "pt-BR": "Deslizar à direita",
-   "ru": "Смахнуть вправо"
-  },
-  {
-   "zh": "触摸板左滑",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "觸控板左滑",
-   "en": "Swipe left",
-   "ja": "左にスワイプ",
-   "ko": "왼쪽 스와이프",
-   "es": "Deslizar a la izquierda",
-   "fr": "Balayer à gauche",
-   "de": "Nach links wischen",
-   "pt-BR": "Deslizar à esquerda",
-   "ru": "Смахнуть влево"
-  },
-  {
-   "zh": "触摸板按下",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "觸控板按下",
-   "en": "Touchpad click",
-   "ja": "タッチパッド押し込み",
-   "ko": "터치패드 누르기",
-   "es": "Clic del panel táctil",
-   "fr": "Clic du pavé tactile",
-   "de": "Touchpad-Klick",
-   "pt-BR": "Clique no touchpad",
-   "ru": "Нажатие тачпада"
   },
   {
    "zh": "让主机切换到串流分辨率",
@@ -47242,19 +45500,6 @@
    "de": "Maximale Zeilen für die Übersetzung",
    "pt-BR": "Máximo de linhas traduzidas",
    "ru": "Максимум строк перевода"
-  },
-  {
-   "zh": "试一试",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "試一試",
-   "en": "Try it",
-   "ja": "試す",
-   "ko": "시험해 보기",
-   "es": "Probar",
-   "fr": "Essayer",
-   "de": "Ausprobieren",
-   "pt-BR": "Testar",
-   "ru": "Попробовать"
   },
   {
    "zh": "该地址没有视频流",
@@ -49389,45 +47634,6 @@
    "ru": "Показывать как SDR"
   },
   {
-   "zh": "转向",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "轉向",
-   "en": "Steering",
-   "ja": "ステアリング",
-   "ko": "조향",
-   "es": "Dirección",
-   "fr": "Direction",
-   "de": "Lenkung",
-   "pt-BR": "Direção",
-   "ru": "Руль"
-  },
-  {
-   "zh": "转向加满时间",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "轉向加滿時間",
-   "en": "Time to full steering",
-   "ja": "最大舵角までの時間",
-   "ko": "최대 조향까지 걸리는 시간",
-   "es": "Tiempo hasta el giro máximo",
-   "fr": "Temps jusqu’au braquage maximal",
-   "de": "Zeit bis zum vollen Lenkeinschlag",
-   "pt-BR": "Tempo até esterçar ao máximo",
-   "ru": "Время до полного поворота руля"
-  },
-  {
-   "zh": "转向回正时间",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "轉向回正時間",
-   "en": "Steering return time",
-   "ja": "ステアリングが中央に戻る時間",
-   "ko": "조향 복귀 시간",
-   "es": "Tiempo de retorno a centro",
-   "fr": "Temps de retour au centre",
-   "de": "Lenkung zurück zur Mitte",
-   "pt-BR": "Tempo de retorno ao centro",
-   "ru": "Время возврата руля в центр"
-  },
-  {
    "zh": "转换为 ASS 文本字幕",
    "src": "src/engine/ExportStreams.cpp",
    "zh-TW": "轉換為 ASS 文字字幕",
@@ -49790,19 +47996,6 @@
    "de": "Irreguläre Eingabezeitleiste",
    "pt-BR": "Tempo de entrada irregular",
    "ru": "Ввод временной шкалы нерегулярный"
-  },
-  {
-   "zh": "输入死区",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "輸入死區",
-   "en": "Input deadzone",
-   "ja": "入力デッドゾーン",
-   "ko": "입력 데드존",
-   "es": "Zona muerta de entrada",
-   "fr": "Zone morte d’entrée",
-   "de": "Eingabe-Totzone",
-   "pt-BR": "Zona morta de entrada",
-   "ru": "Мёртвая зона ввода"
   },
   {
    "zh": "输入空间不匹配",
@@ -50494,19 +48687,6 @@
    "ru": "Назад к списку"
   },
   {
-   "zh": "返回游戏开始测试",
-   "src": "qml/ControllerPanelWindow.qml",
-   "zh-TW": "返回遊戲開始測試",
-   "en": "Return to game and start test",
-   "ja": "ゲームに戻ってテスト開始",
-   "ko": "게임으로 돌아가 테스트 시작",
-   "es": "Volver al juego e iniciar la prueba",
-   "fr": "Revenir au jeu et lancer le test",
-   "de": "Zum Spiel zurück und Test starten",
-   "pt-BR": "Voltar ao jogo e iniciar o teste",
-   "ru": "Вернуться в игру и начать тест"
-  },
-  {
    "zh": "还原",
    "src": "qml/TopDock.qml",
    "zh-TW": "還原",
@@ -51001,32 +49181,6 @@
    "ru": "Открыть страницу экспорта"
   },
   {
-   "zh": "进出载具切换延时",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "進出載具切換延遲",
-   "en": "Vehicle layout switch delay",
-   "ja": "乗降時のレイアウト切替の遅延",
-   "ko": "탑승·하차 시 배치 전환 지연",
-   "es": "Retraso de cambio de esquema al entrar o salir del vehículo",
-   "fr": "Délai de changement de disposition en entrant ou sortant d’un véhicule",
-   "de": "Verzögerung beim Layoutwechsel am Fahrzeug",
-   "pt-BR": "Atraso da troca de esquema ao entrar ou sair do veículo",
-   "ru": "Задержка смены раскладки при посадке или выходе"
-  },
-  {
-   "zh": "进出载具时切换布局",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "進出載具時切換配置",
-   "en": "Switch layout when entering or exiting a vehicle",
-   "ja": "乗降時にレイアウトを切り替える",
-   "ko": "탑승하거나 내릴 때 배치 전환",
-   "es": "Cambiar esquema al entrar o salir de un vehículo",
-   "fr": "Changer de disposition en entrant ou sortant d’un véhicule",
-   "de": "Layout beim Ein- oder Aussteigen wechseln",
-   "pt-BR": "Trocar de esquema ao entrar ou sair do veículo",
-   "ru": "Менять раскладку при посадке и выходе"
-  },
-  {
    "zh": "进程内待呈现",
    "src": "qml/ProPage.qml",
    "zh-TW": "處理程序內待呈現",
@@ -51378,19 +49532,6 @@
    "ru": "Выйти"
   },
   {
-   "zh": "退格",
-   "src": "qml/KeyCap.qml",
-   "zh-TW": "倒退鍵",
-   "en": "Bksp",
-   "ja": "バックスペース",
-   "ko": "백스페이스",
-   "es": "Retroceso",
-   "fr": "Retour",
-   "de": "Rücktaste",
-   "pt-BR": "Apagar",
-   "ru": "Назад"
-  },
-  {
    "zh": "送显画面缩放",
    "src": "qml/ProDisplayPanel.qml",
    "zh-TW": "送顯畫面縮放",
@@ -51625,19 +49766,6 @@
    "ru": "Выбор устройства, принудительное стерео или HDMI passthrough"
   },
   {
-   "zh": "选择方向后回到游戏，镜头刚开始移动时按空格保存。",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "選擇方向後回到遊戲，鏡頭剛開始移動時按空白鍵儲存。",
-   "en": "Pick an axis and return to the game. Press Space to save as soon as the camera moves.",
-   "ja": "方向を選んでゲームに戻り、カメラが動き始めたら Space で保存します。",
-   "ko": "방향을 선택하고 게임으로 돌아가세요. 카메라가 움직이기 시작하면 Space로 저장하세요.",
-   "es": "Elige un eje y vuelve al juego. Pulsa Espacio para guardar en cuanto se mueva la cámara.",
-   "fr": "Choisissez un axe et revenez au jeu. Appuyez sur Espace pour enregistrer dès que la caméra bouge.",
-   "de": "Wähle eine Achse und kehre zum Spiel zurück. Speichere mit der Leertaste, sobald sich die Kamera bewegt.",
-   "pt-BR": "Escolha um eixo e volte ao jogo. Pressione Espaço para salvar assim que a câmera começar a se mover.",
-   "ru": "Выберите ось и вернитесь в игру. Нажмите пробел, чтобы сохранить значение, как только камера начнёт двигаться."
-  },
-  {
    "zh": "选择用于采集卡手柄控制的 Xbox 主机",
    "src": "qml/XboxSourceDialog.qml",
    "zh-TW": "選擇用於擷取卡手把控制的 Xbox 主機",
@@ -51740,19 +49868,6 @@
    "de": "Optionen",
    "pt-BR": "Opções",
    "ru": "Параметры"
-  },
-  {
-   "zh": "选项键",
-   "src": "qml/ConsolePadLabels.qml",
-   "zh-TW": "選項鍵",
-   "en": "Options button",
-   "ja": "オプションボタン",
-   "ko": "옵션 버튼",
-   "es": "Botón Opciones",
-   "fr": "Touche Options",
-   "de": "Options-Taste",
-   "pt-BR": "Botão Opções",
-   "ru": "Кнопка Options"
   },
   {
    "zh": "逐行",
@@ -52912,32 +51027,6 @@
    "ru": "Изменился цвет захвата; повторное подключение"
   },
   {
-   "zh": "释放键鼠",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "釋放鍵鼠",
-   "en": "Release keyboard & mouse",
-   "ja": "キーボードとマウスの操作を解除",
-   "ko": "키보드·마우스 제어 해제",
-   "es": "Liberar teclado y ratón",
-   "fr": "Libérer le clavier et la souris",
-   "de": "Tastatur und Maus freigeben",
-   "pt-BR": "Liberar teclado e mouse",
-   "ru": "Освободить клавиатуру и мышь"
-  },
-  {
-   "zh": "释放键鼠的快捷键",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "釋放鍵鼠的快速鍵",
-   "en": "Release shortcut",
-   "ja": "キーボード・マウス操作を解除するショートカット",
-   "ko": "키보드 및 마우스 제어 해제 단축키",
-   "es": "Atajo para liberar el teclado y el ratón",
-   "fr": "Raccourci pour libérer le clavier et la souris",
-   "de": "Tastenkürzel zum Freigeben von Tastatur und Maus",
-   "pt-BR": "Atalho para liberar teclado e mouse",
-   "ru": "Сочетание для освобождения клавиатуры и мыши"
-  },
-  {
    "zh": "重做",
    "src": "qml/ColourPanel.qml",
    "zh-TW": "重做",
@@ -53001,19 +51090,6 @@
    "de": "Umbenennen · kopieren · löschen",
    "pt-BR": "Renomear · copiar · excluir",
    "ru": "Переименовать · копировать · удалить"
-  },
-  {
-   "zh": "重命名档案",
-   "src": "qml/ControllerBindingsPage.qml",
-   "zh-TW": "重新命名設定檔",
-   "en": "Rename profile",
-   "ja": "プロファイル名を変更",
-   "ko": "프로필 이름 변경",
-   "es": "Renombrar perfil",
-   "fr": "Renommer le profil",
-   "de": "Profil umbenennen",
-   "pt-BR": "Renomear perfil",
-   "ru": "Переименовать профиль"
   },
   {
    "zh": "重建（改设置、切换或跳转）",
@@ -53131,19 +51207,6 @@
    "de": "Knoten zurücksetzen",
    "pt-BR": "Redefinir nó",
    "ru": "Сбросить узел"
-  },
-  {
-   "zh": "重置鼠标手感",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "重設滑鼠手感",
-   "en": "Reset mouse tuning",
-   "ja": "マウス調整をリセット",
-   "ko": "마우스 조정 초기화",
-   "es": "Restablecer ajustes del ratón",
-   "fr": "Réinitialiser les réglages souris",
-   "de": "Mauseinstellungen zurücksetzen",
-   "pt-BR": "Redefinir ajustes do mouse",
-   "ru": "Сбросить настройки мыши"
   },
   {
    "zh": "重连",
@@ -53302,32 +51365,6 @@
    "ru": "Ошибка 112"
   },
   {
-   "zh": "键位",
-   "src": "qml/ControllerPanelWindow.qml",
-   "zh-TW": "按鍵配置",
-   "en": "Bindings",
-   "ja": "割り当て",
-   "ko": "키 설정",
-   "es": "Asignaciones",
-   "fr": "Attributions",
-   "de": "Belegung",
-   "pt-BR": "Atalhos",
-   "ru": "Назначения"
-  },
-  {
-   "zh": "键位速查",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "鍵位速查",
-   "en": "Key reference",
-   "ja": "キー割り当て一覧",
-   "ko": "키 배치 보기",
-   "es": "Guía de teclas",
-   "fr": "Guide des touches",
-   "de": "Tastenübersicht",
-   "pt-BR": "Guia de teclas",
-   "ru": "Справка по кнопкам"
-  },
-  {
    "zh": "键盘鼠标",
    "src": "qml/ControllerMethodPage.qml",
    "zh-TW": "鍵盤滑鼠",
@@ -53365,84 +51402,6 @@
    "de": "Tastatur und Maus nicht erfasst · Klicken Sie auf das Bild",
    "pt-BR": "Teclado e mouse não capturado · clique na imagem para capturar",
    "ru": "Клавиатура и мышь не захвачены · щелкните картинку для захвата"
-  },
-  {
-   "zh": "键盘鼠标模式下可用",
-   "src": "qml/ControllerPanelWindow.qml",
-   "zh-TW": "鍵盤滑鼠模式下可用",
-   "en": "Available in keyboard & mouse mode",
-   "ja": "キーボードとマウスで操作する場合に使用できます",
-   "ko": "키보드·마우스 모드에서 사용 가능",
-   "es": "Disponible en modo de teclado y ratón",
-   "fr": "Disponible en mode clavier et souris",
-   "de": "Im Tastatur-und-Maus-Modus verfügbar",
-   "pt-BR": "Disponível no modo teclado e mouse",
-   "ru": "Доступно в режиме клавиатуры и мыши"
-  },
-  {
-   "zh": "键鼠控制中",
-   "src": "qml/ControllerPanelWindow.qml",
-   "zh-TW": "鍵鼠控制中",
-   "en": "Keyboard & mouse active",
-   "ja": "キーボードとマウスで操作中",
-   "ko": "키보드·마우스로 조작 중",
-   "es": "Teclado y ratón activos",
-   "fr": "Clavier et souris actifs",
-   "de": "Tastatur und Maus aktiv",
-   "pt-BR": "Teclado e mouse ativos",
-   "ru": "Клавиатура и мышь активны"
-  },
-  {
-   "zh": "键鼠控制中 · %1",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "鍵鼠控制中 · %1",
-   "en": "Keyboard & mouse active · %1",
-   "ja": "キーボードとマウスで操作中 · %1",
-   "ko": "키보드·마우스로 조작 중 · %1",
-   "es": "Teclado y ratón activos · %1",
-   "fr": "Clavier et souris actifs · %1",
-   "de": "Tastatur und Maus aktiv · %1",
-   "pt-BR": "Teclado e mouse ativos · %1",
-   "ru": "Управление клавиатурой и мышью · %1"
-  },
-  {
-   "zh": "键鼠控制时降低延迟",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "鍵鼠控制時降低延遲",
-   "en": "Reduce latency during keyboard & mouse control",
-   "ja": "キーボード・マウス操作時の遅延を低減",
-   "ko": "키보드 및 마우스 제어 시 지연 줄이기",
-   "es": "Reducir la latencia al usar teclado y ratón",
-   "fr": "Réduire la latence avec le clavier et la souris",
-   "de": "Latenz bei Steuerung mit Tastatur und Maus senken",
-   "pt-BR": "Reduzir a latência durante o controle por teclado e mouse",
-   "ru": "Снижать задержку при управлении клавиатурой и мышью"
-  },
-  {
-   "zh": "键鼠映射",
-   "src": "qml/CaptureSourceDialog.qml",
-   "zh-TW": "鍵鼠映射",
-   "en": "Keyboard & mouse mapping",
-   "ja": "キーボードとマウスの割り当て",
-   "ko": "키보드·마우스 매핑",
-   "es": "Asignación de teclado y ratón",
-   "fr": "Mappage clavier et souris",
-   "de": "Tastatur- und Mausbelegung",
-   "pt-BR": "Mapeamento de teclado e mouse",
-   "ru": "Раскладка клавиатуры и мыши"
-  },
-  {
-   "zh": "键鼠映射速查表 / 释放键鼠",
-   "src": "qml/SettingsPage.qml",
-   "zh-TW": "鍵鼠對應速查表 / 釋放鍵鼠",
-   "en": "Keymap Cheat Sheet / Release Mouse & Keyboard",
-   "ja": "キーマウ割り当て早見表 / 制御解除",
-   "ko": "키마 매핑 요약표 / 제어 해제",
-   "es": "Guía de teclas / Soltar teclado y ratón",
-   "fr": "Aide-mémoire touches / Libérer clavier-souris",
-   "de": "Tasten-Spickzettel / Eingabe freigeben",
-   "pt-BR": "Cola de teclas / Liberar teclado e mouse",
-   "ru": "Шпаргалка клавиш / Освободить ввод"
   },
   {
    "zh": "镜像失败时自动改用 GitHub 直连。",
@@ -54418,19 +52377,6 @@
    "de": "Inoffiziell: Verbindet sich mit dem Streaming-Dienst von Microsoft auf die gleiche Weise wie Open-Source-Clients wie Greenlight. Nicht mit Microsoft verbunden; es funktioniert möglicherweise nicht mehr, wenn Microsoft etwas ändert. Nur für den eigenen Account und die eigene Konsole.",
    "pt-BR": "Não oficial: conecta-se ao serviço de streaming da Microsoft da mesma forma que clientes de código aberto como o Greenlight. Não afiliado à Microsoft; ela pode parar de funcionar sempre que a Microsoft mudar alguma coisa. Apenas para sua própria conta e console.",
    "ru": "Unofficial: подключается к потоковому сервису Microsoft так же, как и клиенты с открытым исходным кодом, такие как Greenlight. Не связанная с Microsoft, она может перестать работать, когда Microsoft что-то меняет. Только для собственного аккаунта и консоли."
-  },
-  {
-   "zh": "面向有纹理的静止场景。测试会自动转动镜头，约 20 秒。",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "面向有紋理的靜止場景。測試會自動轉動鏡頭，約 20 秒。",
-   "en": "Face a still scene with visible detail. The test turns the camera automatically and takes about 20 seconds.",
-   "ja": "模様のある静止した場所に向いてください。テストは自動でカメラを回転させ、約 20 秒かかります。",
-   "ko": "세부 무늬가 잘 보이는 정지 장면을 바라보세요. 테스트가 자동으로 카메라를 돌리며 약 20초가 걸립니다.",
-   "es": "Mira hacia una escena estática con detalles. La prueba gira la cámara y dura unos 20 segundos.",
-   "fr": "Orientez la caméra vers une scène immobile et détaillée. Le test la fait tourner automatiquement et dure environ 20 secondes.",
-   "de": "Richte die Kamera auf eine unbewegte Szene mit sichtbaren Details. Der Test dreht die Kamera automatisch und dauert etwa 20 Sekunden.",
-   "pt-BR": "Olhe para uma cena parada com detalhes visíveis. O teste gira a câmera automaticamente e leva cerca de 20 segundos.",
-   "ru": "Направьте камеру на неподвижную сцену с заметными деталями. Тест автоматически поворачивает камеру и занимает около 20 секунд."
   },
   {
    "zh": "音画同步",
@@ -56448,32 +54394,6 @@
    "ru": "Водитель по умолчанию (без переопределения)"
   },
   {
-   "zh": "驾驶",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "駕駛",
-   "en": "Driving",
-   "ja": "運転",
-   "ko": "운전",
-   "es": "Conducción",
-   "fr": "Conduite",
-   "de": "Fahren",
-   "pt-BR": "Direção",
-   "ru": "Вождение"
-  },
-  {
-   "zh": "驾驶时鼠标转向",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "駕駛時用滑鼠轉向",
-   "en": "Steer with mouse while driving",
-   "ja": "運転中にマウスで操舵",
-   "ko": "운전 중 마우스로 조향",
-   "es": "Dirigir con el ratón al conducir",
-   "fr": "Diriger à la souris pendant la conduite",
-   "de": "Beim Fahren mit der Maus lenken",
-   "pt-BR": "Virar com o mouse ao dirigir",
-   "ru": "Управлять рулём мышью"
-  },
-  {
    "zh": "验证新版启动",
    "src": "qml/UpdateDialog.qml",
    "zh-TW": "驗證新版啟動",
@@ -57239,136 +55159,6 @@
    "de": "Standard Hohe Qualität (Lanczos-2 AA) für scharfe Vollbild- und Fensterskalierung; bei knapper High-Hz-Leistung auf „Leistung“ (bilinear) wechseln.",
    "pt-BR": "Alta qualidade padrão (Lanczos-2 AA) mantém tela cheia e janelas nítidas; use 'Rápido' (bilinear) em GPUs médias com alta taxa de atualização.",
    "ru": "По умолч. «Высокое качество» (Lanczos-2 AA) для чёткого масштабирования; на средних GPU с высокой герцовкой можно выбрать «Быстрый» (билинейный)."
-  },
-  {
-   "zh": "鼠标 → 右摇杆",
-   "src": "qml/ConsoleKeymapOverlay.qml",
-   "zh-TW": "滑鼠 → 右搖桿",
-   "en": "Mouse → Right stick",
-   "ja": "マウス → 右スティック",
-   "ko": "마우스 → 오른쪽 스틱",
-   "es": "Ratón → Stick derecho",
-   "fr": "Souris → Stick droit",
-   "de": "Maus → Rechter Stick",
-   "pt-BR": "Mouse → Analógico direito",
-   "ru": "Мышь → правый стик"
-  },
-  {
-   "zh": "鼠标中键",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "滑鼠中鍵",
-   "en": "Middle mouse",
-   "ja": "マウス中ボタン",
-   "ko": "마우스 가운데 버튼",
-   "es": "Botón central del ratón",
-   "fr": "Bouton central de la souris",
-   "de": "Mittlere Maustaste",
-   "pt-BR": "Botão do meio do mouse",
-   "ru": "Средняя кнопка мыши"
-  },
-  {
-   "zh": "鼠标侧键 1",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "滑鼠側鍵 1",
-   "en": "Mouse side button 1",
-   "ja": "マウス側面ボタン 1",
-   "ko": "마우스 측면 버튼 1",
-   "es": "Botón lateral 1 del ratón",
-   "fr": "Bouton latéral 1 de la souris",
-   "de": "Maustaste seitlich 1",
-   "pt-BR": "Botão lateral 1 do mouse",
-   "ru": "Боковая кнопка мыши 1"
-  },
-  {
-   "zh": "鼠标侧键 2",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "滑鼠側鍵 2",
-   "en": "Mouse side button 2",
-   "ja": "マウス側面ボタン 2",
-   "ko": "마우스 측면 버튼 2",
-   "es": "Botón lateral 2 del ratón",
-   "fr": "Bouton latéral 2 de la souris",
-   "de": "Maustaste seitlich 2",
-   "pt-BR": "Botão lateral 2 do mouse",
-   "ru": "Боковая кнопка мыши 2"
-  },
-  {
-   "zh": "鼠标右键",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "滑鼠右鍵",
-   "en": "Right mouse",
-   "ja": "マウス右ボタン",
-   "ko": "마우스 오른쪽 버튼",
-   "es": "Botón derecho del ratón",
-   "fr": "Bouton droit de la souris",
-   "de": "Rechte Maustaste",
-   "pt-BR": "Botão direito do mouse",
-   "ru": "Правая кнопка мыши"
-  },
-  {
-   "zh": "鼠标实际 DPI",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "滑鼠實際 DPI",
-   "en": "Mouse hardware DPI",
-   "ja": "マウス本体の DPI",
-   "ko": "마우스 실제 DPI",
-   "es": "DPI real del ratón",
-   "fr": "DPI matériel de la souris",
-   "de": "Tatsächliche Maus-DPI",
-   "pt-BR": "DPI real do mouse",
-   "ru": "Фактический DPI мыши"
-  },
-  {
-   "zh": "鼠标左键",
-   "src": "qml/ControllerDiagram.qml",
-   "zh-TW": "滑鼠左鍵",
-   "en": "Left mouse",
-   "ja": "マウス左ボタン",
-   "ko": "마우스 왼쪽 버튼",
-   "es": "Botón izquierdo del ratón",
-   "fr": "Bouton gauche de la souris",
-   "de": "Linke Maustaste",
-   "pt-BR": "Botão esquerdo do mouse",
-   "ru": "Левая кнопка мыши"
-  },
-  {
-   "zh": "鼠标控右摇杆",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "滑鼠控制右搖桿",
-   "en": "Mouse controls right stick",
-   "ja": "マウスで右スティックを操作",
-   "ko": "마우스로 오른쪽 스틱 조작",
-   "es": "El ratón controla el stick derecho",
-   "fr": "La souris contrôle le stick droit",
-   "de": "Maus steuert den rechten Stick",
-   "pt-BR": "Mouse controla o analógico direito",
-   "ru": "Мышь управляет правым стиком"
-  },
-  {
-   "zh": "鼠标转向灵敏度",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "滑鼠轉向靈敏度",
-   "en": "Mouse steering sensitivity",
-   "ja": "マウス操舵感度",
-   "ko": "마우스 조향 감도",
-   "es": "Sensibilidad de dirección con ratón",
-   "fr": "Sensibilité de la direction à la souris",
-   "de": "Empfindlichkeit der Mauslenkung",
-   "pt-BR": "Sensibilidade da direção com mouse",
-   "ru": "Чувствительность управления рулём мышью"
-  },
-  {
-   "zh": "鼠标陀螺仪",
-   "src": "qml/ControllerFeelPage.qml",
-   "zh-TW": "滑鼠陀螺儀",
-   "en": "Mouse to gyro",
-   "ja": "マウスでジャイロ操作",
-   "ko": "마우스 자이로",
-   "es": "Ratón a giroscopio",
-   "fr": "Souris vers gyroscope",
-   "de": "Maus als Gyroskop",
-   "pt-BR": "Mouse como giroscópio",
-   "ru": "Мышь как гироскоп"
   },
   {
    "zh": "（MP4，录下处理后的画面和正在播放的声音）",

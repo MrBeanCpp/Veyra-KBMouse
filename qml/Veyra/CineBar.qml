@@ -660,7 +660,7 @@ Rectangle {
                     icon: true
                     iconName: "gamepad"
                     ghost: !bar.controllerPanelOpen
-                    tip: qsTr("手柄映射")
+                    tip: qsTr("手柄控制")
                     onClicked: bar.requestControllerPanel()
                 }
 

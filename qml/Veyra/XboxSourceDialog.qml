@@ -56,7 +56,7 @@ DialogLayer {
         objectName: "controller-panel-xbox-entry"
         Layout.alignment: Qt.AlignLeft
         visible: veyra.xboxControl?.available === true
-        text: qsTr("手柄连接")
+        text: qsTr("手柄控制")
         trailingIcon: "chevronRight"
         onClicked: dialogHost.openControllerConnection(true)
     }

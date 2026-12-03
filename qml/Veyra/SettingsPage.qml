@@ -1474,8 +1474,7 @@ VPage {
                                 { a: qsTr("窗口拖动"), k: qsTr("窗口化下左键按住画面拖动") },
                                 { a: qsTr("播放 / 暂停（播放文件时）"), k: qsTr("单击画面") },
                                 { a: qsTr("字幕延时 ±1 秒"), k: "Shift+Z / Shift+X" },
-                                { a: qsTr("手柄映射侧边面板"), k: "Ctrl+Alt+F1" },
-                                { a: qsTr("键鼠映射速查表 / 释放键鼠"), k: "F2 / F1" },
+                                { a: qsTr("手柄控制"), k: "Ctrl+Alt+F1" },
                                 { a: qsTr("性能诊断卡顿打点（记录中）"), k: "Ctrl+Alt+M" },
                                 { a: qsTr("串流状态浮层"), k: "Ctrl+Alt+Shift+S" },
                             ]

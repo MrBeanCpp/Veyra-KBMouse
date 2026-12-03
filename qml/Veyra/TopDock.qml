@@ -306,7 +306,7 @@ Item {
                 icon: true
                 iconName: "gamepad"
                 ghost: !dockRoot.controllerPanelOpen
-                tip: qsTr("手柄映射")
+                tip: qsTr("手柄控制")
                 onClicked: dockRoot.requestControllerPanel()
             }
 

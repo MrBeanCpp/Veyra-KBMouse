@@ -125,7 +125,7 @@ DialogLayer {
             label: qsTr("手柄控制")
             ControllerPanelButton {
                 objectName: "controller-panel-ps5-entry"
-                text: qsTr("手柄连接")
+                text: qsTr("手柄控制")
                 trailingIcon: "chevronRight"
                 onClicked: dialogHost.openControllerConnection()
             }
