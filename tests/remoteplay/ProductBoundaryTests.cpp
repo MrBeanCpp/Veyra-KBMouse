@@ -1405,6 +1405,74 @@ static void vehicleEntryDetection() {
     std::cout << "PS5_VEHICLE_ENTRY triggers, vehicle card, inspection, hotwire and cancellation passed\n";
 }
 
+static void vehicleEntryAcrossMenus() {
+    using Detector = veyra::ui::Ps5VehicleEntryDetector;
+    using namespace veyra::remoteplay;
+    constexpr HostTime ms = 10'000;
+    veyra::ui::Ps5KeyboardMouse mouse;
+    const auto require = [](bool condition, const char* message) {
+        if (!condition) throw std::runtime_error(message);
+    };
+    const auto tap = [&](unsigned key) { mouse.key(key, true); mouse.key(key, false); };
+    const auto tick = [&](int at, const ControllerFeedback& feedback = {}, HostTime confirmed = 0, bool captured = true) {
+        const auto evidence = mouse.updateVehicleFeedback(feedback, at * ms, captured, confirmed);
+        mouse.sample(.008);
+        return evidence;
+    };
+    ControllerFeedback foot, vehicle;
+    foot.triggers = vehicle.triggers = true;
+    foot.leftTrigger[0] = foot.rightTrigger[0] = 0x05;
+    vehicle.leftTrigger = vehicle.rightTrigger = {0x21, 0xff, 0x03};
+
+    for (unsigned back : {VK_ESCAPE, VK_BACK, VK_XBUTTON1}) {
+        mouse = {};
+        tap('F'); tick(13430, foot);
+        const auto old = mouse.vehicleCardRequest(13430 * ms);
+        tap(VK_ESCAPE); tick(15000, {}, old);
+        require(old && !mouse.driving() && !mouse.vehicleCardRequest(15000 * ms), "Pause kept the entry scan");
+        tap(back); tick(45000, {}, old);
+        const auto retry = mouse.vehicleCardRequest(45000 * ms);
+        require(retry && retry != old && !tick(45125, vehicle, old), "Return accepted stale evidence or triggers");
+        tap(back); tick(54000);
+        const auto renewed = mouse.vehicleCardRequest(63500 * ms);
+        require(renewed && renewed != retry && !tick(63500, {}, retry), "Nested return reused an expired scan");
+        require(tick(63625, {}, renewed) == Detector::VehicleCard && mouse.driving(), "Fresh card after return missed");
+    }
+
+    mouse = {};
+    tap('E'); tick(1000);
+    tap('M'); tick(1100);
+    for (int at = 1108; at < 22000; at += 8) {
+        tick(at);
+        require(!mouse.vehicleCardRequest(at * ms), "Scanning while quick map open");
+    }
+    require(mouse.mapMenu(), "Quick map was not open");
+    tap('M'); tick(22000);
+    for (int at = 22008; mouse.mapShortcutActive() && at < 22200; at += 8) tick(at);
+    tick(22200);
+    require(!mouse.mapShortcutActive() && mouse.vehicleCardRequest(22200 * ms), "Quick map lost pending entry");
+    tap(VK_BACK); tick(32200);
+    require(!mouse.vehicleCardRequest(32200 * ms), "Expired retry rearmed on Back");
+
+    mouse = {};
+    tap(VK_ESCAPE); tick(1000); tap(VK_BACK); tick(1200);
+    require(!mouse.vehicleCardRequest(1200 * ms), "Ordinary pause armed entry");
+    // The quick-map shortcut consumes other keys on its opening tick.
+    tap('E'); tap('M'); tick(1210);
+    for (int at = 1218; at < 2000; at += 8) tick(at);
+    tap(VK_BACK); tick(2000);
+    for (int at = 2008; at < 2200; at += 8) tick(at);
+    require(!mouse.mapShortcutActive() && !mouse.vehicleCardRequest(2200 * ms), "Quick map armed a swallowed interaction");
+    mouse = {};
+    tap('E'); tick(2000); tap(VK_ESCAPE); tick(2100);
+    tick(2200, {}, 0, false); tap(VK_BACK); tick(2300);
+    require(!mouse.vehicleCardRequest(2300 * ms), "Pending entry survived capture loss");
+    tap('F'); tick(3000); tap(VK_ESCAPE); tick(3100);
+    tap(VK_F6); tap(VK_F6); tap(VK_ESCAPE); tick(3200);
+    require(!mouse.driving() && !mouse.vehicleCardRequest(3200 * ms), "Manual mode changes retained pending entry");
+    std::cout << "PS5_VEHICLE_MENU pause, quick map, nested returns, timeout and cancellation passed\n";
+}
+
 int virtualInput(){
     using namespace veyra::remoteplay;
     if(!SDL_InitSubSystem(SDL_INIT_GAMEPAD))return 20;
@@ -1551,6 +1619,7 @@ int main(int argc,char** argv){
     keyboardWeaponWheel();
     vehicleFlightBindings();
     vehicleEntryDetection();
+    vehicleEntryAcrossMenus();
     vehicleCardShapes();
     veyra::source::RemotePlaySessionSourceTestAccess::controlOnlyBoundary();
     if(!veyra::source::RemotePlaySessionSourceTestAccess::slowConsumer())return 44;

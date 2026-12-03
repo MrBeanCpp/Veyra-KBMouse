@@ -221,10 +221,15 @@ public:
         using Input = Ps5VehicleEntryDetector::Input;
         auto input = Input::Inactive;
         const bool interact = std::exchange(entryPressed_, false);
-        if (captured && !pressed_['M'] && !mapShortcutActive() && !driving_ && !calibration.active() && !lowCalibration.active()) {
+        if (captured && !driving_ && !calibration.active() && !lowCalibration.active()) {
             input = interact ? Input::InteractPressed : Input::OnFoot;
         }
-        const auto evidence = vehicleEntry_.update(input, feedback, now, pressed_['Z'], held_['H'], confirmedCard);
+        using Menu = Ps5VehicleEntryDetector::Menu;
+        Menu menu = Menu::None;
+        if (mapShortcutActive() || pressed_['M']) menu = Menu::QuickMap;
+        else if (pressed_[VK_ESCAPE]) menu = Menu::OptionsPressed;
+        else if (pressed_[VK_BACK] || pressed_[VK_XBUTTON1]) menu = Menu::BackPressed;
+        const auto evidence = vehicleEntry_.update(input, feedback, now, pressed_['Z'], held_['H'], confirmedCard, menu);
         if (evidence) setDriving(true, true);
         return evidence;
     }
@@ -451,7 +456,6 @@ private:
         loadoutX_ = loadoutY_ = dx_ = dy_ = 0.0;
         partnerSolo_ = false;
         partnerMinLeft_ = 0.0;
-        vehicleEntry_.cancel();
         entryPressed_ = false;
     }
 
@@ -601,6 +605,7 @@ private:
         }
         pressed_.reset();
         pressed_.set(VK_ESCAPE, optionsPressed);
+        entryPressed_ = false;
         vehicleEntry_.cancel();
         partnerSolo_ = false;
         partnerMinLeft_ = 0.0;
