@@ -9,7 +9,6 @@
 
 #include <opus/opus.h>
 #include <variant>
-#include "veyra/remoteplay/MappedController.h"
 
 extern "C" {
 #include <libavutil/frame.h>
@@ -175,15 +174,9 @@ struct XboxSessionSource::Impl {
 
     // Input and feedback
     std::mutex inputMutex;
-    using Native = std::variant<xbox::MouseFrame, xbox::KeyboardFrame>;
-    std::deque<Native> nativeEdges;
-    std::array<bool, 256> sentKeys{};
-    bool native = false;
-    uint8_t sentMouseButtons = 0;
     std::deque<remoteplay::ControllerState> padEdges;
     remoteplay::ControllerState physical;
     Clock::time_point physicalAt{};
-    std::weak_ptr<remoteplay::MappedController> mapped;
     xbox::GamepadFrame lastPad;
     Clock::time_point lastPadSent{};
     bool padSent = false;
@@ -202,13 +195,6 @@ struct XboxSessionSource::Impl {
     mutable Clock::time_point rateStart = Clock::now();
     mutable uint64_t rateUnits = 0, rateDecoded = 0, rateBytes = 0;
     mutable double receivedFps = 0, decodedFps = 0, videoMbps = 0;
-
-    void releaseNative() {
-        nativeEdges.clear();
-        if (sentMouseButtons) nativeEdges.emplace_back(xbox::MouseFrame{});
-        for (size_t i = 1; i < sentKeys.size(); ++i)
-            if (sentKeys[i]) nativeEdges.emplace_back(xbox::KeyboardFrame{uint8_t(i), false});
-    }
 
     ~Impl() {
         if (dummyTarget) av_frame_free(&dummyTarget);
@@ -827,83 +813,27 @@ void XboxSessionSource::controller(const remoteplay::ControllerState& state) {
     if (p.padEdges.size() >= 16) { p.padEdges.clear(); p.padEdges.push_back({}); }
     p.padEdges.push_back(state);
 }
-void XboxSessionSource::setMappedController(std::weak_ptr<remoteplay::MappedController> mapped, bool native) {
-    const auto p = p_.load();
-    std::lock_guard lock(p->inputMutex);
-    if (p->native) p->releaseNative();
-    p->native = native;
-    p->mapped = std::move(mapped);
-}
-void XboxSessionSource::nativeKey(xbox::KeyboardFrame frame) {
-    const auto p = p_.load();
-    std::lock_guard lock(p->inputMutex);
-    if (!p->native || !p->streaming) return;
-    if (p->nativeEdges.size() >= 320) p->releaseNative();
-    p->nativeEdges.emplace_back(frame);
-}
-void XboxSessionSource::nativeMouse(xbox::MouseFrame frame) {
-    const auto p = p_.load();
-    std::lock_guard lock(p->inputMutex);
-    if (!p->native || !p->streaming) return;
-    if (!p->nativeEdges.empty()) {
-        auto* last = std::get_if<xbox::MouseFrame>(&p->nativeEdges.back());
-        if (last && last->buttons == frame.buttons && last->relative == frame.relative) {
-            last->x += frame.x;
-            last->y += frame.y;
-            last->wheelX += frame.wheelX;
-            last->wheelY += frame.wheelY;
-            return;
-        }
-    }
-    if (p->nativeEdges.size() >= 320) p->releaseNative();
-    p->nativeEdges.emplace_back(frame);
-}
-
 void XboxSessionSource::sendInput() {
     auto& p = *p_.load();
     const auto timer = std::unique_ptr<void, decltype(&CloseHandle)>(
         CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS), &CloseHandle);
     auto due = Clock::now();
-    const auto sendNative = [&p](const Impl::Native& event) {
-        if (const auto* mouse = std::get_if<xbox::MouseFrame>(&event)) p.rtc.sendMouse(*mouse);
-        else p.rtc.sendKeyboard(std::get<xbox::KeyboardFrame>(event));
-    };
     while (!cancel_ && !p.ended) {
         const auto now = Clock::now();
-        const auto us = std::chrono::duration_cast<std::chrono::microseconds>(now.time_since_epoch()).count();
         remoteplay::ControllerState state;
-        std::shared_ptr<remoteplay::MappedController> mapped;
-        std::array<Impl::Native, 16> nativeEvents;
-        size_t nativeCount = 0;
-        bool native = false;
         {
             std::lock_guard lock(p.inputMutex);
             if (now - p.physicalAt > std::chrono::milliseconds(100)) { p.physical = {}; p.padEdges.clear(); }
             if (!p.padEdges.empty()) { p.physical = p.padEdges.front(); p.padEdges.pop_front(); }
             state = p.physical;
-            mapped = p.mapped.lock();
-            if (p.native && (!mapped || !mapped->hasFocus())) {
-                p.native = false;
-                p.releaseNative();
-            }
-            native = p.native;
-            while (!p.nativeEdges.empty() && nativeCount < nativeEvents.size()) {
-                const auto event = p.nativeEdges.front();
-                p.nativeEdges.pop_front();
-                if (const auto* key = std::get_if<xbox::KeyboardFrame>(&event)) p.sentKeys[key->key] = key->pressed;
-                else p.sentMouseButtons = std::get<xbox::MouseFrame>(event).buttons;
-                nativeEvents[nativeCount++] = event;
-            }
         }
-        const auto frame = xbox::gamepadFromController(native ? remoteplay::ControllerState{} :
-            mapped ? mapped->sample(us, state) : state);
+        const auto frame = xbox::gamepadFromController(state);
         if (!p.padSent || frame != p.lastPad || now - p.lastPadSent >= std::chrono::milliseconds(33)) {
             p.rtc.sendGamepad(frame);
             p.lastPad = frame;
             p.lastPadSent = now;
             p.padSent = true;
         }
-        for (size_t i = 0; i < nativeCount; ++i) sendNative(nativeEvents[i]);
         const auto end = Clock::now();
         do { due += std::chrono::milliseconds(4); } while (due <= end);
         LARGE_INTEGER delay;
@@ -915,8 +845,6 @@ void XboxSessionSource::sendInput() {
     p.rtc.sendGamepad(xbox::GamepadFrame{});
     std::lock_guard lock(p.inputMutex);
     p.streaming = false;
-    p.releaseNative();
-    for (const auto& event : p.nativeEdges) sendNative(event);
 }
 
 remoteplay::ControllerFeedback XboxSessionSource::takeFeedback() {

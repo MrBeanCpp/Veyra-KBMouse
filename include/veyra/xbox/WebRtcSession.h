@@ -82,8 +82,6 @@ public:
     bool waitReady(std::chrono::milliseconds timeout);
 
     void sendGamepad(const GamepadFrame& frame);   // sent when it changes, and at least every 33 ms by the caller
-    void sendMouse(const MouseFrame&);
-    void sendKeyboard(const KeyboardFrame&);
     void requestKeyframe();
     void videoPresented(uint32_t rtpTimestamp,int64_t arrival,int64_t submitted,int64_t decoded,int64_t presented);
     void close();

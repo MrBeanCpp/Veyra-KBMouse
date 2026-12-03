@@ -24,7 +24,6 @@ Item {
         else pendingGuideOpen = true
     }
     onDialogChanged: {
-        if (dialog !== "" && veyra.ps5Input) veyra.ps5Input.releasePs5()
         if (dialog !== "capture") {
             if (legacyCapturePickerLoader.item) legacyCapturePickerLoader.item.close()
         }
@@ -41,10 +40,10 @@ Item {
         }
     }
     function close() { host.dialog = ""; xboxHostPicker = false }
-    function openPs5Mapping(xbox = false, page = "", driving = undefined) {
+    function openControllerConnection(xbox = false) {
         const captureOnly = dialog === "capture" || (dialog === "xbox" && xboxHostPicker)
             || (dialog === "" && veyra.sourceKind === "capture")
-        controllerPanel?.open({platform: xbox ? "xbox" : "ps5", page, driving, captureOnly})
+        controllerPanel?.open({platform: xbox ? "xbox" : "ps5", captureOnly})
     }
     function pickXboxHost() {
         xboxHostPicker = true

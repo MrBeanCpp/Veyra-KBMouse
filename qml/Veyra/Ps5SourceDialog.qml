@@ -121,13 +121,13 @@ DialogLayer {
             }
         }
         VRow {
-            visible: !!veyra.ps5Input
+            visible: veyra.ps5Control?.available === true
             label: qsTr("手柄控制")
             ControllerPanelButton {
                 objectName: "controller-panel-ps5-entry"
-                text: qsTr("手柄映射")
+                text: qsTr("手柄连接")
                 trailingIcon: "chevronRight"
-                onClicked: dialogHost.openPs5Mapping()
+                onClicked: dialogHost.openControllerConnection()
             }
         }
         VRow {

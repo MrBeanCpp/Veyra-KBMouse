@@ -7489,19 +7489,6 @@
    "ru": ".Бэкэнд оптического потока недоступен: переключитесь на AMD FidelityFX в настройках или отключите зависимые эффекты"
   },
   {
-   "zh": "。常见原因是硬件解码器分配内存失败（4K 片源居多）：关闭后重开播放器可恢复；若反复出现，可在 设置→播放 把解码改成「软件」",
-   "src": "src/engine/EngineController.cpp",
-   "zh-TW": "。常見原因是硬件解碼器分配內存失敗（4K 片源居多）：關閉后重開播放器可恢復；若反復出現，可在 設置→播放 把解碼改成「軟件」",
-   "en": ". Hardware decoding may have failed to allocate memory, especially for 4K. Restart the player; if it recurs, choose Software decoding in Settings → Playback",
-   "ja": "。特に 4K でハードウェアデコーダーのメモリ確保に失敗する場合があります。プレイヤーを再起動し、再発する場合は設定→再生でソフトウェアデコードを選んでください",
-   "ko": ". 특히 4K에서 하드웨어 디코더의 메모리 할당 실패가 원인일 수 있습니다. 플레이어를 다시 시작하고, 반복되면 설정→재생에서 소프트웨어 디코딩을 선택하세요",
-   "es": ". Decodificación de hardware puede haber fallado en asignar la memoria, especialmente para 4K. reiniciar el jugador; si se repite, elegir decodificación de software en Ajustes → Playback",
-   "fr": ". Le décodage du matériel peut avoir échoué à attribuer la mémoire, en particulier pour 4K. Redémarrer le lecteur; si elle se réactive, choisissez le décodage logiciel dans Paramètres → Lecture",
-   "de": "Die Hardware-Dekodierung hat möglicherweise die Speicherzuweisung nicht durchgeführt, insbesondere für 4K. Starten Sie den Player neu; wenn er erneut auftritt, wählen Sie Software-Dekodierung in Einstellungen → Wiedergabe",
-   "pt-BR": ". A decodificação do hardware pode ter falhado em alocar memória, especialmente para 4K. Reinicie o jogador; se ele voltar, escolha a decodificação do software em Configurações → Playback",
-   "ru": "Аппаратное декодирование, возможно, не смогло выделить память, особенно для 4K. Перезагрузите проигрыватель; если он повторяется, выберите Программное декодирование в настройках → Воспроизведение"
-  },
-  {
    "zh": "。推荐「自动」：窗口用「高」，不抢 OBS、浏览器、游戏等同时运行的程序；全屏用「实时」，最跟手。显卡满载时「实时」会自动退回「高」。",
    "src": "qml/SettingsPage.qml",
    "zh-TW": "。推薦「自動」：視窗用「高」，不搶 OBS、瀏覽器、遊戲等同時執行的程式；全螢幕用「即時」，最跟手。顯示卡滿載時「即時」會自動退回「高」。",
@@ -11974,19 +11961,6 @@
    "ru": "Полноэкранный дисплей отключён. Окно восстановлено."
   },
   {
-   "zh": "全屏期间显存持续增长了 %1 GB，已退出全屏保护播放；当前会话使用窗口播放。增强设置保留。原因尚未确认，可开启设置中的 OBS 游戏采集兼容、重启后测试全屏。",
-   "src": "src/ui/QmlPlayerBridge.cpp",
-   "zh-TW": "全螢幕期間顯示記憶體持續增加了 %1 GB，已退出全螢幕保護播放；目前工作階段使用視窗播放。增強設定保留。原因尚未確認，可開啟設定中的 OBS 遊戲擷取相容、重新啟動後測試全螢幕。",
-   "en": "VRAM kept growing by %1 GB in fullscreen. Playback has returned to a window for this session, keeping enhancement settings. The cause is unconfirmed. You can enable OBS game capture compatibility in Settings, restart, and test fullscreen again.",
-   "ja": "全画面中に VRAM が %1 GB 増え続けたため、この再生はウィンドウ表示に戻りました。映像処理の設定は維持します。原因は未確認です。設定で OBS ゲームキャプチャ互換を有効にし、再起動して全画面を再テストできます。",
-   "ko": "전체 화면에서 VRAM이 %1GB 이상 계속 늘어 창 모드로 전환했습니다. 보정 설정은 유지되며 원인은 아직 확인되지 않았습니다. 설정에서 OBS 게임 캡처 호환성을 켜고 다시 시작한 뒤 확인할 수 있습니다.",
-   "es": "VRAM siguió creciendo %1 GB en pantalla completa. Playback ha regresado a una ventana para esta sesión, manteniendo la configuración de mejora. La causa no está confirmada. Puede activar OBS compatibilidad de captura de juego en Ajustes, reiniciar y probar pantalla completa de nuevo.",
-   "fr": "VRAM continue de croître par %1 GB en plein écran. Playback est retourné à une fenêtre pour cette session, conservant les paramètres d'amélioration. La cause n'est pas confirmée. Vous pouvez activer la compatibilité de capture de jeu OBS dans Paramètres, redémarrer et tester à nouveau plein écran.",
-   "de": "VRAM wuchs im Vollbild um %1 GB. Die Wiedergabe ist für diese Sitzung in ein Fenster zurückgekehrt, wobei die Erweiterungseinstellungen beibehalten wurden. Die Ursache ist nicht bestätigt. Sie können die OBS-Spielerfassungskompatibilität in den Einstellungen aktivieren, neu starten und den Vollbildmodus erneut testen.",
-   "pt-BR": "VRAM continuou a crescer em %1 GB em tela cheia. A reprodução retornou a uma janela para esta sessão, mantendo as configurações de realce. A causa não está confirmada. Você pode ativar OBS a compatibilidade de captura de jogo em Configurações, reiniciar e testar tela cheia novamente.",
-   "ru": "VRAM продолжает расти %1 GB в полноэкранном режиме. Воспроизведение возвратилось к окну для этой сессии, сохраняя настройки улучшения. Причина неподтверждена. Вы можете включить совместимость захвата игры OBS в настройках, перезагрузить и снова протестировать полный экран."
-  },
-  {
    "zh": "全屏画面仍由 Windows 合成。若出现卡顿，可试用显示器支持的其他刷新率。",
    "src": "src/ui/bridge/Status.cpp",
    "zh-TW": "全螢幕畫面仍由 Windows 合成。若出現卡頓，可試用顯示器支援的其他更新率。",
@@ -16016,19 +15990,6 @@
    "de": "Nur der Knotenmodus verwendet Edit-Verbindungen",
    "pt-BR": "Somente o modo nó usa conexões de edição",
    "ru": "Только режим узла использует соединения редактирования"
-  },
-  {
-   "zh": "只检测到 %1 次有效镜头响应。请换到有纹理的静止场景再试。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "只偵測到 %1 次有效鏡頭反應。請換到有紋理的靜止場景再試。",
-   "en": "Detected only %1 usable camera responses. Try a still scene with visible detail.",
-   "ja": "カメラの有効な反応を %1 回しか検出できませんでした。模様のある静止した場所で再試行してください。",
-   "ko": "유효한 카메라 반응이 %1회만 감지되었습니다. 세부 무늬가 잘 보이는 정지 장면에서 다시 시도하세요.",
-   "es": "Solo se detectaron %1 respuestas válidas de la cámara. Prueba en una escena estática con detalles visibles.",
-   "fr": "Seulement %1 réponses exploitables de la caméra détectées. Réessayez dans une scène immobile avec des détails visibles.",
-   "de": "Nur %1 verwertbare Kamerareaktionen erkannt. Versuche es mit einer unbewegten Szene mit sichtbaren Details.",
-   "pt-BR": "Foram detectadas apenas %1 respostas utilizáveis da câmera. Tente em uma cena parada com detalhes visíveis.",
-   "ru": "Обнаружено только %1 пригодных для замера откликов камеры. Повторите проверку в неподвижной сцене с заметными деталями."
   },
   {
    "zh": "只清影片记忆，不动显示设备记忆",
@@ -21608,19 +21569,6 @@
    "ru": "Сохранённый хост "
   },
   {
-   "zh": "已保存游戏死区 %1%",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "已儲存遊戲死區 %1%",
-   "en": "Saved game deadzone of %1%",
-   "ja": "ゲームのデッドゾーン %1% を保存しました",
-   "ko": "게임 데드존 %1% 저장됨",
-   "es": "Zona muerta del juego de %1% guardada",
-   "fr": "Zone morte du jeu de %1 % enregistrée",
-   "de": "Spiel-Totzone von %1 % gespeichert",
-   "pt-BR": "Zona morta do jogo de %1% salva",
-   "ru": "Мёртвая зона игры %1% сохранена"
-  },
-  {
    "zh": "已保存的设备（未连接）",
    "src": "src/ui/bridge/Preferences.cpp",
    "zh-TW": "已儲存的裝置（未連接）",
@@ -22295,19 +22243,6 @@
    "de": "Farb-Preset exportiert",
    "pt-BR": "Predefinição de cor exportada",
    "ru": "Цветовой пресет экспортирован"
-  },
-  {
-   "zh": "已将 %1 从原按键移到此处。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "已將 %1 從原按鍵移到這裡。",
-   "en": "Moved %1 from its previous binding.",
-   "ja": "%1 の割り当てをこのボタンに移動しました。",
-   "ko": "기존에 지정된 %1 키를 이 버튼으로 옮겼습니다.",
-   "es": "Se movió %1 de su asignación anterior.",
-   "fr": "%1 a été déplacé depuis son affectation précédente.",
-   "de": "%1 wurde von seiner bisherigen Belegung hierher verschoben.",
-   "pt-BR": "%1 foi movido da atribuição anterior.",
-   "ru": "Прежняя привязка %1 перенесена сюда."
   },
   {
    "zh": "已将 AMD VFG 渲染分辨率降至 384p 以保流畅",
@@ -28992,45 +28927,6 @@
    "ru": "Кадровая частота камеры"
   },
   {
-   "zh": "摇杆 %1% · 镜头开始转动时按空格保存 · ←／→ 暂停并微调 · Esc 取消",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "搖桿 %1% · 鏡頭開始轉動時按空白鍵儲存 · ←／→ 暫停並微調 · Esc 取消",
-   "en": "Stick %1% · Space saves when the camera starts moving · ←/→ holds and adjusts · Esc cancels",
-   "ja": "スティック %1% · カメラが動き始めたら Space で保存 · ←/→ で停止して微調整 · Esc で中止",
-   "ko": "스틱 %1% · 카메라가 움직이기 시작하면 Space로 저장 · ←/→로 멈추고 미세 조정 · Esc로 취소",
-   "es": "Stick al %1% · Pulsa Espacio al empezar a girar la cámara · ←/→ pausa y ajusta · Esc cancela",
-   "fr": "Stick à %1% · Espace enregistre dès que la caméra bouge · ←/→ fige et ajuste · Échap annule",
-   "de": "Stick %1% · Bei Kamerabewegung mit Leertaste speichern · ←/→ hält und korrigiert · Esc bricht ab",
-   "pt-BR": "Analógico em %1% · Espaço salva quando a câmera começa a se mover · ←/→ pausa e ajusta · Esc cancela",
-   "ru": "Стик %1% · Сохраните пробелом, когда камера начнёт двигаться · ←/→ фиксируют и уточняют · Esc отменяет"
-  },
-  {
-   "zh": "摇杆发送到画面提交 · 关闭补帧 %1 ms",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "搖桿送出到畫面提交 · 關閉補幀 %1 ms",
-   "en": "Stick send to frame submission · Frame generation off %1 ms",
-   "ja": "スティック送信からフレーム提出まで · フレーム生成オフ %1 ms",
-   "ko": "스틱 전송부터 프레임 제출까지 · 프레임 생성 끔 %1 ms",
-   "es": "Del envío del stick a la entrega del fotograma · Generación desactivada %1 ms",
-   "fr": "De l’envoi du stick à la soumission de l’image · Génération désactivée %1 ms",
-   "de": "Vom Senden des Stick-Signals bis zur Bildübergabe · Frame-Generierung aus %1 ms",
-   "pt-BR": "Do envio do analógico à apresentação do quadro · Geração de quadros desligada %1 ms",
-   "ru": "От отправки сигнала стика до передачи кадра на вывод · Без генерации кадров %1 мс"
-  },
-  {
-   "zh": "摇杆发送到画面提交 · 关闭补帧 %1 ms · 开启补帧 %2 ms",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "搖桿傳送到畫面提交 · 關閉補幀 %1 ms · 開啟補幀 %2 ms",
-   "en": "Stick send to frame submission · FG off %1 ms · FG on %2 ms",
-   "ja": "スティック送信からフレーム提出まで · 生成オフ %1 ms · オン %2 ms",
-   "ko": "스틱 전송에서 프레임 제출까지 · 생성 끔 %1 ms · 켬 %2 ms",
-   "es": "Envío de palanca a entrega de imagen · Generación desactivada %1 ms · Activada %2 ms",
-   "fr": "De l’envoi du stick à la soumission d’image · Génération désactivée %1 ms · Activée %2 ms",
-   "de": "Vom Stick-Versand zur Bildübergabe · Frame-Generierung aus %1 ms · ein %2 ms",
-   "pt-BR": "Do envio do analógico à apresentação do quadro · Geração desligada %1 ms · Ligada %2 ms",
-   "ru": "От отправки стика до подачи кадра · Без генерации %1 мс · С генерацией %2 мс"
-  },
-  {
    "zh": "撤销",
    "src": "qml/ColourPanel.qml",
    "zh-TW": "撤銷",
@@ -30433,19 +30329,6 @@
    "de": "Konnte den decodierten Frame nicht behalten; die Wiedergabe wurde gestoppt",
    "pt-BR": "Não foi possível manter o quadro descodificado; a reprodução parou",
    "ru": "Не удалось сохранить расшифрованный кадр; воспроизведение прекратилось"
-  },
-  {
-   "zh": "无法保存键鼠映射。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "無法儲存鍵鼠映射。",
-   "en": "Could not save the keyboard and mouse mapping.",
-   "ja": "キーボードとマウスの割り当てを保存できませんでした。",
-   "ko": "키보드·마우스 매핑을 저장할 수 없습니다.",
-   "es": "No se pudo guardar la asignación de teclado y ratón.",
-   "fr": "Le mappage clavier et souris n’a pas pu être enregistré.",
-   "de": "Die Tastatur- und Mausbelegung konnte nicht gespeichert werden.",
-   "pt-BR": "Não foi possível salvar o mapeamento de teclado e mouse.",
-   "ru": "Не удалось сохранить раскладку клавиатуры и мыши."
   },
   {
    "zh": "无法先保存当前设置，测试没有开始",
@@ -33958,19 +33841,6 @@
    "ru": "Неизвестный сетевой режим"
   },
   {
-   "zh": "未确认死区。请在镜头开始移动时按空格保存。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "未確認死區。請在鏡頭開始移動時按空白鍵儲存。",
-   "en": "Dead zone was not confirmed. Press Space when the camera starts moving to save it.",
-   "ja": "デッドゾーンが確定されませんでした。カメラが動き始めたら Space で保存してください。",
-   "ko": "데드존이 확인되지 않았습니다. 카메라가 움직이기 시작하면 Space를 눌러 저장하세요.",
-   "es": "No se confirmó la zona muerta. Pulsa Espacio para guardarla cuando empiece a moverse la cámara.",
-   "fr": "Zone morte non confirmée. Appuyez sur Espace dès que la caméra bouge pour l’enregistrer.",
-   "de": "Totzone nicht bestätigt. Drücke die Leertaste, sobald sich die Kamera bewegt, um sie zu speichern.",
-   "pt-BR": "Zona morta não confirmada. Pressione Espaço quando a câmera começar a se mover para salvar.",
-   "ru": "Мёртвая зона не подтверждена. Чтобы сохранить её, нажмите пробел, как только камера начнёт двигаться."
-  },
-  {
    "zh": "未能归因",
    "src": "src/ui/PerfDiagnostics.cpp",
    "zh-TW": "未能歸因",
@@ -34764,19 +34634,6 @@
    "ru": "Калибровка…"
   },
   {
-   "zh": "校准完成 · 横向死区 %1% · 满杆画面速度 %2 px/s",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "校正完成 · 橫向死區 %1% · 滿桿畫面速度 %2 px/s",
-   "en": "Calibration complete · Horizontal deadzone %1% · Full-stick image speed %2 px/s",
-   "ja": "調整完了 · 横デッドゾーン %1% · 最大入力の画像速度 %2 px/s",
-   "ko": "보정 완료 · 가로 데드존 %1% · 스틱 최대 화면 속도 %2 px/s",
-   "es": "Calibración terminada · Zona muerta horizontal %1% · Velocidad de imagen al máximo %2 px/s",
-   "fr": "Étalonnage terminé · Zone morte horizontale %1 % · Vitesse d’image en butée %2 px/s",
-   "de": "Kalibrierung fertig · Horizontale Totzone %1 % · Bildgeschwindigkeit bei Vollausschlag %2 px/s",
-   "pt-BR": "Calibração concluída · Zona morta horizontal %1% · Velocidade da imagem no máximo %2 px/s",
-   "ru": "Калибровка завершена · Горизонтальная мёртвая зона %1% · Скорость изображения при полном отклонении %2 пкс/с"
-  },
-  {
    "zh": "校准当前游戏",
    "src": "qml/ControllerFeelPage.qml",
    "zh-TW": "校正目前遊戲",
@@ -34788,19 +34645,6 @@
    "de": "Aktuelles Spiel kalibrieren",
    "pt-BR": "Calibrar jogo atual",
    "ru": "Калибровать текущую игру"
-  },
-  {
-   "zh": "校准或延迟测试已取消",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "已取消校正或延遲測試",
-   "en": "Calibration or latency test cancelled",
-   "ja": "調整または遅延テストを中止しました",
-   "ko": "보정 또는 지연 테스트 취소됨",
-   "es": "Calibración o prueba de latencia cancelada",
-   "fr": "Étalonnage ou test de latence annulé",
-   "de": "Kalibrierung oder Latenztest abgebrochen",
-   "pt-BR": "Calibração ou teste de latência cancelado",
-   "ru": "Калибровка или замер задержки отменены"
   },
   {
    "zh": "校验更新包",
@@ -34944,19 +34788,6 @@
    "de": "Profilname",
    "pt-BR": "Nome do perfil",
    "ru": "Имя профиля"
-  },
-  {
-   "zh": "档案名称已存在。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "設定檔名稱已存在。",
-   "en": "A profile with this name already exists.",
-   "ja": "この名前のプロファイルは既に存在します。",
-   "ko": "이 이름의 프로필이 이미 있습니다.",
-   "es": "Ya existe un perfil con este nombre.",
-   "fr": "Un profil porte déjà ce nom.",
-   "de": "Ein Profil mit diesem Namen existiert bereits.",
-   "pt-BR": "Já existe um perfil com esse nome.",
-   "ru": "Профиль с таким именем уже существует."
   },
   {
    "zh": "档案操作",
@@ -35126,19 +34957,6 @@
    "de": "Eine Dolby Vision RPU wurde gefunden, aber die Kompatibilitätssignalisierung der Basisschicht fehlt, so dass die Farben nicht bestätigt werden können; gestoppt",
    "pt-BR": "Um RPU Dolby Vision foi encontrado, mas falta a sinalização de compatibilidade da camada base, portanto as cores não podem ser confirmadas; parado",
    "ru": "А. Dolby Было обнаружено видение RPU, но сигнализация совместимости базового слоя отсутствует, поэтому цвета не могут быть подтверждены; остановлено"
-  },
-  {
-   "zh": "检测到 OBS 游戏采集和小飞机（RTSS）同时注入 Veyra。两者默认的挂钩方式冲突，OBS 游戏采集可能抓不到画面（任何 D3D12 程序都一样）。在 RTSS 里添加 veyra_qml_ui.exe，并在它的设置中勾选“Use Microsoft Detours API hooking”；或在 OBS 改用窗口采集（Windows 10 1903+）",
-   "src": "src/ui/QmlPlayerBridge.cpp",
-   "zh-TW": "偵測到 OBS 遊戲擷取和小飛機（RTSS）同時注入 Veyra。兩者預設的掛鉤方式衝突，OBS 遊戲擷取可能抓不到畫面（任何 D3D12 程式都一樣）。在 RTSS 中新增 veyra_qml_ui.exe，並在它的設定中勾選「Use Microsoft Detours API hooking」；或在 OBS 改用視窗擷取（Windows 10 1903+）",
-   "en": "OBS game capture and RivaTuner (RTSS) are both injected into Veyra. Their default hooking conflicts, so OBS game capture may get no picture (true of any D3D12 program). Add veyra_qml_ui.exe in RTSS and tick \"Use Microsoft Detours API hooking\" in its settings, or use Window Capture in OBS (Windows 10 1903+)",
-   "ja": "OBS ゲームキャプチャと RivaTuner（RTSS）が両方とも Veyra に挿入されています。既定のフック方式が競合し、OBS ゲームキャプチャで映像が取れないことがあります（D3D12 のプログラムすべてで同じです）。RTSS に veyra_qml_ui.exe を追加して設定で「Use Microsoft Detours API hooking」をオンにするか、OBS でウィンドウキャプチャ（Windows 10 1903+）を使ってください",
-   "ko": "OBS 게임 캡처와 RivaTuner(RTSS)가 모두 Veyra에 주입됩니다. 기본 후킹이 충돌하므로 OBS 게임 캡처에서 화면이 나오지 않을 수 있습니다(모든 D3D12 프로그램에 해당). RTSS에 veyra_qml_ui.exe를 추가하고 설정에서 \"Microsoft Detours API 후킹 사용\"을 선택하거나 OBS(Windows 10 1903+)에서 창 캡처를 사용합니다.",
-   "es": "La captura del juego de OBS y RivaTuner (RTSS) se inyectan en Veyra. Sus conflictos de conexión predeterminados, por lo que la captura del juego de OBS puede no obtener ninguna imagen (verdadera de cualquier programa D3D12). Añadir veyra_qml_ui.exe en RTSS y garrapata \"Use Microsoft Detours API hooking\" en su configuración, o use Window Capture en OBS (Windows 10 1903+)",
-   "fr": "La capture de jeux OBS et RivaTuner (RTSS) sont tous deux injectés dans Veyra. Leurs conflits par défaut d'accroche, donc la capture de jeux OBS peut ne pas obtenir d'image (vraie de tout programme D3D12).",
-   "de": "OBS Game Capture und RivaTuner (RTSS) werden beide in Veyra eingeschleust. Ihre Standard-Hooking-Konflikte, so dass OBS Game Capture möglicherweise kein Bild erhält (egal ob es sich um ein D3D12-Programm handelt).",
-   "pt-BR": "A captura do jogo OBS e o RivaTuner (RTSS) são ambos injectados no Veyra. Os seus conflitos de gancho predefinidos, por isso a captura do jogo OBS pode não ter nenhuma imagem (verdadeira de qualquer programa D3D12). Adicione veyra_ qml_ui.exe em RTSS e marque \"Use o Microsoft Detours API hooking\" nas suas configurações ou use a captura da janela no OBS (Windows 10 1903+)",
-   "ru": "Захват OBS и RivaTuner (RTSS) вводятся в Veyra. Их конфликты крючкования по умолчанию, поэтому захват игры OBS может не получить изображения (истинное для любой программы D3D12). Добавьте veyra_qml_ui.exe в RTSS и нажмите «Использовать Microsoft Detours API-подключение» в своих настройках или используйте захват окна в OBS (Windows 10 1903 +)"
   },
   {
    "zh": "检测到 OBS 运行时自动生效：GPU 优先级最高用“高”，界面软件绘制",
@@ -36454,19 +36272,6 @@
    "ru": "Проверка %1 из %2: %3"
   },
   {
-   "zh": "正在测量画面响应 %1% · Esc 取消",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "正在測量畫面反應 %1% · Esc 取消",
-   "en": "Measuring video response %1% · Esc cancels",
-   "ja": "映像応答を測定中 %1% · Esc で中止",
-   "ko": "화면 응답 측정 중 %1% · Esc로 취소",
-   "es": "Midiendo la respuesta de la imagen %1% · Esc cancela",
-   "fr": "Mesure de la réponse de l’image %1% · Échap annule",
-   "de": "Bildreaktion wird gemessen %1% · Esc bricht ab",
-   "pt-BR": "Medindo a resposta da imagem %1% · Esc cancela",
-   "ru": "Измерение отклика изображения %1% · Esc отменяет"
-  },
-  {
    "zh": "正在登录 Xbox 串流服务…",
    "src": "src/source/XboxSessionSource.cpp",
    "zh-TW": "正在登入 Xbox 串流服務…",
@@ -36504,19 +36309,6 @@
    "de": "Warte auf Windows-Liveuntertitel…",
    "pt-BR": "Aguardando as legendas do Windows…",
    "ru": "Ожидание субтитров Windows…"
-  },
-  {
-   "zh": "正在等待游戏画面 · Esc 取消",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "正在等待遊戲畫面 · Esc 取消",
-   "en": "Waiting for game video · Esc cancels",
-   "ja": "ゲーム映像を待っています · Esc で中止",
-   "ko": "게임 화면 대기 중 · Esc로 취소",
-   "es": "Esperando imagen del juego · Esc cancela",
-   "fr": "Attente de l’image du jeu · Échap annule",
-   "de": "Warten auf das Spielbild · Esc bricht ab",
-   "pt-BR": "Aguardando imagem do jogo · Esc cancela",
-   "ru": "Ожидание изображения игры · Esc отменяет"
   },
   {
    "zh": "正在等待画面字幕…",
@@ -36909,19 +36701,6 @@
    "ru": "Эта функция используется VB-CABLE VB-Audio (donationware). Установите его в автономном режиме из пакета. Первая установка требует одобрения администратора. Перезагрузка Windows по запросу.\n\n1. В настройках записи Windows откройте свойства звука карты захвата, включите прослушивание этого устройства и выберите ввод CABLE. Если вы переименовали его, выберите новое имя."
   },
   {
-   "zh": "此快捷键已绑给手柄动作或其他功能，请先解绑。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "此快捷鍵已用於手把動作或其他功能，請先解除綁定。",
-   "en": "Remove the controller or feature binding before using this shortcut.",
-   "ja": "先にコントローラー操作または機能への割り当てを解除してください。",
-   "ko": "이 단축키를 쓰려면 기존 컨트롤러 동작이나 기능의 할당을 먼저 해제하세요.",
-   "es": "Quita la asignación al mando o a otra función antes de usar este atajo.",
-   "fr": "Retirez l’attribution à la manette ou à une autre fonction avant d’utiliser ce raccourci.",
-   "de": "Entferne zuerst die Zuweisung zur Controlleraktion oder Funktion.",
-   "pt-BR": "Remova a associação ao controle ou a outro recurso antes de usar este atalho.",
-   "ru": "Сначала удалите назначение на действие геймпада или другую функцию."
-  },
-  {
    "zh": "此显卡最多支持 {}X 帧生成；请求未应用",
    "src": "src/engine/EngineController.cpp",
    "zh-TW": "此顯示卡最多支援 {}X 幀生成；請求未應用",
@@ -37050,45 +36829,6 @@
    "de": "Diese Capture Card bietet dieses Format nicht an. Wählen Sie eine unterstützte Auflösung, Bildrate und Pixelformat.",
    "pt-BR": "Esta placa de captura não oferece este formato. Escolha uma resolução suportada, taxa de quadros e formato de pixel.",
    "ru": "Эта карта захвата не предлагает этот формат. Выберите поддерживаемое разрешение, частоту кадров и формат пикселей."
-  },
-  {
-   "zh": "此键已被另一套键位或布局切换占用。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "此鍵已被另一套配置或配置切換占用。",
-   "en": "This input is already used by another layout or the layout shortcut.",
-   "ja": "この入力は別の配置または配置切替に使用されています。",
-   "ko": "이 입력은 다른 배치나 배치 전환에 이미 사용 중입니다.",
-   "es": "Esta entrada ya se usa en otra distribución o para cambiarla.",
-   "fr": "Cette entrée est utilisée par une autre configuration ou son raccourci.",
-   "de": "Diese Eingabe wird bereits in einem anderen Layout oder zum Umschalten verwendet.",
-   "pt-BR": "Esta entrada já é usada por outro layout ou pelo atalho de alternância.",
-   "ru": "Этот ввод уже используется в другой раскладке или для переключения."
-  },
-  {
-   "zh": "此键用于系统或 Veyra 快捷键，请换一个键。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "此鍵用於系統或 Veyra 快捷鍵，請換用其他按鍵。",
-   "en": "This key is reserved by the system or Veyra. Choose another key.",
-   "ja": "このキーはシステムまたは Veyra に予約されています。別のキーを選んでください。",
-   "ko": "시스템 또는 Veyra에서 사용하는 키입니다. 다른 키를 선택하세요.",
-   "es": "Esta tecla está reservada por el sistema o Veyra. Elige otra.",
-   "fr": "Cette touche est réservée par le système ou Veyra. Choisissez-en une autre.",
-   "de": "Diese Taste ist für das System oder Veyra reserviert. Wähle eine andere.",
-   "pt-BR": "Esta tecla é reservada pelo sistema ou pelo Veyra. Escolha outra.",
-   "ru": "Эта клавиша зарезервирована системой или Veyra. Выберите другую."
-  },
-  {
-   "zh": "此键用于释放鼠标或查看键位，请换一个键。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "此鍵用於釋放滑鼠或查看按鍵配置，請改用其他鍵。",
-   "en": "This key releases the mouse or opens the bindings panel. Choose another key.",
-   "ja": "マウスの解放または割り当て表示に使用中です。別のキーを選んでください。",
-   "ko": "마우스 해제 또는 키 배치 보기에 사용 중입니다. 다른 키를 선택하세요.",
-   "es": "Esta tecla libera el ratón o abre las asignaciones. Elige otra tecla.",
-   "fr": "Cette touche libère la souris ou affiche les attributions. Choisissez une autre touche.",
-   "de": "Diese Taste gibt die Maus frei oder öffnet die Tastenbelegung. Wähle eine andere Taste.",
-   "pt-BR": "Essa tecla libera o mouse ou abre os atalhos. Escolha outra tecla.",
-   "ru": "Эта клавиша освобождает мышь или показывает назначения. Выберите другую клавишу."
   },
   {
    "zh": "步行",
@@ -37479,19 +37219,6 @@
    "de": "Keine Videodaten erhalten. Normalerweise erlaubt die Firewall oder Portweiterleitung UDP 47998-48010 nicht.",
    "pt-BR": "Nenhum dado de vídeo recebido. Normalmente o firewall ou encaminhamento de portas não permite UDP 47998-48010.",
    "ru": "Никаких видеоданных получено не было. Обычно брандмауэр или переадресация портов не допускают UDP 47998-48010."
-  },
-  {
-   "zh": "没有检测到足够的镜头转动。确认手柄已连接、角色能转动视角，也可以手动测死区。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "沒有偵測到足夠的鏡頭轉動。確認手把已連線、角色能轉動視角，也可以手動測死區。",
-   "en": "Too little camera movement was detected. Check the controller connection and make sure you can turn the camera in-game. You can also measure the dead zone manually.",
-   "ja": "カメラの回転量が不足しています。コントローラーが接続され、ゲーム内で視点を動かせることを確認してください。デッドゾーンを手動で測ることもできます。",
-   "ko": "감지된 카메라 회전이 부족합니다. 컨트롤러가 연결되어 있고 게임에서 시점을 돌릴 수 있는지 확인하세요. 데드존을 수동으로 측정할 수도 있습니다.",
-   "es": "Se detectó muy poco giro de cámara. Comprueba que el mando esté conectado y puedas girar la cámara en el juego. También puedes medir la zona muerta manualmente.",
-   "fr": "Trop peu de mouvement détecté. Vérifiez que la manette est connectée et que vous pouvez tourner la caméra en jeu. Vous pouvez aussi mesurer la zone morte manuellement.",
-   "de": "Zu wenig Kamerabewegung erkannt. Prüfe die Controller-Verbindung und ob sich die Kamera im Spiel drehen lässt. Du kannst die Totzone auch manuell messen.",
-   "pt-BR": "Foi detectado pouco giro da câmera. Verifique se o controle está conectado e se você pode girar a câmera no jogo. Também é possível medir a zona morta manualmente.",
-   "ru": "Камера двигалась слишком мало. Проверьте подключение геймпада и возможность поворачивать камеру в игре. Мёртвую зону также можно измерить вручную."
   },
   {
    "zh": "没有正在播放的画面，无法录制",
@@ -39730,19 +39457,6 @@
    "ru": "Сравнение изображений · генерация кадров приостановлена"
   },
   {
-   "zh": "画面尚未就绪。请先进入游戏并确认画面正常播放。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "畫面尚未就緒。請先進入遊戲並確認畫面正常播放。",
-   "en": "Game video is not ready. Enter the game and make sure the video is playing.",
-   "ja": "映像の準備ができていません。ゲームに入り、映像が再生されていることを確認してください。",
-   "ko": "게임 화면이 준비되지 않았습니다. 게임에 들어가 영상이 재생되는지 확인하세요.",
-   "es": "La imagen aún no está lista. Entra en el juego y asegúrate de que se vea correctamente.",
-   "fr": "L’image n’est pas encore prête. Lancez le jeu et vérifiez que son image s’affiche.",
-   "de": "Das Spielbild ist noch nicht bereit. Öffne das Spiel und prüfe, ob das Bild abgespielt wird.",
-   "pt-BR": "A imagem do jogo ainda não está pronta. Entre no jogo e confirme que a imagem está sendo exibida.",
-   "ru": "Видеопоток ещё не готов. Войдите в игру и убедитесь, что изображение воспроизводится."
-  },
-  {
    "zh": "画面尺寸或 HDR 模式变化，已接着写入新文件",
    "src": "src/engine/LiveRecorder.cpp",
    "zh-TW": "畫面尺寸或 HDR 模式變更，已接著寫入新檔案",
@@ -41587,19 +41301,6 @@
    "de": "Jetzt neu starten",
    "pt-BR": "Reiniciar agora",
    "ru": "Перезапустить сейчас"
-  },
-  {
-   "zh": "站在原地，面向有纹理的静止场景。点击下方按钮返回游戏开始测试。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "站在原地，面向有紋理的靜止場景。點擊下方按鈕返回遊戲開始測試。",
-   "en": "Stand still and face a scene with visible detail. Use the button below to return to the game and start the test.",
-   "ja": "その場に立ち止まり、模様のある静止した場所に向いてください。下のボタンでゲームに戻り、テストを開始します。",
-   "ko": "멈춰 서서 세부 무늬가 잘 보이는 정지 장면을 바라보세요. 아래 버튼을 눌러 게임으로 돌아가 테스트를 시작하세요.",
-   "es": "Quédate quieto frente a una escena estática con detalles visibles. Pulsa el botón de abajo para volver al juego e iniciar la prueba.",
-   "fr": "Restez immobile face à une scène fixe avec des détails visibles. Cliquez sur le bouton ci-dessous pour revenir au jeu et lancer le test.",
-   "de": "Bleib stehen und sieh auf eine unbewegte Szene mit sichtbaren Details. Nutze die Schaltfläche unten, um zum Spiel zurückzukehren und den Test zu starten.",
-   "pt-BR": "Fique parado de frente para uma cena com detalhes visíveis. Clique no botão abaixo para voltar ao jogo e iniciar o teste.",
-   "ru": "Остановитесь и направьте камеру на неподвижную сцену с заметными деталями. Нажмите кнопку ниже, чтобы вернуться в игру и начать тест."
   },
   {
    "zh": "端点已打开",
@@ -47580,19 +47281,6 @@
    "de": "Dieser Untertiteltrack hat nichts zu zeigen",
    "pt-BR": "Esta faixa de legendas não tem nada para mostrar",
    "ru": "Этот трек с подзаголовком нечего показать"
-  },
-  {
-   "zh": "该快捷键已被占用，或不是可用的键盘组合。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "此快捷鍵已被使用，或不是有效的鍵盤組合。",
-   "en": "This shortcut is in use or is not a supported key combination.",
-   "ja": "使用中または未対応のキーの組み合わせです。",
-   "ko": "이미 사용 중이거나 지원되지 않는 키 조합입니다.",
-   "es": "El atajo está en uso o la combinación no es compatible.",
-   "fr": "Ce raccourci est déjà utilisé ou la combinaison n’est pas prise en charge.",
-   "de": "Dieses Kürzel ist belegt oder die Tastenkombination wird nicht unterstützt.",
-   "pt-BR": "O atalho já está em uso ou a combinação não é compatível.",
-   "ru": "Сочетание уже занято или не поддерживается."
   },
   {
    "zh": "该效果数量超出上限",
@@ -53770,19 +53458,6 @@
    "ru": "При сбое зеркала Veyra подключится напрямую к GitHub."
   },
   {
-   "zh": "镜头转动速度不稳定。可以换个场景再试，或手动测死区。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "鏡頭轉動速度不穩定。可以換個場景再試，或手動測死區。",
-   "en": "Camera rotation speed was inconsistent. Try a different scene or measure the dead zone manually.",
-   "ja": "カメラの回転速度が不安定でした。場所を変えて再試行するか、デッドゾーンを手動で測ってください。",
-   "ko": "카메라 회전 속도가 일정하지 않았습니다. 다른 장면에서 다시 시도하거나 데드존을 수동으로 측정하세요.",
-   "es": "La velocidad de giro fue irregular. Prueba en otra escena o mide la zona muerta manualmente.",
-   "fr": "La vitesse de rotation variait trop. Réessayez dans une autre scène ou mesurez la zone morte manuellement.",
-   "de": "Die Kameradrehung war ungleichmäßig. Teste in einer anderen Szene oder miss die Totzone manuell.",
-   "pt-BR": "A velocidade de giro da câmera variou muito. Tente em outra cena ou meça a zona morta manualmente.",
-   "ru": "Скорость вращения камеры была нестабильной. Повторите тест в другой сцене или измерьте мёртвую зону вручную."
-  },
-  {
    "zh": "长句自动缩小",
    "src": "qml/SubtitleSettingsDialog.qml",
    "zh-TW": "長句自動縮小",
@@ -54691,19 +54366,6 @@
    "de": "Statik-Priorität (ruhigerer Text)",
    "pt-BR": "Prioridade estática (texto estável)",
    "ru": "Приоритет статики (стабильный текст)"
-  },
-  {
-   "zh": "静止时画面也在移动。请面向有纹理的静止场景，松开手柄后重试。",
-   "src": "src/ui/StreamInputCapture.cpp",
-   "zh-TW": "靜止時畫面也在移動。請面向有紋理的靜止場景，放開手把後重試。",
-   "en": "The image moved with the stick centered. Face a still scene with visible detail, release the controller, and try again.",
-   "ja": "スティックが中央にある間も映像が動いていました。模様のある静止した場所に向き、コントローラーから手を離して再試行してください。",
-   "ko": "스틱이 중앙에 있을 때도 화면이 움직였습니다. 세부 무늬가 보이는 정지 장면을 바라보고 컨트롤러에서 손을 뗀 뒤 다시 시도하세요.",
-   "es": "La imagen se movió con el stick centrado. Mira hacia una escena estática con detalles, suelta el mando y vuelve a probar.",
-   "fr": "L’image bougeait alors que le stick était centré. Orientez-vous vers une scène immobile avec des détails, relâchez la manette et réessayez.",
-   "de": "Das Bild bewegte sich bei zentriertem Stick. Richte die Kamera auf eine unbewegte Szene mit Details, lass den Controller los und versuche es erneut.",
-   "pt-BR": "A imagem se moveu com o analógico no centro. Olhe para uma cena parada com detalhes, solte o controle e tente novamente.",
-   "ru": "Изображение двигалось при нейтральном положении стика. Направьте камеру на неподвижную сцену, отпустите геймпад и повторите тест."
   },
   {
    "zh": "静音",

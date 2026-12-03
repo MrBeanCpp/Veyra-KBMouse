@@ -97,8 +97,8 @@
 #ifdef VEYRA_ENABLE_XBOX
 #include "veyra/ui/XboxModel.h"
 #endif
-#if defined(VEYRA_ENABLE_REMOTEPLAY) || defined(VEYRA_ENABLE_MOONLIGHT) || defined(VEYRA_ENABLE_XBOX)
-#include "veyra/ui/StreamInputCapture.h"
+#ifdef VEYRA_ENABLE_MOONLIGHT
+#include "veyra/ui/MoonlightInputCapture.h"
 #endif
 #ifdef VEYRA_ENABLE_MOONLIGHT
 #include "veyra/ui/MoonlightModel.h"
@@ -1153,8 +1153,8 @@ struct QmlPlayerBridge::Impl {
     int xboxStatsTicks = 0;
     std::unique_ptr<ui::XboxModel> xbox;   // last: joins its worker first
 #endif
-#if defined(VEYRA_ENABLE_REMOTEPLAY) || defined(VEYRA_ENABLE_MOONLIGHT) || defined(VEYRA_ENABLE_XBOX)
-    std::unique_ptr<ui::StreamInputCapture> streamInput;
+#ifdef VEYRA_ENABLE_MOONLIGHT
+    std::unique_ptr<ui::MoonlightInputCapture> moonlightCapture;
 #endif
 
     // Last published snapshot and the revision it came from. Polling compares

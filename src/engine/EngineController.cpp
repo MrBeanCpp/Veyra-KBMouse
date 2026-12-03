@@ -341,14 +341,6 @@ void EngineController::remotePlayController(const remoteplay::ControllerState& s
     if(!target)return;
     target->controller(remotePlayTouchpadPressOnly_ ? remoteplay::touchpadPressOnly(state) : state);
 }
-bool EngineController::remotePlayMappedController(uint64_t destination, std::weak_ptr<remoteplay::MappedController> input) {
-    std::lock_guard lock(mutex_);
-    if ((destination >> 1) != snapshot_.sessionId) return false;
-    const auto& target = (destination & 1) ? controlRemote_ : activeRemote_;
-    if (!target) return false;
-    target->setMappedController(std::move(input), remotePlayTouchpadPressOnly_);
-    return true;
-}
 bool EngineController::remotePlayInputActive() const {
     std::lock_guard lock(mutex_);
     return snapshot_.remotePlay && (snapshot_.running || snapshot_.transport == TransportState::Opening);
@@ -473,19 +465,6 @@ remoteplay::ControllerFeedback EngineController::xboxFeedback() {
     const auto session = xboxInputSession();
     return session ? session->takeFeedback() : remoteplay::ControllerFeedback{};
 }
-bool EngineController::xboxMappedController(uint64_t target, std::weak_ptr<remoteplay::MappedController> input, bool native) {
-    if (!target) return false;
-    const auto session = xboxInputSession(target);
-    if (!session) return false;
-    session->setMappedController(std::move(input), native);
-    return true;
-}
-void EngineController::xboxNativeKey(uint64_t target, xbox::KeyboardFrame report) {
-    if (const auto session = xboxInputSession(target)) session->nativeKey(report);
-}
-void EngineController::xboxNativeMouse(uint64_t target, xbox::MouseFrame report) {
-    if (const auto session = xboxInputSession(target)) session->nativeMouse(report);
-}
 #endif
 #ifdef VEYRA_ENABLE_MOONLIGHT
 void EngineController::openMoonlight(HWND window,source::MoonlightConnectDesc desc,PlayerOptions opts){
@@ -575,10 +554,6 @@ bool EngineController::requestSettings(EnhancementSettings s,std::optional<Chain
         veyra::log::info("settings",std::format("fsr multiplier gate: requested={} maxGeneratedFrames=1 applied=unchanged",s.multiplier));
         return false;
     }
-    if (consoleScope_.mode != ConsoleRenderMode::Normal && consoleScope_.session == snapshot_.sessionId) {
-        consoleScope_.multiplier = s.multiplier;
-        s.multiplier = consoleScope_.mode == ConsoleRenderMode::MeasureWithFg ? std::max(2u, s.multiplier) : 1;
-    }
     const auto revision = publishSettingsRequest(s, order);
     if (acceptedRevision) *acceptedRevision = revision;
     return true;
@@ -632,60 +607,8 @@ void EngineController::startExport(const std::wstring& input,const std::wstring&
 void EngineController::requestPresentation(PresentationSettings settings){
     if(!settings.valid())return;
     std::lock_guard lock(mutex_);
-    if (consoleScope_.mode != ConsoleRenderMode::Normal) {
-        consoleScope_.presentation = settings;
-        if (consoleScope_.mode == ConsoleRenderMode::LowLatency && consoleScope_.session == snapshot_.sessionId) {
-            settings.enabled = true;
-            settings.nvidiaLowLatency = NvidiaLowLatency::On;
-            settings.display = DisplaySync::Automatic;
-            settings.variableRefresh = false;
-        }
-    }
     if(presentation_==settings)return;
     presentation_=settings;++presentationRevision_;
-}
-bool EngineController::setConsoleRenderMode(ConsoleRenderMode mode) {
-    std::lock_guard lock(mutex_);
-    auto& scope = consoleScope_;
-    if (scope.mode == mode && (mode == ConsoleRenderMode::Normal || scope.session == snapshot_.sessionId)) return true;
-    if (mode != ConsoleRenderMode::Normal && (!snapshot_.running || snapshot_.image)) return false;
-    if (scope.mode == ConsoleRenderMode::Normal) scope = {mode, snapshot_.sessionId, desired_.multiplier, presentation_};
-    const bool sameSession = scope.session == snapshot_.sessionId;
-    if (!sameSession && mode != ConsoleRenderMode::Normal) return false;
-    auto request = desired_;
-    if (sameSession) {
-        request.multiplier = mode == ConsoleRenderMode::Normal ? scope.multiplier :
-            mode == ConsoleRenderMode::MeasureWithFg ? std::max(2u, scope.multiplier) : 1;
-        publishSettingsRequest(request, desiredNodeOrder_);
-    }
-    auto presentation = scope.presentation;
-    if (mode == ConsoleRenderMode::LowLatency) {
-        presentation.enabled = true;
-        presentation.nvidiaLowLatency = NvidiaLowLatency::On;
-        presentation.display = DisplaySync::Automatic;
-        presentation.variableRefresh = false;
-    }
-    if (presentation_ != presentation) { presentation_ = presentation; ++presentationRevision_; }
-    scope.mode = mode;
-    log::info("console-render", std::format("mode={} session={} multiplier={} lowQueue={} nvidiaLowLatency={} display={} vrr={}",
-        int(mode), snapshot_.sessionId, desired_.multiplier, presentation.enabled, unsigned(presentation.nvidiaLowLatency),
-        unsigned(presentation.display), presentation.variableRefresh));
-    return true;
-}
-bool EngineController::consoleRenderReady() const {
-    std::lock_guard lock(mutex_);
-    const auto mode = consoleScope_.mode;
-    if (!snapshot_.running || snapshot_.applying) return false;
-    if (mode == ConsoleRenderMode::Normal) return true;
-    if (consoleScope_.session != snapshot_.sessionId) return false;
-    return mode == ConsoleRenderMode::MeasureWithFg
-        ? snapshot_.applied.multiplier > 1
-        : snapshot_.applied.multiplier == 1;
-}
-double EngineController::mappedGameFps() const {
-    std::lock_guard lock(mutex_);
-    if (snapshot_.captureHalfRate) return snapshot_.nominalSourceFps * .5;
-    return snapshot_.contentFps > 0 ? double(snapshot_.contentFps) : snapshot_.nominalSourceFps;
 }
 PlayerSnapshot EngineController::snapshot()const{
     // The flow window has its own mutex and percentile work; take it after

@@ -82,7 +82,7 @@ QObject* QmlPlayerBridge::moonlightModel() const {
 }
 bool QmlPlayerBridge::moonlightCaptured() const {
 #ifdef VEYRA_ENABLE_MOONLIGHT
-    return impl_->streamInput && impl_->streamInput->captured();
+    return impl_->moonlightCapture && impl_->moonlightCapture->captured();
 #else
     return false;
 #endif
@@ -129,16 +129,6 @@ uint64_t QmlPlayerBridge::xboxInputTarget() const {
 #endif
     return 0;
 }
-bool QmlPlayerBridge::xboxCaptureKeyboard() {
-#ifdef VEYRA_ENABLE_XBOX
-    auto& i = *impl_;
-    if (i.streamInput && i.videoWindow && xboxInputTarget()) {
-        i.streamInput->setWindow(GetAncestor(i.videoWindow, GA_ROOT), i.videoWindow);
-        return i.streamInput->captureXbox(true);
-    }
-#endif
-    return false;
-}
 void QmlPlayerBridge::xboxControlSet(const QString& key, const QVariant& value) {
 #ifdef VEYRA_ENABLE_XBOX
     auto& i = *impl_;
@@ -168,7 +158,6 @@ void QmlPlayerBridge::xboxControlSet(const QString& key, const QVariant& value) 
         return;
     }
     if ((key == "enabled" && !enabling) || key == "host") {
-        if (i.streamInput && i.streamInput->xboxCaptured()) i.streamInput->releasePs5();
         i.engine.stopXboxControl();
     }
     if (key != "background") i.xboxStatsTicks = 15;
@@ -262,7 +251,6 @@ void QmlPlayerBridge::tickXbox() {
     auto control = i.engine.xboxControlStatus();
     const bool live = captureCardLive();
     if ((!live || !signedIn || !enabled || otherController) && control.requested) {
-        if (i.streamInput->xboxCaptured()) i.streamInput->releasePs5();
         i.engine.stopXboxControl();
         control = {};
     }
@@ -303,52 +291,20 @@ void QmlPlayerBridge::tickXbox() {
 void QmlPlayerBridge::tickXbox() {}
 #endif
 
-QObject* QmlPlayerBridge::ps5Input() const {
-#if defined(VEYRA_ENABLE_REMOTEPLAY) || defined(VEYRA_ENABLE_XBOX)
-    return impl_->streamInput.get();
-#else
-    return nullptr;
-#endif
-}
-
-uint64_t QmlPlayerBridge::ps5InputTarget() const {
-#ifdef VEYRA_ENABLE_REMOTEPLAY
-    const auto& i = *impl_;
-    const auto& s = i.snapshot;
-    if (s.remotePlay)
-        return s.running && i.controllerTimer && i.controllerTimer->isActive() ? (s.sessionId << 1) : 0;
-    if (!i.ps5ControlTimer || !i.ps5ControlTimer->isActive() || !captureCardLive()) return 0;
-    const auto st = i.engine.remoteControlStatus();
-    if (st.requested && st.alive && st.connected && !st.recovering && !st.pinRequired)
-        return (s.sessionId << 1) | 1;
-#endif
-    return 0;
-}
-
-bool QmlPlayerBridge::ps5CaptureKeyboard() {
-#ifdef VEYRA_ENABLE_REMOTEPLAY
-    auto& i = *impl_;
-    if (i.streamInput && i.videoWindow && ps5InputTarget()) {
-        i.streamInput->setWindow(GetAncestor(i.videoWindow, GA_ROOT), i.videoWindow);
-        return i.streamInput->capturePs5(true);
-    }
-#endif
-    return false;
-}
 
 void QmlPlayerBridge::moonlightCapture(bool on) {
 #ifdef VEYRA_ENABLE_MOONLIGHT
     auto& i = *impl_;
-    if (!i.streamInput) return;
+    if (!i.moonlightCapture) return;
     if (!on) {
         i.moonlightWantCapture = false;
-        i.streamInput->capture(false);
+        i.moonlightCapture->capture(false);
         return;
     }
     if (!i.snapshot.moonlightActive || !i.videoWindow) return;
-    i.streamInput->setWindow(GetAncestor(i.videoWindow, GA_ROOT));
+    i.moonlightCapture->setWindow(GetAncestor(i.videoWindow, GA_ROOT));
     // The tick keeps trying until the window is in the foreground (right after connecting it may not be yet).
-    i.moonlightWantCapture = !i.streamInput->capture(true);
+    i.moonlightWantCapture = !i.moonlightCapture->capture(true);
 #else
     (void)on;
 #endif
@@ -365,13 +321,14 @@ void QmlPlayerBridge::moonlightDisconnect() {
 void QmlPlayerBridge::setupMoonlight() {
     auto& i = *impl_;
     i.moonlight = std::make_unique<ui::MoonlightModel>();
-    connect(i.streamInput.get(), &ui::StreamInputCapture::capturedChanged, this, [this](bool) { emit moonlightUiChanged(); });
-    connect(i.streamInput.get(), &ui::StreamInputCapture::releaseRequested, this, [this] {
+    i.moonlightCapture = std::make_unique<ui::MoonlightInputCapture>(i.engine);
+    connect(i.moonlightCapture.get(), &ui::MoonlightInputCapture::capturedChanged, this, [this](bool) { emit moonlightUiChanged(); });
+    connect(i.moonlightCapture.get(), &ui::MoonlightInputCapture::releaseRequested, this, [this] {
         impl_->moonlightWantCapture = false;
         emit notice(tr("已释放键盘和鼠标（点击画面重新捕获）"), false);
     });
-    connect(i.streamInput.get(), &ui::StreamInputCapture::quitRequested, this, [this] { moonlightDisconnect(); });
-    connect(i.streamInput.get(), &ui::StreamInputCapture::statsRequested, this, [this] { setMoonlightStatsVisible(!moonlightStatsVisible()); });
+    connect(i.moonlightCapture.get(), &ui::MoonlightInputCapture::quitRequested, this, [this] { moonlightDisconnect(); });
+    connect(i.moonlightCapture.get(), &ui::MoonlightInputCapture::statsRequested, this, [this] { setMoonlightStatsVisible(!moonlightStatsVisible()); });
     connect(i.moonlight.get(), &ui::MoonlightModel::notice, this, &QmlPlayerBridge::notice);
     connect(i.moonlight.get(), &ui::MoonlightModel::manualOpenRequested, this, [this] { impl_->startupFullscreen.cancel(); });
     i.moonlight->setLaunchHandler([this](ui::MoonlightModel::Launch launch) -> bool {
@@ -434,7 +391,7 @@ void QmlPlayerBridge::tickMoonlight() {
         i.moonlightWasActive = active;
         if (!active) {
             i.moonlightWantCapture = false;
-            if (i.streamInput) i.streamInput->capture(false);
+            if (i.moonlightCapture) i.moonlightCapture->capture(false);
         }
         i.moonlight->updateStream(active, s.moonlight);
     } else if (active && ++i.moonlightStatsTicks >= 15) {
@@ -955,7 +912,6 @@ void QmlPlayerBridge::startPs5Control(bool restart) {
     i.ps5ControlProfile = profile;
     i.ps5ControlNoticed.clear();
     i.ps5ControlNoPair = false;
-    if (i.streamInput) i.streamInput->releasePs5();
     i.engine.startRemoteControl(std::move(desc));
     // The pad is read on the UI thread every 4 ms with a precise timer, as for the PS5 stream.
     // The session still sends one state per 4 ms; motion samples queued by one poll
@@ -987,7 +943,6 @@ void QmlPlayerBridge::stopPs5Control() {
     auto& i = *impl_;
     if (!i.engine.remoteControlRequested()) return;
     veyra::log::info("remoteplay-control", "stop");
-    if (i.streamInput) i.streamInput->releasePs5();
     i.engine.stopRemoteControl();
     i.ps5ControlProfile.clear();
     tickPs5Control(true);

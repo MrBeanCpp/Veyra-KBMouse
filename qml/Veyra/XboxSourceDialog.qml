@@ -55,10 +55,10 @@ DialogLayer {
     ControllerPanelButton {
         objectName: "controller-panel-xbox-entry"
         Layout.alignment: Qt.AlignLeft
-        visible: !!veyra.ps5Input
-        text: qsTr("手柄映射")
+        visible: veyra.xboxControl?.available === true
+        text: qsTr("手柄连接")
         trailingIcon: "chevronRight"
-        onClicked: dialogHost.openPs5Mapping(true)
+        onClicked: dialogHost.openControllerConnection(true)
     }
 
     DialogGroup {

@@ -404,18 +404,6 @@ void WebRtcSession::sendGamepad(const GamepadFrame& frame) {
     const auto report=gamepadReport(++inputSequence_,nowMs(),{frame});
     sendBinary(input_,report.data(),report.size());
 }
-void WebRtcSession::sendMouse(const MouseFrame& frame) {
-    std::lock_guard lock(gate_->mutex);
-    if (!gate_->open || !handshakeDone_) return;
-    const auto report = mouseReport(++inputSequence_, nowMs(), frame);
-    sendBinary(input_, report.data(), report.size());
-}
-void WebRtcSession::sendKeyboard(const KeyboardFrame& frame) {
-    std::lock_guard lock(gate_->mutex);
-    if (!gate_->open || !handshakeDone_) return;
-    const auto report = keyboardReport(++inputSequence_, nowMs(), frame);
-    sendBinary(input_, report.data(), report.size());
-}
 
 void WebRtcSession::videoPresented(uint32_t rtp,int64_t arrival,int64_t submitted,int64_t decoded,int64_t presented) {
     std::lock_guard lock(gate_->mutex);

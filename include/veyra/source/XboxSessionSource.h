@@ -26,7 +26,6 @@ struct ID3D12Device;
 struct ID3D12CommandQueue;
 
 namespace veyra::xbox { class Account; }
-namespace veyra::remoteplay { class MappedController; }
 
 namespace veyra::source {
 
@@ -94,9 +93,6 @@ public:
 
     // Controller 0; sent when it changes and at least every 33 ms (the console expects a heartbeat).
     void controller(const remoteplay::ControllerState& state);
-    void setMappedController(std::weak_ptr<remoteplay::MappedController>, bool native);
-    void nativeKey(xbox::KeyboardFrame);
-    void nativeMouse(xbox::MouseFrame);
     remoteplay::ControllerFeedback takeFeedback();
 
 private:

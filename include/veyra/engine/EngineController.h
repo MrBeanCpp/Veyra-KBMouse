@@ -33,10 +33,9 @@
 #include "veyra/engine/LiveRecorder.h"
 #include "veyra/engine/VirtualCamera.h"
 #include "veyra/engine/ScreenTextCapture.h"
-#include "veyra/engine/ConsoleAimReadback.h"
 #include "veyra/engine/DisplayStateService.h"
 namespace veyra::source { struct RemotePlayConnectDesc; class RemotePlaySessionSource; struct MoonlightConnectDesc; class MoonlightSessionSource; struct XboxConnectDesc; class XboxSessionSource; }
-namespace veyra::remoteplay { struct ControllerState;struct ControllerFeedback;class MappedController; }
+namespace veyra::remoteplay { struct ControllerState;struct ControllerFeedback; }
 namespace veyra::sink { struct RgbaImage; }
 namespace veyra::gfx { class D3D12DeviceContext; class CommandSlotRing; }
 namespace veyra::engine {
@@ -267,17 +266,11 @@ public:
     void setEnhancementPrewarmEnabled(bool);
     bool requestSettings(EnhancementSettings,std::optional<ChainRuntimeOrder> = std::nullopt,uint64_t* acceptedRevision=nullptr);
     void requestPresentation(PresentationSettings);
-    enum class ConsoleRenderMode { Normal, LowLatency, MeasureWithoutFg, MeasureWithFg };
-    bool setConsoleRenderMode(ConsoleRenderMode);
-    bool consoleRenderReady() const;
-    double mappedGameFps() const;
-    void setConsoleAimProbe(std::shared_ptr<remoteplay::AimTest> probe) { aimReadback_.setProbe(std::move(probe)); }
     void open(HWND video,const std::wstring& path,PlayerOptions options);
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     void openRemotePlay(HWND, source::RemotePlayConnectDesc, PlayerOptions);
     remoteplay::ControllerFeedback remotePlayFeedback();
     void remotePlayController(const remoteplay::ControllerState&);
-    bool remotePlayMappedController(uint64_t destination, std::weak_ptr<remoteplay::MappedController>);
     bool remotePlayInputActive() const;
     void setRemotePlayTouchpadPressOnly(bool enabled){remotePlayTouchpadPressOnly_=enabled;}
     bool remotePlayLoginPin(uint64_t requestId,std::string_view pin);
@@ -320,9 +313,6 @@ public:
     void xboxController(const remoteplay::ControllerState&);
     remoteplay::ControllerFeedback xboxFeedback();
     uint64_t xboxInputTarget() const;
-    bool xboxMappedController(uint64_t target, std::weak_ptr<remoteplay::MappedController>, bool native);
-    void xboxNativeKey(uint64_t target, xbox::KeyboardFrame);
-    void xboxNativeMouse(uint64_t target, xbox::MouseFrame);
 #endif
     void stop();
     sink::HdmiBitstreamOutput& hdmiBitstream() { return *hdmiBitstream_; }
@@ -419,9 +409,7 @@ private:
     std::unique_ptr<VirtualCamera> virtualCamera_=std::make_unique<VirtualCamera>();
     std::unique_ptr<ScreenTextCapture> screenText_=std::make_unique<ScreenTextCapture>();
     PresentCaptureFanout outputCaptures_{*virtualCamera_,*screenText_};
-    ConsoleAimReadback aimReadback_;
-    PresentCaptureFanout observedCaptures_{outputCaptures_,aimReadback_};
-    PresentCaptureFanout captures_{recordingCaptures_,observedCaptures_};
+    PresentCaptureFanout captures_{recordingCaptures_,outputCaptures_};
     // Declared before worker_: it outlives the engine thread's presenters.
     DisplayStateService displayStates_;
     std::thread worker_;
@@ -437,12 +425,6 @@ private:
     EnhancementSettings desired_;uint64_t nextRevision_=1;
     std::optional<ChainRuntimeOrder> desiredNodeOrder_; // protected by mutex_, paired with desired_
     uint64_t publishSettingsRequest(EnhancementSettings, std::optional<ChainRuntimeOrder>); // mutex held
-    struct ConsoleRenderScope {
-        ConsoleRenderMode mode = ConsoleRenderMode::Normal;
-        uint64_t session = 0;
-        uint32_t multiplier = 1;
-        PresentationSettings presentation;
-    } consoleScope_; // mutex held
     std::atomic<bool> stop_{false},paused_{false},muted_{false};
     std::atomic<bool> captureAudioMonitoring_{true};
     std::shared_ptr<sink::HdmiBitstreamOutput> hdmiBitstream_;

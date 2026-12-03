@@ -69,14 +69,6 @@ struct FakeTransport final : HttpsTransport {
 // ---------------------------------------------------------------- protocol
 
 void protocolTests() {
-    const auto mouse = mouseReport(9, 20., {-17, 65, 120, -240, 5, true});
-    check(mouse.size() == 33 && mouse[0] == ReportMouse && mouse[14] == 1 &&
-          detail::get32(mouse.data() + 15) == uint32_t(-17) && detail::get32(mouse.data() + 19) == 65 &&
-          detail::get32(mouse.data() + 23) == 120 && detail::get32(mouse.data() + 27) == uint32_t(-240) &&
-          mouse[31] == 5 && mouse[32] == 0, "native mouse report preserves signed motion, wheel, buttons and relative flag");
-    const auto keyboard = keyboardReport(10, 20., {'W', true});
-    check(keyboard.size() == 18 && keyboard[0] == ReportKeyboard && keyboard[14] == 1 &&
-          keyboard[15] == 2 && keyboard[16] == 1 && keyboard[17] == 'W', "native keyboard report marks a VKey press");
     const auto meta = clientMetadataReport(0, 12.5, 1);
     check(meta.size() == 15 && meta[0] == 8 && meta[1] == 0 && meta[14] == 1, "client metadata report: type 8, 15 bytes, touch points last");
     double t = 0;
@@ -581,22 +573,6 @@ void webrtcTests() {
         const auto r = console.reports.empty() ? std::vector<uint8_t>{} : console.reports.back();
         const auto expected = gamepadReport(1, 0, {pad});
         check(r.size() == expected.size() && std::equal(r.begin() + 14, r.end(), expected.begin() + 14) && r[0] == 2, "gamepad report bytes as built");
-    }
-    session.sendKeyboard({'W', true});
-    session.sendMouse({-22, 5, 0, 120, 1, true});
-    session.sendKeyboard({'W', false});
-    check(console.waitFor([&] { return console.reports.size() >= 5; }), "native keyboard and mouse reports reach the peer");
-    {
-        std::lock_guard lock(console.mutex);
-        if (console.reports.size() >= 5) {
-            const auto& down = console.reports[2];
-            const auto& mouse = console.reports[3];
-            const auto& up = console.reports[4];
-            check(down.size() == 18 && down[0] == ReportKeyboard && down[16] == 1 &&
-                  mouse.size() == 33 && mouse[0] == ReportMouse && detail::get32(mouse.data() + 15) == uint32_t(-22) &&
-                  up.size() == 18 && up[0] == ReportKeyboard && up[16] == 0,
-                  "native key edge order and relative motion on WebRTC");
-        }
     }
 
     // Console -> client: a vibration report and the server's video size on the input channel.

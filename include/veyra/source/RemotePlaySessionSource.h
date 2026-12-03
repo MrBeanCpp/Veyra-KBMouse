@@ -10,7 +10,6 @@
 #include <thread>
 #include <windows.h>
 
-namespace veyra::remoteplay { class MappedController; }
 
 namespace veyra::source {
 // Network/decoder owner keeps consuming reference pictures while the GPU is
@@ -30,7 +29,6 @@ public:
     bool seek(const pipeline::Rational&) override { return false; }
     void close() noexcept override;
     void controller(remoteplay::ControllerState state);
-    void setMappedController(std::weak_ptr<remoteplay::MappedController>, bool touchpadPressOnly);
     bool loginPin(uint64_t requestId,std::string_view pin);
     remoteplay::ControllerFeedback takeFeedback();
     remoteplay::SessionInbox::Snapshot sessionSnapshot() const;
@@ -68,8 +66,6 @@ private:
     remoteplay::SessionInbox::Snapshot snapshot_;
     std::shared_ptr<remoteplay::SessionInbox> sessionInbox_;
     remoteplay::ControllerState controller_;
-    std::weak_ptr<remoteplay::MappedController> mappedController_;
-    bool mappedPressOnly_ = false;
     std::deque<ControllerUpdate> pendingControllers_;
     remoteplay::HostTime controllerStamp_=0;
     uint64_t skipped_=0;

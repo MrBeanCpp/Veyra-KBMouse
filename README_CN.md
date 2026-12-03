@@ -59,7 +59,7 @@ Windows 视频、图片、采集卡与串流增强工具。在同一处理链组
 ## 最新更新 · 2.2.2
 
 - 原生 Y210／P210，修复固定 60→30 的 VFG 帧节奏，改善采集重连和声音。
-- Lanczos-2 AA 缩小、智能超分，以及 PS5／Xbox 图形化键鼠映射。
+- Lanczos-2 AA 缩小和智能超分。
 - 新增应用内性能诊断，改善更新进度和字幕模型下载。
 
 [查看完整更新与实测数据](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.2)

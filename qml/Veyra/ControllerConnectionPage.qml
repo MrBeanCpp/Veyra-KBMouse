@@ -8,7 +8,6 @@ ColumnLayout {
 
     objectName: "controller-panel-connection-page"
     property var bridge: null
-    property var input: null
     property bool xbox: false
     property bool captureOnly: true
     property bool activePage: visible
@@ -31,10 +30,6 @@ ColumnLayout {
     readonly property bool captureReady: bridge?.isCapture === true
         && (!bridge.sourceKind || bridge.sourceKind === "capture")
     readonly property bool enabledForCapture: control.enabled === true
-    readonly property bool keyboard: xbox
-        ? (input?.xboxKeyboardEnabled ?? input?.keyboardEnabled) === true
-        : (input?.ps5KeyboardEnabled ?? input?.keyboardEnabled) === true
-    readonly property bool captured: xbox ? input?.xboxCaptured === true : input?.ps5Captured === true
     readonly property string platformName: xbox ? "Xbox" : "PS5"
     readonly property string xboxHostId: (captureOnly ? xboxControl.host : "") || xboxState.selected || ""
     readonly property bool paired: xbox ? xboxState.signedIn === true && xboxHostId.length > 0 : ps5Hosts.length > 0
@@ -67,10 +62,7 @@ ColumnLayout {
         && addressField.text.trim().length > 0 && /^[0-9]{8}$/.test(pairPin.text)
     readonly property string padName: (captureOnly ? control.pad : xbox ? xboxControl.pad : ps5.pad) || ""
     readonly property bool hasGyro: (captureOnly ? control.gyro : ps5.gyro) === true
-    readonly property string liveLayout: input?.driving ? qsTr("驾驶") : qsTr("步行")
-    readonly property string profileLabel: !input?.profile || input.profile === "默认" ? qsTr("默认") : input.profile
     readonly property string phase: {
-        if (captured) return "captured"
         if (occupation) return "occupied"
         if (pinRequested || nativeState === "pin") return "pin"
         if (connected) return "connected"
@@ -81,16 +73,14 @@ ColumnLayout {
         if (captureOnly && !captureReady) return "capture"
         return captureOnly && !enabledForCapture ? "disabled" : "idle"
     }
-    readonly property string level: phase === "connected" || phase === "captured" ? "ok"
+    readonly property string level: phase === "connected" ? "ok"
         : phase === "failed" ? "err" : ["capture", "signin", "nopair", "host", "pin", "occupied"].includes(phase) ? "warn" : "idle"
     readonly property string title: {
         switch (phase) {
-        case "captured": return qsTr("键鼠控制中 · %1").arg(liveLayout)
         case "occupied": return qsTr("另一个串流正在使用主机")
         case "pin": return qsTr("PS5 要求输入登录 PIN")
         case "connected":
-            return keyboard ? qsTr("已连接 %1 · 键鼠映射").arg(hostName)
-                            : qsTr("已连接 %1 · 实体手柄").arg(hostName)
+            return qsTr("已连接 %1 · 实体手柄").arg(hostName)
         case "connecting": return qsTr("正在连接 %1…").arg(hostName)
         case "failed": return qsTr("连接失败")
         case "capture": return qsTr("采集卡未连接")
@@ -106,7 +96,6 @@ ColumnLayout {
         case "occupied": return occupation.startsWith("xbox") ? qsTr("Xbox 串流正在运行") : qsTr("PS5 串流正在运行")
         case "pin": return qsTr("在下方填写 PS5 的登录 PIN，不是 8 位配对码。")
         case "connected":
-            if (keyboard) return qsTr("档案：%1 · 布局：%2").arg(profileLabel).arg(liveLayout)
             if (!padName) return qsTr("未检测到手柄")
             return qsTr("正在转发：%1").arg(xbox ? padName
                 : qsTr("%1 · %2").arg(padName).arg(hasGyro ? qsTr("有陀螺仪") : qsTr("无陀螺仪")))
@@ -123,11 +112,6 @@ ColumnLayout {
     readonly property string operationStatus: xbox
         ? (captureOnly ? xboxControl.message : xboxState.stream?.message) || xboxState.status || ""
         : (captureOnly ? ps5Control.message : "") || ps5.status || ""
-    readonly property var shortcuts: !captured ? [] : [
-        { key: input?.unlockLabel || "F1", label: qsTr("释放键鼠") },
-        { key: input?.quickKeyLabel || "F2", label: qsTr("键位速查") },
-        { key: input?.driveKeyLabel || "F6", label: qsTr("切换步行/驾驶") }
-    ]
     readonly property string actionLabel: {
         switch (phase) {
         case "occupied": return qsTr("断开它")
@@ -160,7 +144,7 @@ ColumnLayout {
     }
 
     function connectOrPair() {
-        if (!primaryEnabled || connected || captured) return
+        if (!primaryEnabled || connected) return
         if (xbox && !xboxState.signedIn) {
             xboxModel?.signIn()
         } else if (showPairForm) {

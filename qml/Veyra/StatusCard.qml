@@ -9,7 +9,6 @@ Rectangle {
     property string title: ""
     property string detail: ""
     property string action: ""
-    property var shortcuts: []
     signal actionRequested()
 
     implicitHeight: content.implicitHeight + 24
@@ -67,33 +66,6 @@ Rectangle {
                 wrapMode: Text.Wrap
             }
 
-            Flow {
-                Layout.fillWidth: true
-                visible: card.shortcuts.length > 0
-                spacing: 6
-
-                Repeater {
-                    model: card.shortcuts
-                    delegate: Row {
-                        required property var modelData
-                        spacing: 4
-
-                        KeyCap {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.key
-                            size: "s"
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.label
-                            color: Theme.t2
-                            font.family: Theme.fontUi
-                            font.pixelSize: Theme.fsSmall
-                        }
-                    }
-                }
-            }
         }
 
         ControllerPanelButton {

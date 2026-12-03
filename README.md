@@ -120,7 +120,7 @@ Turn local video, capture cards and game streaming into one real-time GPU enhanc
 ## Latest update · 2.2.2
 
 - Native Y210/P210 capture, steadier VFG at fixed 60-to-30, and better capture recovery and sound.
-- Lanczos-2 AA downscaling, Smart SR and hands-on PS5/Xbox keyboard and mouse mapping.
+- Lanczos-2 AA downscaling and Smart SR.
 - Performance diagnostics, signed in-app update progress, and fallback downloads for translation models.
 
 [Full 2.2.2 changes and test results](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.2)

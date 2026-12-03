@@ -846,7 +846,7 @@ Window {
             objectName: "picture-move-drag"
             target: null
             enabled: !root.fullscreen && !root.maximized && !root.fullLocked && !screenCrop.editing
-                     && dialogs.dialog === "" && !root.ps5InputLocked && !veyra.moonlightCaptured
+                     && dialogs.dialog === "" && !veyra.moonlightCaptured
                      && (root.page === "min" || root.page === "pro" || root.page === "node")
                      && veyra.protectionDrawShape.length === 0 && !veyra.exclusionOverlayVisible
                      && veyra.compareMode !== 2 && Math.abs((veyra.viewZoom || 1.0) - 1.0) < 0.005
@@ -934,20 +934,9 @@ Window {
             veyra.moonlightCapture(true)
         }
     }
-    readonly property bool ps5InputLocked: !!veyra.ps5Input &&
-        (veyra.ps5Input.ps5Captured || veyra.ps5Input.xboxCaptured || veyra.ps5Input.previewing)
-    readonly property bool ps5KeyboardReady: !!veyra.ps5Input && veyra.ps5Input.ps5KeyboardEnabled &&
-        ((veyra.ps5.active === true && veyra.ps5.viewOnly !== true) ||
-         (veyra.ps5Control.state === "connected" && veyra.isCapture))
-    readonly property bool xboxMappingSource: veyra.sourceKind === "xbox" ||
-        (veyra.sourceKind === "capture" && veyra.xboxControl?.state === "connected")
-    readonly property bool xboxKeyboardReady: xboxMappingSource && veyra.ps5Input?.xboxKeyboardEnabled === true &&
-        (veyra.sourceKind === "xbox" ? veyra.xbox?.state?.stream?.state === "streaming" && veyra.xbox.state.gamepad !== false
-            : veyra.xboxControl?.state === "connected")
-    readonly property bool controllerEntryAvailable: !!veyra.ps5Input
-        && (veyra.ps5Control?.available === true || veyra.xboxControl?.available === true)
+    readonly property bool controllerEntryAvailable: (veyra.ps5Control?.available === true || veyra.xboxControl?.available === true)
         && ["ps5", "xbox", "capture"].indexOf(veyra.sourceKind) >= 0
-        && !root.ps5InputLocked && !veyra.moonlightCaptured && !root.onboardingActive
+        && !veyra.moonlightCaptured && !root.onboardingActive
     function controllerOptions() {
         if (dialogs.dialog === "ps5") return {platform: "ps5", captureOnly: false}
         if (dialogs.dialog === "xbox") return {platform: "xbox", captureOnly: dialogs.xboxHostPicker}
@@ -957,57 +946,6 @@ Window {
             captureOnly: veyra.sourceKind !== "ps5" && veyra.sourceKind !== "xbox"}
     }
     function toggleControllerPanel() { controllerPanel.toggle(root.controllerOptions()) }
-    onXboxMappingSourceChanged: if (dialogs.dialog === "" && !controllerPanel.opened)
-        veyra.ps5Input?.selectPlatform(xboxMappingSource)
-    readonly property bool consoleKeymapOnVideo: veyra.hasSource &&
-        (root.page === "min" || root.page === "pro" || root.page === "node") &&
-        (root.ps5KeyboardReady || root.xboxKeyboardReady || root.ps5InputLocked)
-    Binding {
-        target: veyra.ps5Input
-        property: "quickReferenceEnabled"
-        value: root.consoleKeymapOnVideo && !veyra.moonlightCaptured && dialogs.dialog === ""
-        when: !!veyra.ps5Input
-    }
-    Binding {
-        target: veyra.ps5Input
-        property: "quickReferenceOpen"
-        value: consoleKeymap.referenceOpen && !consoleKeymap.suppressed
-        when: !!veyra.ps5Input
-    }
-    TapHandler {
-        enabled: (root.ps5KeyboardReady || root.xboxKeyboardReady) && !root.ps5InputLocked && dialogs.dialog === ""
-        onTapped: eventPoint => {
-            if (root.page !== "min" && root.page !== "pro" && root.page !== "node") return
-            if (root.overVideoCover(eventPoint.scenePosition) || !root.pictureContains(eventPoint.scenePosition)) return
-            if (veyra.protectionDrawShape.length > 0 || veyra.exclusionOverlayVisible || screenCrop.editing) return
-            if (root.xboxKeyboardReady) veyra.xboxCaptureKeyboard()
-            else veyra.ps5CaptureKeyboard()
-        }
-    }
-    ConsoleKeymapOverlay {
-        id: consoleKeymap
-        anchors.fill: parent
-        anchors.rightMargin: root.controllerInset
-        z: 92
-        input: veyra.ps5Input
-        xbox: root.xboxMappingSource
-        active: root.consoleKeymapOnVideo
-        locked: root.ps5InputLocked
-        suppressed: dialogs.dialog !== "" || veyra.moonlightCaptured
-        onEditRequested: dialogs.openPs5Mapping(root.xboxMappingSource, "bindings", consoleKeymap.showDriving)
-    }
-    Connections {
-        target: veyra.ps5Input
-        function onApplicationHotkeyRequested(chord) {
-            if (chord === "Ctrl+Alt+M" && veyra.perfDiagnostics && veyra.perfDiagnostics.state === "recording") veyra.perfDiagnostics.mark()
-            if (chord === veyra.shortcuts.screenshot) veyra.takeScreenshot()
-            if (chord === veyra.shortcuts.record) veyra.toggleRecording("shortcut")
-            if (chord === veyra.shortcuts.replay) veyra.saveReplay("shortcut")
-            if (chord === veyra.shortcuts.fullscreenStats && root.fullscreen && dialogs.dialog === "" && !screenCrop.editing)
-                veyra.setPreference("fullscreenFrameStats", !veyra.preferences.fullscreenFrameStats)
-        }
-    }
-
     // Stream statistics on and off. While a PC stream has the keyboard, the capture filter sees the keys
     // first and toggles the same switch.
     Shortcut {
@@ -1018,7 +956,7 @@ Window {
     }
     Shortcut {
         sequence: "Ctrl+Alt+F1"
-        enabled: !!veyra.ps5Input && !root.ps5InputLocked && !veyra.moonlightCaptured
+        enabled: root.controllerEntryAvailable
         onActivated: root.toggleControllerPanel()
     }
 
@@ -1027,43 +965,10 @@ Window {
         owner: root
         bridge: veyra
         onCaptureSettingsRequested: dialogs.open("capture")
-        onCaptureFocusRequested: {
-            if (dialogs.dialog !== "") dialogs.close()
-            root.requestActivate()
-        }
         onStreamStarted: {
             if (dialogs.dialog === "ps5" || dialogs.dialog === "xbox") dialogs.close()
             if (root.page === "home") root.goPage("min")
             else if (root.page === "set") root.goPage("pro")
-        }
-        onStartKeyboardRequested: xbox => {
-            consoleCaptureStart.xbox = xbox
-            consoleCaptureStart.attempts = 0
-            consoleCaptureStart.restart()
-        }
-        onOpenedChanged: if (!opened && !root.ps5InputLocked)
-            veyra.ps5Input?.selectPlatform(root.xboxMappingSource)
-    }
-
-    // Windows hands focus back to the player after clicking a native tool
-    // window. The bridge still verifies foreground ownership before capture.
-    Timer {
-        id: consoleCaptureStart
-        interval: 20
-        repeat: true
-        property bool xbox: false
-        property int attempts: 0
-        onTriggered: {
-            if (!controllerPanel.opened || !controllerPanel.connected || controllerPanel.xbox !== xbox) {
-                stop()
-                return
-            }
-            const grabbed = xbox ? veyra.xboxCaptureKeyboard() : veyra.ps5CaptureKeyboard()
-            if (grabbed) stop()
-            else if (++attempts >= 10) {
-                stop()
-                toast.show(qsTr("点击画面开始键鼠控制"), false)
-            }
         }
     }
 
@@ -1113,7 +1018,7 @@ Window {
         // Windowed cinema: floats 14px inside the picture's bottom edge, matching fullscreen.
         cinema: root.cinema && !root.fullscreen
         pictureBottom: root.maximized ? root.height : root.pictureHeight
-        shown: !root.ps5InputLocked && !veyra.moonlightCaptured && !root.onboardingActive && veyra.hasSource && !screenCrop.editing && !root.pillHidden && (root.fullscreen ? root.fullControls && !root.fullLocked
+        shown: !veyra.moonlightCaptured && !root.onboardingActive && veyra.hasSource && !screenCrop.editing && !root.pillHidden && (root.fullscreen ? root.fullControls && !root.fullLocked
                                                    : root.cinema && root.shownPage === "min"
                                                      && root.leavingPage === "" && dialogs.dialog === ""
                                                      && root.visibility !== Window.Minimized
@@ -1145,7 +1050,7 @@ Window {
     Binding { target: veyra; property: "subtitleBottomInset"; value: fullBar.shown ? (fullBar.barHeight + (root.fullscreen ? 24 : 18)) : 0 }
     readonly property bool capturingShortcut: !!root.settingsPage && root.settingsPage.visible && root.settingsPage.capturingKey !== ""
     readonly property bool playlistActionEnabled: !root.fullLocked && !root.onboardingActive
-        && !root.ps5InputLocked && !veyra.moonlightCaptured && !screenCrop.editing && dialogs.dialog === ""
+        && !veyra.moonlightCaptured && !screenCrop.editing && dialogs.dialog === ""
         && !root.capturingShortcut
     // Rebindable (设置 → 快捷键); the hold-to-compare key is handled by the bridge's
     // application event filter because it needs the key release too.

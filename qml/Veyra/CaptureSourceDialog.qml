@@ -161,7 +161,7 @@ DialogLayer {
 
     DialogGroup {
         objectName: "controller-panel-capture-summary"
-        visible: !!veyra.ps5Input && (captureDialog.pc.available === true || captureDialog.xc.available === true)
+        visible: (captureDialog.pc.available === true || captureDialog.xc.available === true)
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
@@ -179,17 +179,16 @@ DialogLayer {
                 elideText: true
                 text: qsTr("%1 · %2 · %3")
                     .arg(captureDialog.xboxControllerSelected ? "Xbox" : "PS5")
-                    .arg((captureDialog.xboxControllerSelected ? veyra.ps5Input?.xboxKeyboardEnabled : veyra.ps5Input?.ps5KeyboardEnabled)
-                        ? qsTr("键鼠映射") : qsTr("实体手柄"))
+                        .arg(qsTr("实体手柄"))
                     .arg(captureDialog.controllerStatus)
                 kind: captureDialog.controller.state === "connected" ? "ok"
                     : ["pin", "failed", "nopair", "signin", "host", "full", "ps5"].indexOf(captureDialog.controller.state) >= 0 ? "warn" : ""
             }
             ControllerPanelButton {
                 objectName: "controller-panel-capture-entry"
-                text: qsTr("手柄映射")
+                text: qsTr("手柄连接")
                 trailingIcon: "chevronRight"
-                onClicked: dialogHost.openPs5Mapping(captureDialog.xboxControllerSelected)
+                onClicked: dialogHost.openControllerConnection(captureDialog.xboxControllerSelected)
             }
         }
         DialogNote { text: qsTr("用键盘鼠标或电脑手柄玩主机，画面仍来自采集卡。") }
