@@ -1,0 +1,24 @@
+{
+  "donors": {
+    "AMD": "5b8e80c5f19fbb062b40a4bb8b602c9f726218b663e2533b4df4a1e3085e545f",
+    "NVIDIA": "b002e3d9379bad47551c904dc43b86facf6b4a1759aacff577c7f3fd634c93e2"
+  },
+  "sources": {
+    "FFmpeg-9.0.2-Veyra-patched-source.zip": "e5d28cdf201a287964e146cf68a36ce1576ba3fa68bfd506ee633fa00305c268",
+    "Veyra-2.2.1-remoteplay-dovi-source.zip": "badadf44952d13b316a03d7ca20e2a8d200a4449346bf06b0e11802a48ca80d4",
+    "Veyra-2.2.2-rdna3-network-source.zip": "20a21b3eacba798bb60a057f78238ab20ef4f14c229507dda9436d5dce80815a"
+  },
+  "removedUpstreamMapping": [
+    "qml/Veyra/BindingRow.qml",
+    "qml/Veyra/ConsoleGlyph.qml",
+    "qml/Veyra/ConsoleKeymapOverlay.qml",
+    "qml/Veyra/ConsolePadLabels.qml",
+    "qml/Veyra/ControllerBindingsPage.qml",
+    "qml/Veyra/ControllerDiagram.qml",
+    "qml/Veyra/ControllerFeelPage.qml",
+    "qml/Veyra/ControllerMethodPage.qml",
+    "qml/Veyra/KeyCap.qml",
+    "qml/Veyra/StepTabs.qml",
+    "shaders/ConsoleAimLuma.dxil"
+  ]
+}

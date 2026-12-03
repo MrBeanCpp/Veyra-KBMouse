@@ -1,13 +1,13 @@
-# Building Veyra KBMouse 2.2.1-kbm
+# Building Veyra KBMouse
 
-This Windows x64 fork builds from the same application source baseline as [Veyra 2.2.1](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1). Use the upstream [build instructions](BUILD_2.2.1.md) for source pins, FFmpeg patches and vendor SDK locations.
+Use the upstream instructions for the exact tagged release. This branch integrates [Veyra 2.2.3](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.3). For older 2.2.1 builds see the [2.2.1 instructions](BUILD_2.2.1.md).
 
 ## Release configuration
 
 The fork uses MSVC, Ninja, Qt 6.11.1 and Inno Setup 7.1.1. Configure a Release build with these options in addition to the upstream dependency paths.
 
 ```text
-VEYRA_DISPLAY_VERSION=2.2.1-kbm
+VEYRA_DISPLAY_VERSION=<upstream-version>-kbm
 VEYRA_BUILD_QML_UI=ON
 VEYRA_ENABLE_REMOTEPLAY=ON
 VEYRA_ENABLE_MOONLIGHT=ON
@@ -24,9 +24,9 @@ Build `veyra_qml_ui`, `veyra_portable_launcher` and `veyra_update_worker`. Deplo
 
 ## Packaging a public release
 
-Run `scripts/kbm-release.py build` for a public AMD and NVIDIA release. The Windows CI artifact is a development build and omits proprietary GPU runtimes. For 2.2.1, prepare these inputs on Windows:
+Run `scripts/kbm-release.py build` for a public AMD and NVIDIA release. The Windows CI artifact is a development build and omits proprietary GPU runtimes. Prepare these inputs on Windows:
 
-- `--upstream` contains the two original upstream portable ZIPs. Their SHA-256 values are pinned in the script. For a new upstream version, review its published checksums, component inventory, source archives and embedded build features before adding its pins.
+- `--upstream` contains the two original upstream portable ZIPs. For a new version, add `scripts/kbm-releases/<upstream-version>.json` with both portable ZIP digests from the official release and the matching dependency ZIP digests from its corresponding sources release. Review changes to the component inventory and embedded build features. List only the exact upstream keyboard mapping files intentionally removed by the fork under `removedUpstreamMapping`. Verification rejects their reappearance, missing upstream components, stale exclusions and changes to vendor runtimes. An unknown version requires a reviewed lock file.
 - `--inputs` contains `stage-AMD`, `stage-NVIDIA`, `bootstrap-AMD` and `bootstrap-NVIDIA`. Stage the KBMouse build, Qt deployment and its package manifest for each GPU. Include the matching upstream runtime, shaders, media, and both virtual camera architectures. Each bootstrap directory contains the matching player, launcher, update worker and production update trust configuration. See [the upstream build guide](BUILD_2.2.1.md) for the GPU and capture SDKs.
 - `--sources` contains the corresponding source ZIPs named by the staged manifests, including the KBMouse `git archive` from the exact application commit and the static dependencies used in that build. Unmodified pinned dependency archives can also be supplied in `--upstream`.
 - Use Python 3.11+ with Pillow, Inno Setup and the InnoUnp extractor. Choose a **new** output directory and a short scratch path on the same volume. Verification starts the root launcher from a fresh portable extraction with private preferences for each smoke test. It only extracts Setup with InnoUnp.
@@ -34,7 +34,8 @@ Run `scripts/kbm-release.py build` for a public AMD and NVIDIA release. The Wind
 From the repository root, with the paths and the full application commit set in PowerShell:
 
 ```powershell
-python -B scripts/kbm-release.py build --version 2.2.1 --commit $commit --inputs $inputsDir --upstream $officialDir --sources $sourceDir --out $releaseDir --work $scratchDir --iscc $isccExe --innounp $innoUnpExe
+$version = "2.2.3"
+python -B scripts/kbm-release.py build --version $version --commit $commit --inputs $inputsDir --upstream $officialDir --sources $sourceDir --out $releaseDir --work $scratchDir --iscc $isccExe --innounp $innoUnpExe
 ```
 
 The command checks both editions against upstream, compares the ZIP and extracted Setup contents, and opens the PS5 and capture settings. It places the four packages, source archives and `SHA256SUMS.txt` in the output directory after both editions pass. Hardware playback should also be tested on the corresponding GPU. To repeat the package checks on existing files, use `verify` with the same version, commit, upstream, output, work and InnoUnp arguments.
@@ -42,7 +43,7 @@ The command checks both editions against upstream, compares the ZIP and extracte
 Upload all files from the output directory to a GitHub draft. With GitHub CLI authenticated, run the following before publishing. It checks the draft's asset digests against the local checksum file, including the checksum file itself and the source attachments referenced by the two packages.
 
 ```powershell
-python -B scripts/kbm-release.py check-upload --version 2.2.1 --out $releaseDir
+python -B scripts/kbm-release.py check-upload --version $version --out $releaseDir
 ```
 
 The in-app update button opens this fork's release page for manual downloads. The Windows installers are unsigned.

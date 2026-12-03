@@ -16,19 +16,9 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 SCRIPTS = Path(__file__).resolve().parent
 GPU = ("AMD", "NVIDIA")
-DONORS = {
-    "2.2.1": {
-        "AMD": "b6440744dee2ae9422838f486873c84ed8d6b1bc36b6ad29222e8eda40077bf8",
-        "NVIDIA": "e09150d1594aa9416fa27457a42b4d50b5d814e05471216bef95b9303544386b",
-    },
-}
+RELEASE_LOCKS = SCRIPTS / "kbm-releases"
 FORK = "MrBeanCpp/Veyra-KBMouse"
 EQUIPMENT = ("runtime/", "runtime_local/", "virtualcam/", "media/", "shaders/")
-SOURCE_HASHES = {
-    "FFmpeg-9.0.1-PS5-reference-pool-source.zip": "36ab8f0806c1d3487149356b5d8e6016940909de639b4d7337391d01b8617a02",
-    "Veyra-2.2.1-remoteplay-dovi-source.zip": "badadf44952d13b316a03d7ca20e2a8d200a4449346bf06b0e11802a48ca80d4",
-    "Veyra-2.2.1-rdna3-network-source.zip": "0b4657f1340ed4775e702a9eda27cbc558a49ee5d4a2ed25bbecdd2447d3eb48",
-}
 
 
 def require(ok, message):
@@ -41,18 +31,35 @@ def file_hash(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def check_manifest(meta, official, gpu, version, commit):
+def release_lock(version):
+    require(re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", version), "Expected major.minor.patch")
+    path = RELEASE_LOCKS / (version + ".json")
+    require(path.is_file(), f"Missing reviewed release inputs: {path}")
+    lock = json.loads(path.read_bytes())
+    require(set(lock["donors"]) == set(GPU) and lock["sources"], "Incomplete release pins")
+    require(all(re.fullmatch(r"[\w.-]+\.zip", name) for name in lock["sources"]), "Invalid source filename")
+    require(all(re.fullmatch(r"[0-9a-f]{64}", value) for group in ("sources", "donors")
+                for value in lock[group].values()), "Invalid SHA-256 pin")
+    return lock
+
+
+def check_manifest(meta, official, gpu, version, commit, lock):
     require(meta["gpuPackage"] == official["gpuPackage"] == gpu, "GPU edition mismatch")
     require(meta["version"] == official["version"] == version, "Upstream version mismatch")
     require(meta["productSourceCommit"] == meta["sourceArchiveCommit"] == commit, "KBMouse source mismatch")
     require(meta["displayVersion"] == version + "-kbm", "KBMouse display version mismatch")
     rows = {r["path"]: r["sha256"].lower() for r in meta["files"]}
     require(len({n.casefold() for n in rows}) == len(meta["files"]), "Duplicate manifest path")
+    omitted = set(lock.get("removedUpstreamMapping", []))
+    require(omitted <= {row["path"] for row in official["files"]}, "Stale upstream mapping exclusions")
+    require(not omitted.intersection(rows), "Removed upstream key mapping is present in the fork")
     for row in official["files"]:
         name = row["path"]
+        if name in omitted:
+            continue
         if name.startswith("licenses/qt/sbom/"):
             # The 2.2.1 donor names the Qt version in SBOM paths, not in its header.
-            name = name.replace("6.8.3", meta["qtVersion"])
+            name = re.sub(r"(?<=-)\d+\.\d+\.\d+(?=\.)", meta["qtVersion"], name)
         require(name in rows, f"{gpu} missing upstream component: {name}")
         if name.startswith(EQUIPMENT) or name == "release-runtime-manifest.json":
             require(rows[name] == row["sha256"].lower(), f"{gpu} changed upstream component: {name}")
@@ -61,7 +68,7 @@ def check_manifest(meta, official, gpu, version, commit):
 
 def upstream_manifest(args, gpu):
     path = args.upstream / f"Veyra-{args.version}-{gpu}-win64-portable.zip"
-    require(file_hash(path) == DONORS[args.version][gpu], f"Unrecognized upstream ZIP: {path}")
+    require(file_hash(path) == args.lock["donors"][gpu], f"Unrecognized upstream ZIP: {path}")
     with ZipFile(path) as archive:
         name, = [n for n in archive.namelist() if n.endswith("/package-manifest.json")]
         return json.loads(archive.read(name))
@@ -75,7 +82,7 @@ def build_pair(args, gpu, official, out, scratch):
     build = args.inputs / f"bootstrap-{gpu}"
     # This fork uses a manual update URL and its own release audit.
     _, _, payload, manifest = installer.read_stage(stage, build, local_test=True)
-    check_manifest(json.loads(manifest.read_bytes()), official, gpu, args.version, args.commit)
+    check_manifest(json.loads(manifest.read_bytes()), official, gpu, args.version, args.commit, args.lock)
     name = f"Veyra-{args.version}-kbm-{gpu}-win64-portable"
     with ZipFile(out / (name + ".zip"), "x", ZIP_DEFLATED, compresslevel=3) as archive:
         prefix = f"{name}/versions/{args.version}/"
@@ -132,7 +139,7 @@ def verify_pair(args, gpu, official, out, scratch):
         require(len({n.casefold() for n in names}) == len(entries), "Duplicate ZIP entry")
         manifest = version_dir + "package-manifest.json"
         meta = json.loads(z.read(prefix + manifest))
-        rows = check_manifest(meta, official, gpu, args.version, args.commit)
+        rows = check_manifest(meta, official, gpu, args.version, args.commit, args.lock)
         require(meta["exeSha256"].lower() == rows["veyra_qml_ui.exe"], "Player identity mismatch")
         shared = {version_dir + rel for rel in rows} | {
             manifest, version_dir + "veyra_update_worker.exe", "Veyra.exe",
@@ -231,11 +238,15 @@ def check_uploaded(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("build", "verify", "check-upload"))
-    parser.add_argument("--version", required=True, choices=DONORS)
+    parser.add_argument("--version", required=True)
     parser.add_argument("--commit", help="full application source commit")
     for option in ("out", "upstream", "inputs", "sources", "iscc", "innounp", "work"):
         parser.add_argument("--" + option, required=option == "out", type=lambda p: Path(p).resolve())
     args = parser.parse_args()
+    try:
+        args.lock = release_lock(args.version)
+    except ValueError as error:
+        parser.error(str(error))
     if args.action == "check-upload":
         return check_uploaded(args)
     if not (args.upstream and args.innounp and args.work and re.fullmatch(r"[0-9a-f]{40}", args.commit or "")):
@@ -257,13 +268,14 @@ def main():
                 build_pair(args, gpu, official, out, scratch)
             required_sources.update(source_assets(verify_pair(args, gpu, official, out, scratch), args.version))
         if building:
-            required_sources.update(SOURCE_HASHES)
+            source_hashes = args.lock["sources"]
+            required_sources.update(source_hashes)
             for name in sorted(required_sources):
                 source = args.sources / name
-                if name in SOURCE_HASHES:
+                if name in source_hashes:
                     if not source.exists():
                         source = args.upstream / name
-                    require(file_hash(source) == SOURCE_HASHES[name], f"Source archive hash mismatch: {name}")
+                    require(file_hash(source) == source_hashes[name], f"Source archive hash mismatch: {name}")
                 with ZipFile(source) as z:
                     require(z.testzip() is None, f"Damaged source archive: {name}")
                     if name == f"Veyra-{args.version}-kbm-source.zip":

@@ -1,0 +1,11 @@
+{
+  "donors": {
+    "AMD": "b6440744dee2ae9422838f486873c84ed8d6b1bc36b6ad29222e8eda40077bf8",
+    "NVIDIA": "e09150d1594aa9416fa27457a42b4d50b5d814e05471216bef95b9303544386b"
+  },
+  "sources": {
+    "FFmpeg-9.0.1-PS5-reference-pool-source.zip": "36ab8f0806c1d3487149356b5d8e6016940909de639b4d7337391d01b8617a02",
+    "Veyra-2.2.1-remoteplay-dovi-source.zip": "badadf44952d13b316a03d7ca20e2a8d200a4449346bf06b0e11802a48ca80d4",
+    "Veyra-2.2.1-rdna3-network-source.zip": "0b4657f1340ed4775e702a9eda27cbc558a49ee5d4a2ed25bbecdd2447d3eb48"
+  }
+}
