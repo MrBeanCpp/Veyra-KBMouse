@@ -67,6 +67,19 @@ bool Ps5WorldPromptPass::warmUp(ID3D12Device* device, DXGI_FORMAT format, unsign
     return bool(ready_);
 }
 
+static bool drawableWorldHint(const ps5prompts::Hint& hint, Ps5PromptCapture::Mapping mode) {
+    return hint.floating && hint.signature != decltype(hint.signature){}
+        && ps5prompts::keyFor(hint.button,mode) != Key::None && worldFace(hint.button) != WorldFace::Unsupported;
+}
+
+bool Ps5WorldPromptPass::hasContent(unsigned width, unsigned height) const {
+    const auto hints = prompts_.latest();
+    if (hints.width != int(width) || hints.height != int(height)) return false;
+    const auto mode = prompts_.mapping();
+    return std::any_of(hints.items.begin(), hints.items.begin() + hints.count,
+                       [mode](const auto& hint) { return drawableWorldHint(hint, mode); });
+}
+
 bool Ps5WorldPromptPass::drawFrame(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* source,
                                    D3D12_CPU_DESCRIPTOR_HANDLE target, unsigned commandSlot, unsigned slots,
                                    const View& view) {
@@ -89,10 +102,9 @@ bool Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* l
     if (hints.width!=int(desc.Width) || hints.height!=int(desc.Height)) return false;
     for (unsigned i=0;i<hints.count;++i) {
         const auto& hint=hints.items[i];
-        if (!hint.floating || hint.signature==decltype(hint.signature){}) continue;
+        if (!drawableWorldHint(hint, mode)) continue;
         const auto key=ps5prompts::keyFor(hint.button,mode);
         const auto face=worldFace(hint.button);
-        if (key==Key::None || face==WorldFace::Unsupported) continue;
         const auto d=unsigned(std::lround(hint.diameter*desc.Height));
         targets[count++]={&hint,key,face,unsigned(std::lround(hint.x*desc.Width)),unsigned(std::lround(hint.y*desc.Height)),
                           d,std::clamp(d*3,32u,128u)};

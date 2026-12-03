@@ -253,9 +253,11 @@ private:
         HMONITOR monitor=nullptr;
         HdrCurveSettings displayCurve{};
         int frameStatsCorner=-1;
+        bool hasOverlay=false;
         bool operator==(const RetainedFrame&)const=default;
     };
     std::optional<RetainedFrame> retainedFrame_;
+    bool hasPreviewOverlay(const pipeline::EnhanceGraph& graph, int comparison, const PreviewView& view) const;
     // P1: one frame whose blit is already submitted into backBuffer, waiting to flip.
     struct PreparedFrame {
         bool valid=false;

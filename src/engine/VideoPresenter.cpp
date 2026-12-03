@@ -332,6 +332,11 @@ bool VideoPresenter::windowInMotion()const{
     return GetPropW(window_,L"Veyra.InteractiveMove")||GetPropW(window_,L"Veyra.DpiTransition")||
         (marked&&GetPropW(marked,L"Veyra.InteractiveMove"));
 }
+bool VideoPresenter::hasPreviewOverlay(const pipeline::EnhanceGraph& graph, int comparison, const PreviewView& view) const {
+    return overlay_ && !comparison && !sink_.xess() && !graph.hdrOutput() && !view.quarterTurns()
+        && overlay_->hasContent(graph.workWidth(),graph.workHeight());
+}
+
 bool VideoPresenter::preparedStillCurrent(){
     // Nothing that decides what this back buffer must contain may have moved since
     // the blit: client size, buffers, the buffer DXGI hands out next, the chain
@@ -350,7 +355,7 @@ bool VideoPresenter::present(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRing& 
         const bool same=!retainUnchanged&&prepared_.slot==slot&&prepared_.generated==generated&&prepared_.referencesValid==referencesValid&&
             prepared_.comparison==comparison&&prepared_.baseReference==baseReference&&prepared_.split==split&&
             prepared_.identity==identity&&prepared_.view==view&&prepared_.pts==sourcePts100ns;
-        if(same&&preparedStillCurrent()){
+        if(same && prepared_.retained.hasOverlay == hasPreviewOverlay(graph,comparison,view) && preparedStillCurrent()){
             // P1: the blit is already on the GPU; only the flip is left.
             const auto p=prepared_;prepared_.valid=false;++preblitFlips_;
             reflexFrame_=0;   // the prepared frame keeps the id it was blitted with
@@ -519,12 +524,13 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
     const bool traceDovi=latestDovi_.valid&&envTraceDovi;
     const RetainedFrame retained{graph.presentationReadyFenceObject(slot,generated),graph.presentationReadyFence(slot,generated),
         slot,unsigned(rc.right),unsigned(rc.bottom),generated,referencesValid,baseReference,IsWindowVisible(window_)!=FALSE,
-        comparison,split,view,identity,MonitorFromWindow(window_,MONITOR_DEFAULTTONEAREST),graph.hdrOutput()?effective:HdrCurveSettings{},frameStatsCorner_};
+        comparison,split,view,identity,MonitorFromWindow(window_,MONITOR_DEFAULTTONEAREST),graph.hdrOutput()?effective:HdrCurveSettings{},frameStatsCorner_,
+        hasPreviewOverlay(graph,comparison,view)};
     // Pausing keeps the last flip-model buffer visible. Re-submit only when
     // its producer fence, view, comparison, visibility, monitor or size changes.
     // Deferred resize must keep polling until the actual buffers match.
     static const bool disablePausedReuse=GetEnvironmentVariableW(L"VEYRA_TEST_DISABLE_PAUSED_PRESENT_REUSE",nullptr,0)>0;
-    if(retainUnchanged&&(!capture_||!capture_->needsFrame())&&retained.producer&&retained.fence&&retainedFrame_&&*retainedFrame_==retained&&
+    if(retainUnchanged&&!retained.hasOverlay&&(!capture_||!capture_->needsFrame())&&retained.producer&&retained.fence&&retainedFrame_&&*retainedFrame_==retained&&
         !windowChanging&&targetWidth==sink_.width()&&targetHeight==sink_.height()&&
         SUCCEEDED(ctx.device()->GetDeviceRemovedReason())&&
         !disablePausedReuse){
@@ -568,7 +574,7 @@ bool VideoPresenter::presentImpl(gfx::D3D12DeviceContext& ctx,gfx::CommandSlotRi
     const float ditherFlag=(graph.hdrOutput()&&p7Frame)?512.0f:0.0f;   // 256 is the alpha round trip in 2.1.6
     const auto srcDesc=source->GetDesc();
     const auto bbDesc=bb->GetDesc();
-    const bool fastCopy1to1=!copyBeforePresent_&&!sink_.xess()&&!comparison&&frameStatsCorner_<0&&
+    const bool fastCopy1to1=!retained.hasOverlay&&!copyBeforePresent_&&!sink_.xess()&&!comparison&&frameStatsCorner_<0&&
         widthRatio==1.0f&&view.quarterTurns()==0&&view.mode==0&&view.zoom==1.0f&&view.centerX==0.5f&&view.centerY==0.5f&&
         uint32_t(rc.right)==graph.workWidth()&&uint32_t(rc.bottom)==graph.workHeight()&&
         sink_.bufferWidth()==graph.workWidth()&&sink_.bufferHeight()==graph.workHeight()&&

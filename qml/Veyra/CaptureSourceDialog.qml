@@ -536,6 +536,7 @@ DialogLayer {
                 }
             }
         }
+        Ps5PromptIconsRow { bridge: veyra }
     }
     DialogSection { text: qsTr("格式与画面") }
     DialogGroup {

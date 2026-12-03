@@ -9,6 +9,12 @@ Item {
         id: feed
         property var rows: []
         property bool listening: false
+        property var preferences: ({})
+        function setPreference(key, value) {
+            const copy = Object.assign({}, preferences)
+            copy[key] = value
+            preferences = copy
+        }
         signal ps5PromptFrame()
         signal ps5KeyboardMouseChanged()
         function setPs5PromptRecognition(on) { listening = on }
@@ -23,6 +29,20 @@ Item {
     TestCase {
         name: "Ps5PromptOverlay"
         when: windowShown
+        Component { id: iconsRow; Ps5PromptIconsRow { bridge: feed } }
+        function test_sourcesShareIconPreference() {
+            feed.preferences = ({})
+            const stream = createTemporaryObject(iconsRow, layer.parent)
+            const capture = createTemporaryObject(iconsRow, layer.parent)
+            const a = findChild(stream, "ps5-prompt-icons-switch")
+            const b = findChild(capture, "ps5-prompt-icons-switch")
+            verify(a.checked && b.checked)
+            a.toggled(false)
+            compare(feed.preferences.ps5PromptIcons, false)
+            compare(b.checked, false)
+            b.toggled(true)
+            compare(a.checked, true)
+        }
         function test_mapMenuSurvivesOneEmptyUpdate() {
             layer.active = true
             const rows = ["Ctrl","C","Space","T","Backspace"].map((key,i) =>

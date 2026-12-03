@@ -12,6 +12,7 @@ public:
     };
     virtual ~PreviewOverlay() = default;
     virtual void reset() = 0; // presenter has drained the old graph
+    virtual bool hasContent(unsigned width, unsigned height) const = 0;
     // True only on the first overlay submission after resources were prepared.
     virtual bool drawFrame(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* source,
                            D3D12_CPU_DESCRIPTOR_HANDLE target, unsigned commandSlot, unsigned slots,

@@ -181,6 +181,7 @@ DialogLayer {
                 }
             }
         }
+        Ps5PromptIconsRow { bridge: veyra }
     }
     readonly property var loginPrompt: veyra.ps5LoginPrompt || ({})
     readonly property bool loginRequested: !!loginPrompt.requestId && !loginPrompt.controlOnly
