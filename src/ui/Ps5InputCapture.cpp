@@ -78,6 +78,8 @@ Ps5InputCapture::Shortcut Ps5InputCapture::Shortcut::fromSequence(const QKeySequ
 void Ps5InputCapture::setLocalShortcuts(const QVariantMap& shortcuts) {
     screenshot_ = Shortcut::fromSequence(QKeySequence(shortcuts.value("screenshot").toString(), QKeySequence::PortableText));
     fullscreen_ = Shortcut::fromSequence(QKeySequence(shortcuts.value("fullscreen").toString(), QKeySequence::PortableText));
+    recording_ = Shortcut::fromSequence(QKeySequence(shortcuts.value("record").toString(), QKeySequence::PortableText));
+    replay_ = Shortcut::fromSequence(QKeySequence(shortcuts.value("replay").toString(), QKeySequence::PortableText));
 }
 
 double Ps5InputCapture::secondsSinceSample() {
@@ -175,6 +177,16 @@ bool Ps5InputCapture::filterKey(const MSG& msg, qintptr* result) {
         if (vk != VK_F6 && screenshot_.matches(vk, mods)) {
             route = KeyRoute::Consume;
             emit screenshotRequested();
+            return consume();
+        }
+        if (vk != VK_F6 && recording_.matches(vk, mods)) {
+            route = KeyRoute::Consume;
+            emit recordingRequested();
+            return consume();
+        }
+        if (vk != VK_F6 && replay_.matches(vk, mods)) {
+            route = KeyRoute::Consume;
+            emit replayRequested();
             return consume();
         }
         // The player's default F is also the game's interact/exit button.

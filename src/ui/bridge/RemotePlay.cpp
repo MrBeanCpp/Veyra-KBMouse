@@ -542,6 +542,10 @@ bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
         });
         connect(i.ps5InputCapture.get(), &Ps5InputCapture::screenshotRequested,
                 this, &QmlPlayerBridge::takeScreenshot);
+        connect(i.ps5InputCapture.get(), &Ps5InputCapture::recordingRequested,
+                this, [this] { toggleRecording(QStringLiteral("shortcut")); });
+        connect(i.ps5InputCapture.get(), &Ps5InputCapture::replayRequested,
+                this, [this] { saveReplay(QStringLiteral("shortcut")); });
     }
     i.ps5InputCapture->setLocalShortcuts(shortcuts());
     i.ps5InputCapture->setWindow(GetAncestor(i.videoWindow, GA_ROOT));
