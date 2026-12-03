@@ -159,7 +159,7 @@ DialogLayer {
             VButton { text: veyra.ps5.calibrating ? qsTr("校准中…") : qsTr("校准"); ghost: true; onClicked: veyra.ps5Calibrate() }
         }
     }
-    DialogSection { visible: veyra.ps5.available === true; text: qsTr("电脑输入") }
+    DialogSection { visible: veyra.ps5.available === true; text: qsTr("PC按键映射") }
     DialogGroup {
         visible: veyra.ps5.available === true
         VRow {

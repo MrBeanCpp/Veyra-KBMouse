@@ -179,7 +179,8 @@ DialogLayer {
                 elideText: true
                 text: qsTr("%1 · %2 · %3")
                     .arg(captureDialog.xboxControllerSelected ? "Xbox" : "PS5")
-                        .arg(qsTr("实体手柄"))
+                    .arg(!captureDialog.xboxControllerSelected && veyra.ps5KeyboardMouseEnabled
+                        ? qsTr("键鼠模拟手柄") : qsTr("实体手柄"))
                     .arg(captureDialog.controllerStatus)
                 kind: captureDialog.controller.state === "connected" ? "ok"
                     : ["pin", "failed", "nopair", "signin", "host", "full", "ps5"].indexOf(captureDialog.controller.state) >= 0 ? "warn" : ""
@@ -515,6 +516,10 @@ DialogLayer {
             wrapMode: Text.WordWrap
             lineHeight: 1.3
         }
+    }
+    DialogSection {
+        visible: captureDialog.pc.available === true && captureDialog.pc.enabled === true
+        text: qsTr("PC按键映射")
     }
     DialogGroup {
         visible: captureDialog.pc.available === true && captureDialog.pc.enabled === true
