@@ -1018,6 +1018,22 @@ static void keyboardMapBindings() {
         if (!mouse.mapMenu()) throw std::runtime_error("M must enter map controls after confirming");
         if (driving) mouse.key('M', false);
 
+        mouse.setMouseStartPercent(0);
+        mouse.beginRawMouse();
+        mouse.mouseMove(18, -9, 100000);
+        mouse.key('W', true);
+        mouse.mouseButton(1, true);
+        mouse.scroll(2 * WHEEL_DELTA);
+        mouse.releaseCapture();
+        mouse.observeUncapturedPad(Pad{.buttons = Pad::Cross}); // Waypoint selection on the physical pad.
+        mouse.beginRawMouse();
+        veyra::ui::Ps5KeyboardMouse::MouseMotion motion;
+        const auto resumed = mouse.sample(.008, &motion, 200000);
+        if (!mouse.mapMenu() || mouse.throttleGear() != previousGear ||
+            resumed.buttons || resumed.leftX || resumed.leftY || resumed.rightX || resumed.rightY || resumed.l2 || resumed.r2 ||
+            !motion.lookDelta || motion.lookDelta->mode != veyra::remoteplay::MouseLookMode::Map)
+            throw std::runtime_error("Recapturing an open map must restore neutral map input and its gameplay context");
+
         mouse.mouseButton(1, true);
         mouse.mouseButton(1, false);
         const auto waypoint = mouse.sample(.008);
@@ -1092,8 +1108,36 @@ static void keyboardMapBindings() {
 
     mouse.key('M', true);
     expectButtons(.008, Pad::Options, "A new M press must start the shortcut again");
-    mouse.reset();
+    mouse.releaseCapture();
     expectButtons(1.000, 0, "Releasing input capture must cancel confirmation");
+    if (mouse.mapShortcutActive()) throw std::runtime_error("Release before Cross must not restore a map");
+
+    // Exercise release on both sides of the actual open/close button submissions.
+    const auto releaseAtConfirm = [&] {
+        mouse.key('M', true); mouse.key('M', false);
+        expectButtons(.008, Pad::Options, "Map release fixture failed to start");
+        expectButtons(.050, 0, "Map release fixture failed to release Options");
+        expectButtons(.650, Pad::Cross, "Map release fixture failed to confirm");
+        mouse.releaseCapture();
+        mouse.beginRawMouse();
+        if (!mouse.mapMenu()) throw std::runtime_error("Release after Cross lost the map");
+        expectButtons(.008, 0, "Reacquiring must not replay the open shortcut");
+    };
+    for (const auto back : {Pad::Circle, Pad::Options}) {
+        releaseAtConfirm();
+        mouse.releaseCapture();
+        mouse.observeUncapturedPad(Pad{.buttons = back});
+        if (mouse.mapShortcutActive()) throw std::runtime_error("Map survived a physical gamepad exit");
+    }
+    releaseAtConfirm();
+    mouse.key(VK_BACK, true);
+    expectButtons(.008, Pad::Circle, "Map did not start closing");
+    mouse.releaseCapture();
+    if (mouse.mapShortcutActive()) throw std::runtime_error("Release after Circle reopened the map");
+    releaseAtConfirm();
+    mouse.releaseCapture();
+    mouse.resetInputSession();
+    if (mouse.mapShortcutActive()) throw std::runtime_error("A new PS5 session inherited the previous map");
 }
 
 static void keyboardWheelSteps() {

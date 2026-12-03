@@ -185,6 +185,16 @@ public:
     Ps5LowLookCalibration lowCalibration;
     // Driving L2 is the brake. Only the on-foot right mouse button enters aim.
     bool freeLook() const { return driving_ || (!held_[VK_RBUTTON] && !pressed_[VK_RBUTTON]); }
+    void releaseCapture() {
+        // Confirm has already sent Cross. Close has already sent Circle.
+        const bool mapOpen = mapStep_ == MapStep::Confirm || mapStep_ == MapStep::Menu;
+        const int gear = throttleGear_;
+        reset();
+        if (mapOpen) {
+            mapStep_ = MapStep::Menu;
+            throttleGear_ = gear;
+        }
+    }
     void reset() {
         clearRawMouse();
         auto rawMouse = std::move(rawMouse_);
@@ -213,7 +223,14 @@ public:
     int throttleGear() const { return throttleGear_; }
     void restoreDrivingMode(bool driving) { setDriving(driving); }
 
-    void clearVehicleFeedback() { entryPressed_ = false; vehicleEntry_.reset(); }
+    void resetInputSession() {
+        if (mapShortcutActive()) reset();
+        entryPressed_ = false;
+        vehicleEntry_.reset();
+    }
+    void observeUncapturedPad(const Pad& pad) {
+        if (pad.buttons & (Pad::Circle | Pad::Options)) mapStep_ = MapStep::Idle;
+    }
 
     remoteplay::HostTime vehicleCardRequest(remoteplay::HostTime now) const { return vehicleEntry_.cardRequest(now); }
     Ps5VehicleEntryDetector::Evidence updateVehicleFeedback(const remoteplay::ControllerFeedback& feedback,

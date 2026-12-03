@@ -101,7 +101,7 @@ void Ps5InputCapture::captureEnded() {
         registerTouchpadThread(false);
         touchpadRegistered_ = false;
     }
-    keyboardMouse_.reset();
+    keyboardMouse_.releaseCapture();
 }
 
 bool Ps5InputCapture::filterInput(const MSG& msg, qintptr* result) {

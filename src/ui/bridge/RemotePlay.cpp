@@ -470,7 +470,10 @@ bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
                                     impl_->engine.ps5Prompts().latest());
         });
         connect(this, &QmlPlayerBridge::mediaOpenRequested, i.ps5InputCapture.get(),
-                [capture = i.ps5InputCapture.get()] { capture->capture(false); });
+                [this] {
+                    ps5KeyboardMouseCapture(false);
+                    impl_->ps5KeyboardMouse.resetInputSession();
+                });
         connect(i.ps5InputCapture.get(), &StreamInputCapture::capturedChanged, this, [this](bool captured) {
             auto& j = *impl_;
             const bool driving = j.ps5KeyboardMouse.driving();
@@ -930,7 +933,7 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state, bool controlOnly) {
         const bool otherOwnsInput = controlOnly ? snapshot.remotePlay : i.engine.remoteControlRequested();
         if (!otherOwnsInput) {
             ps5KeyboardMouseCapture(false);
-            i.ps5KeyboardMouse.clearVehicleFeedback();
+            i.ps5KeyboardMouse.resetInputSession();
             i.engine.ps5Prompts().setVehicleCardRequest(0);
             if (!controlOnly) i.engine.remotePlayController({});
         }
@@ -946,10 +949,11 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state, bool controlOnly) {
     const bool padFocused = focused || (controlOnly && i.prefBool("ps5ControlBackground", false));
     if (!ready) ps5KeyboardMouseCapture(false);
     const bool mouse = ps5KeyboardMouseCaptured();
+    const bool mapMenuBefore = mouse && i.ps5KeyboardMouse.mapMenu();
     const bool feedbackValid = controlOnly ? controlReady : !snapshot.remoteRecovering && !snapshot.failed;
     if (state.feedbackSession != snapshot.sessionId || !feedbackValid) {
         state.feedbackSession = snapshot.sessionId;
-        i.ps5KeyboardMouse.clearVehicleFeedback();
+        i.ps5KeyboardMouse.resetInputSession();
     }
 
     const auto timestamp = remoteplay::monotonic100ns();
@@ -980,9 +984,9 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state, bool controlOnly) {
     }
     Ps5KeyboardMouse::MouseMotion motion;
     const double pollSeconds = mouse ? i.ps5InputCapture->secondsSinceSample() : 0.0;
-    const bool mapMenuBefore = mapper.mapMenu();
     const auto pad = mouse ? mapper.sample(pollSeconds, &motion, timestamp) : i.controller.poll(padFocused);
-    if (mapMenuBefore != mapper.mapMenu()) emit ps5KeyboardMouseChanged();
+    if (!mouse) mapper.observeUncapturedPad(pad);
+    if (mapMenuBefore != (mouse && mapper.mapMenu())) emit ps5KeyboardMouseChanged();
     remoteplay::HostTime aimSweep = 0;
     if (ready && ps5KeyboardMouseEnabled() && (!mouse || (motion.lookDelta && !mapper.mapMenu()))
         && !mapper.calibration.active() && !mapper.lowCalibration.active())
@@ -1253,6 +1257,7 @@ void QmlPlayerBridge::startPs5Control(bool restart) {
     i.ps5ControlNoticed.clear();
     i.ps5ControlNoPair = false;
     ps5KeyboardMouseCapture(false);
+    i.ps5KeyboardMouse.resetInputSession();
     i.engine.startRemoteControl(std::move(desc));
     // The pad is read on the UI thread every 8 ms, as for the PS5 stream (the
     // session sends one state per 4 ms and queues the rest).
