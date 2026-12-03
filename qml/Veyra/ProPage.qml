@@ -637,7 +637,7 @@ VPage {
                 icon: true
                 iconName: "gamepad"
                 ghost: !root.controllerPanelOpen
-                tip: qsTr("手柄控制与键鼠映射（Ctrl+Alt+F1）")
+                tip: qsTr("手柄控制")
                 onClicked: root.requestControllerPanel()
             }
             VButton {

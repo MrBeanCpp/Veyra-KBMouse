@@ -186,7 +186,7 @@ DialogLayer {
             }
             ControllerPanelButton {
                 objectName: "controller-panel-capture-entry"
-                text: qsTr("手柄连接")
+                text: qsTr("手柄控制")
                 trailingIcon: "chevronRight"
                 onClicked: dialogHost.openControllerConnection(captureDialog.xboxControllerSelected)
             }
