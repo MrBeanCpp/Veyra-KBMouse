@@ -496,6 +496,9 @@ bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     auto& i = *impl_;
     if (!on) return !i.ps5InputCapture || i.ps5InputCapture->capture(false);
+#ifdef VEYRA_ENABLE_XBOX
+    if (i.xboxMapping && i.xboxMapping->captured()) return false;
+#endif
     if (!ps5KeyboardMouseEnabled() || !ps5KeyboardMouseReady() || !i.videoWindow || moonlightCaptured()) return false;
     applyPreference(QStringLiteral("ps5MouseLookSpeed"));
     applyPreference(QStringLiteral("ps5MouseAimSpeed"));
@@ -594,6 +597,20 @@ QObject* QmlPlayerBridge::xboxModel() const {
 #endif
 }
 void QmlPlayerBridge::openXboxDialog() { emit navigate(QStringLiteral("xbox")); }
+QObject* QmlPlayerBridge::xboxMapping() const {
+#ifdef VEYRA_ENABLE_XBOX
+    return impl_->xboxMapping.get();
+#else
+    return nullptr;
+#endif
+}
+bool QmlPlayerBridge::beginXboxMapping() {
+#ifdef VEYRA_ENABLE_XBOX
+    return impl_->xboxMapping && impl_->xboxMapping->begin(impl_->videoWindow, xboxInputTarget());
+#else
+    return false;
+#endif
+}
 void QmlPlayerBridge::xboxDisconnect() {
 #ifdef VEYRA_ENABLE_XBOX
     if (impl_->snapshot.xboxActive) stopPlayback();
@@ -661,6 +678,7 @@ void QmlPlayerBridge::xboxControlSet(const QString& key, const QVariant& value) 
 void QmlPlayerBridge::setupXbox() {
     auto& i = *impl_;
     i.xbox = std::make_unique<ui::XboxModel>();
+    i.xboxMapping = std::make_unique<ui::XboxKeyboardMouse>(*this, i.engine);
     connect(i.xbox.get(), &ui::XboxModel::notice, this, &QmlPlayerBridge::notice);
     i.xboxTimer = new QTimer(this);
     i.xboxTimer->setTimerType(Qt::PreciseTimer);
@@ -669,8 +687,14 @@ void QmlPlayerBridge::setupXbox() {
         const auto target = xboxInputTarget();
         const bool focused = QGuiApplication::focusWindow() != nullptr ||
             ((target & 1) && j.prefBool("xboxControlBackground", false));
-        j.engine.xboxController(j.controller.poll(focused));
-        j.controller.feedback(j.engine.xboxFeedback(), focused);
+        j.xboxMapping->setTarget(target);
+        const bool mapped = j.xboxMapping->poll();
+        if (!mapped) {
+            const auto pad = j.controller.poll(focused);
+            j.xboxMapping->observePhysical(pad);
+            j.engine.xboxController(pad);
+        }
+        j.controller.feedback(j.engine.xboxFeedback(), focused && !mapped);
     });
     i.xbox->setLaunchHandler([this](ui::XboxModel::Launch launch) -> bool {
         auto& j = *impl_;
@@ -715,6 +739,7 @@ void QmlPlayerBridge::tickXbox() {
     auto& i = *impl_;
     if (!i.xbox) return;
     const auto& s = i.snapshot;
+    i.xboxMapping->setTarget(xboxInputTarget());
     const bool active = s.xboxActive && (s.running || s.transport == engine::TransportState::Opening);
     if (!active && !captureCardLive() && i.xboxTimer->isActive()) {
         i.xboxTimer->stop();

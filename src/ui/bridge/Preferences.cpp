@@ -361,6 +361,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         {"networkPrebuffer", {-1, 60}},
         {"networkTimeshift", {0, 600}},
         {"ps5MouseLookSpeed", {50, 300}},
+        {"xboxMouseLookSpeed", {50, 300}}, {"xboxMouseAimSpeed", {50, 300}},
         {"ps5MouseAimSpeed", {50, 300}},
         {"ps5MouseStartPercent", {0, 30}},
         // Live recording: the target bitrate for the file, and the frame rate
@@ -385,6 +386,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    // 设置 → 外观 → 启动动画 / 启动音乐 / 剔除遮罩（2.1.9）
                                    "introAnimation", "introMusic", "exclusionOverlay", "fullscreenFrameStats",
                                    "ps5KeyboardMouseEnabled", "ps5PrecisionSmoothing", "ps5PromptIcons", "ps5KeyboardMouseLastDriving",
+                                   "xboxKeyboardMouseEnabled",
                                    "sourcePresetMemory", "playlistPinned", "fgBorderGuard", "fgAntiFlicker", "amdFlowPyramid", "amdFlowObject"};
     QVariant stored;
 #ifdef VEYRA_ENABLE_REMOTEPLAY

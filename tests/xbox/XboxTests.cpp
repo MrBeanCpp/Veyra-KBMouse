@@ -27,6 +27,8 @@
 
 #include "veyra/xbox/Account.h"
 #include "veyra/xbox/Protocol.h"
+#include "veyra/xbox/GtaGamepadInput.h"
+#include "veyra/ui/Ps5KeyboardMouse.h"
 #include "veyra/xbox/StreamApi.h"
 #include "veyra/xbox/WebRtcSession.h"
 #include "veyra/xbox/DisconnectPolicy.h"
@@ -575,6 +577,22 @@ void webrtcTests() {
         check(r.size() == expected.size() && std::equal(r.begin() + 14, r.end(), expected.begin() + 14) && r[0] == 2, "gamepad report bytes as built");
     }
 
+    // Exercise a keyboard-produced report over the same data channel as a real pad.
+    veyra::ui::Ps5KeyboardMouse keyboard;
+    keyboard.key('V', true);
+    keyboard.key('W', true);
+    GtaGamepadInput mapped;
+    mapped.put(keyboard.sample(.004), nullptr, 40'000);
+    const auto keyboardFrame = gamepadFromController(*mapped.sample(40'000));
+    session.sendGamepad(keyboardFrame);
+    check(console.waitFor([&] {
+        const auto expected = gamepadReport(0, 0, {keyboardFrame});
+        return std::any_of(console.reports.begin(), console.reports.end(), [&](const auto& packet) {
+            return packet.size() == expected.size() && packet[0] == 2 &&
+                   std::equal(expected.begin() + 14, expected.end(), packet.begin() + 14);
+        });
+    }), "Xbox loopback receives the mapped View button and forward stick");
+
     // Console -> client: a vibration report and the server's video size on the input channel.
     const uint8_t vib[] = {128, 0, 0, 0, 60, 40, 0, 0, 100, 0, 0, 0, 0};
     console.input->send(reinterpret_cast<const std::byte*>(vib), sizeof(vib));
@@ -793,6 +811,41 @@ void controlVideoFeedbackTests() {
 } // namespace
 
 int main(int argc, char** argv) {
+    {
+        using namespace veyra::remoteplay;
+        veyra::ui::Ps5KeyboardMouse mapper;
+        veyra::ui::Ps5KeyboardMouse::MouseMotion motion;
+        GtaGamepadInput mapped;
+        constexpr HostTime tick = MouseLookSender::tick;
+        const auto send = [&](HostTime now) {
+            const auto state = mapper.sample(.004, &motion, now);
+            mapped.put(state, motion.lookDelta ? &*motion.lookDelta : nullptr, now);
+        };
+        mapper.key('W', true);
+        mapper.key('V', true);
+        mapper.key(VK_RETURN, true);
+        mapper.mouseMove(48, 0, tick);
+        send(tick);
+        mapper.key(VK_RETURN, false);
+        send(2*tick);
+        const auto first = gamepadFromController(*mapped.sample(2*tick));
+        const auto second = gamepadFromController(*mapped.sample(3*tick));
+        check((first.buttons & (BtnA|BtnView)) == (BtnA|BtnView) && first.leftY > 0,
+              "Xbox KBM sends forward, A, and View through the GTA layout");
+        check(!(second.buttons & BtnA) && (first.rightX > 0 || second.rightX > 0),
+              "Xbox KBM preserves a short confirm and mouse look between network ticks");
+        mapper.key('W', false);
+        mapper.restoreDrivingMode(true);
+        mapper.key('W', true);
+        send(4*tick);
+        check(gamepadFromController(*mapped.sample(4*tick)).rightTrigger > 0, "Xbox driving W sends RT");
+        mapped.put({}, nullptr, 5*tick);
+        check(gamepadFromController(*mapped.sample(5*tick)) == GamepadFrame{} && !mapped.sample(6*tick),
+              "releasing Xbox KBM sends neutral then returns ownership to the physical pad");
+        send(10*tick);
+        check(gamepadFromController(*mapped.sample(40*tick)) == GamepadFrame{} && !mapped.sample(41*tick),
+              "stalled Xbox KBM cannot leave a throttle or button held");
+    }
     {
         VideoDecodeRecovery recovery;
         check(recovery.failed(true)==VideoDecodeRecoveryAction::ResetHistory,

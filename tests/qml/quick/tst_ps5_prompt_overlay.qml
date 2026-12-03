@@ -30,6 +30,20 @@ Item {
         name: "Ps5PromptOverlay"
         when: windowShown
         Component { id: iconsRow; Ps5PromptIconsRow { bridge: feed } }
+        Component { id: xboxGroup; XboxMappingGroup { bridge: feed } }
+        function test_xboxMappingKeepsPs5Preferences() {
+            feed.preferences = { ps5PromptIcons: true, ps5KeyboardMouseEnabled: false }
+            const group = createTemporaryObject(xboxGroup, layer.parent)
+            const toggle = findChild(group, "xbox-keyboard-mouse-switch")
+            const icons = findChild(group, "xbox-prompt-icons-switch")
+            verify(!icons.enabled && !icons.checked && !toggle.checked)
+            toggle.toggled(true)
+            compare(toggle.checked, true)
+            compare(feed.preferences.ps5KeyboardMouseEnabled, false)
+            compare(feed.preferences.ps5PromptIcons, true)
+            group.gamepadEnabled = false
+            verify(!toggle.enabled)
+        }
         function test_sourcesShareIconPreference() {
             feed.preferences = ({})
             const stream = createTemporaryObject(iconsRow, layer.parent)

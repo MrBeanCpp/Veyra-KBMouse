@@ -26,6 +26,7 @@ struct ID3D12Device;
 struct ID3D12CommandQueue;
 
 namespace veyra::xbox { class Account; }
+namespace veyra::remoteplay { struct MouseLookDelta; }
 
 namespace veyra::source {
 
@@ -93,6 +94,7 @@ public:
 
     // Controller 0; sent when it changes and at least every 33 ms (the console expects a heartbeat).
     void controller(const remoteplay::ControllerState& state);
+    void mappedController(const remoteplay::ControllerState& state, const remoteplay::MouseLookDelta* look);
     remoteplay::ControllerFeedback takeFeedback();
 
 private:

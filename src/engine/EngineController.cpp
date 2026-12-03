@@ -469,6 +469,12 @@ bool EngineController::startXboxControl(source::XboxConnectDesc desc) {
 void EngineController::xboxController(const remoteplay::ControllerState& state) {
     if (const auto session = xboxInputSession()) session->controller(state);
 }
+void EngineController::xboxGtaInput(uint64_t target, const remoteplay::ControllerState& state,
+                                           const remoteplay::MouseLookDelta* look) {
+    if (target) {
+        if (const auto session = xboxInputSession(target)) session->mappedController(state, look);
+    }
+}
 remoteplay::ControllerFeedback EngineController::xboxFeedback() {
     const auto session = xboxInputSession();
     return session ? session->takeFeedback() : remoteplay::ControllerFeedback{};

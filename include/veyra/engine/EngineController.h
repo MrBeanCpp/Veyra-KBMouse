@@ -317,6 +317,7 @@ public:
     XboxControllerSession::Status xboxControlStatus() const { return xboxControl_.status(); }
     // Pad and rumble for the running Xbox session; no-ops when none is streaming.
     void xboxController(const remoteplay::ControllerState&);
+    void xboxGtaInput(uint64_t target, const remoteplay::ControllerState&, const remoteplay::MouseLookDelta*);
     remoteplay::ControllerFeedback xboxFeedback();
     uint64_t xboxInputTarget() const;
 #endif

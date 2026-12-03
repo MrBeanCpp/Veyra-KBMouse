@@ -99,6 +99,7 @@
 #endif
 #ifdef VEYRA_ENABLE_XBOX
 #include "veyra/ui/XboxModel.h"
+#include "veyra/ui/XboxKeyboardMouse.h"
 #endif
 #ifdef VEYRA_ENABLE_MOONLIGHT
 #include "veyra/ui/MoonlightInputCapture.h"
@@ -1170,6 +1171,7 @@ struct QmlPlayerBridge::Impl {
 #endif
 #ifdef VEYRA_ENABLE_XBOX
     QTimer* xboxTimer = nullptr;
+    std::unique_ptr<ui::XboxKeyboardMouse> xboxMapping;
     QVariantMap xboxControlState;
     bool xboxWasActive = false;
     int xboxStatsTicks = 0;

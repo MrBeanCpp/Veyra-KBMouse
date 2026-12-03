@@ -414,7 +414,10 @@ Window {
         anchors.rightMargin: root.controllerInset
         controllerPanel: controllerPanel
         onboardingActive: root.onboardingActive
-        onDialogChanged: if (dialog !== "" && veyra.ps5KeyboardMouseCaptured) veyra.ps5KeyboardMouseCapture(false)
+        onDialogChanged: if (dialog !== "") {
+            if (veyra.ps5KeyboardMouseCaptured) veyra.ps5KeyboardMouseCapture(false)
+            if (root.xboxMouseCaptured) veyra.xboxMapping.release()
+        }
         // The dialogs open the source through the bridge; show the picture.
         onStartPs5: if (root.page === "home") root.goPage("min")
         onStartMoonlight: if (root.page === "home") root.goPage("min")
@@ -837,9 +840,13 @@ Window {
         return visit(root.contentItem.parent ? root.contentItem.parent : root.contentItem)
     }
     readonly property bool ps5PlayerPage: page === "min" || page === "pro" || page === "node"
-    readonly property bool ps5MouseCanRequest: ps5PlayerPage && veyra.ps5KeyboardMouseEnabled
-        && !veyra.ps5KeyboardMouseCaptured && dialogs.dialog === "" && !root.onboardingActive
+    readonly property bool xboxMouseCaptured: veyra.xboxMapping?.captured === true
+    readonly property bool mappingCaptured: veyra.ps5KeyboardMouseCaptured || xboxMouseCaptured
+    readonly property bool mappingCanRequest: ps5PlayerPage && !mappingCaptured && dialogs.dialog === "" && !root.onboardingActive
         && !root.fullLocked && !root.quickPanelShown && !screenCrop.editing && veyra.protectionDrawShape.length === 0
+    readonly property bool xboxMouseArmed: mappingCanRequest && veyra.xboxMapping?.ready === true
+        && veyra.preferences.xboxKeyboardMouseEnabled === true
+    readonly property bool ps5MouseCanRequest: mappingCanRequest && veyra.ps5KeyboardMouseEnabled && !xboxMouseArmed
     readonly property bool ps5KeyboardMouseArmed: ps5MouseCanRequest && veyra.ps5KeyboardMouseReady
     readonly property string ps5CaptureControlState: veyra.sourceKind === "capture" && veyra.running && !veyra.openingSource
         && veyra.ps5Control.enabled === true ? veyra.ps5Control.state : ""
@@ -848,6 +855,7 @@ Window {
         && Qt.application.state === Qt.ApplicationActive
     property bool ps5CaptureAfterReconnect: false
     readonly property bool ps5PictureAction: ps5KeyboardMouseArmed || ps5ReconnectOnClick || ps5CaptureAfterReconnect
+    readonly property bool mappingPictureAction: ps5PictureAction || xboxMouseArmed
     readonly property bool ps5ReacquireReady: ps5CaptureAfterReconnect && ps5KeyboardMouseArmed && ps5CaptureControlState === "connected"
 
     function requestPs5KeyboardMouse() {
@@ -893,7 +901,7 @@ Window {
             id: pictureMoveDrag
             objectName: "picture-move-drag"
             target: null
-            enabled: !root.ps5PictureAction && !veyra.ps5KeyboardMouseCaptured && !root.fullscreen && !root.maximized && !root.fullLocked && !screenCrop.editing
+            enabled: !root.mappingPictureAction && !root.mappingCaptured && !root.fullscreen && !root.maximized && !root.fullLocked && !screenCrop.editing
                      && dialogs.dialog === "" && !veyra.moonlightCaptured
                      && (root.page === "min" || root.page === "pro" || root.page === "node")
                      && veyra.protectionDrawShape.length === 0 && !veyra.exclusionOverlayVisible
@@ -912,7 +920,7 @@ Window {
     }
     TapHandler {
         id: pictureTap
-        enabled: !root.fullLocked && !screenCrop.editing && !root.ps5PictureAction
+        enabled: !root.fullLocked && !screenCrop.editing && !root.mappingPictureAction
         // Judged where the press landed: by the release the page may already have changed.
         property bool pressOnCover: false
         property bool pressOnPicture: false
@@ -938,7 +946,7 @@ Window {
         }
     }
     TapHandler {
-        enabled: !root.fullLocked && !root.ps5PictureAction
+        enabled: !root.fullLocked && !root.mappingPictureAction
         property bool pressOnCover: false
         property bool pressOnPicture: false
         onPressedChanged: if (pressed) {
@@ -964,7 +972,7 @@ Window {
     // Capture on release so the first click is used only to focus the game.
     TapHandler {
         objectName: "stream-input-picture-tap"
-        enabled: root.ps5PictureAction
+        enabled: root.mappingPictureAction
             || (veyra.moonlight && veyra.moonlight.state.streaming === true && !veyra.moonlightCaptured && dialogs.dialog === "")
         property bool pressOnCover: false
         property bool pressOnPicture: false
@@ -978,7 +986,10 @@ Window {
             if (root.page !== "min" && root.page !== "pro" && root.page !== "node") return
             if (p.x < videoHost.x || p.y < videoHost.y || p.x > videoHost.x + videoHost.width
                 || p.y > videoHost.y + videoHost.height) return
-            if (root.ps5PictureAction) {
+            if (root.xboxMouseArmed) {
+                root.contentItem.forceActiveFocus()
+                veyra.beginXboxMapping()
+            } else if (root.ps5PictureAction) {
                 root.requestPs5KeyboardMouse()
             } else {
                 veyra.moonlightCapture(true)
@@ -987,7 +998,7 @@ Window {
     }
     readonly property bool controllerEntryAvailable: (veyra.ps5Control?.available === true || veyra.xboxControl?.available === true)
         && ["ps5", "xbox", "capture"].indexOf(veyra.sourceKind) >= 0
-        && !veyra.ps5KeyboardMouseCaptured && !veyra.moonlightCaptured && !root.onboardingActive
+        && !root.mappingCaptured && !veyra.moonlightCaptured && !root.onboardingActive
     function controllerOptions() {
         if (dialogs.dialog === "ps5") return {platform: "ps5", captureOnly: false}
         if (dialogs.dialog === "xbox") return {platform: "xbox", captureOnly: dialogs.xboxHostPicker}
@@ -1042,13 +1053,14 @@ Window {
     Ps5InputGuide {
         id: ps5InputGuide
         fullscreen: root.fullscreen
-        armed: root.ps5KeyboardMouseArmed
+        armed: root.ps5KeyboardMouseArmed || root.xboxMouseArmed
+        xbox: root.xboxMouseCaptured
         connectionHint: root.ps5CaptureAfterReconnect ? qsTr("正在重连 PS5 手柄控制…")
             : root.ps5ReconnectOnClick ? qsTr("PS5 手柄控制已断开 · 点击画面重连") : ""
-        captured: root.ps5PlayerPage && veyra.ps5KeyboardMouseCaptured
-        driving: veyra.ps5KeyboardMouseDriving
-        mapMenu: veyra.ps5KeyboardMouseMapMenu
-        throttleGear: veyra.ps5KeyboardMouseThrottleGear
+        captured: root.ps5PlayerPage && root.mappingCaptured
+        driving: xbox ? veyra.xboxMapping.driving : veyra.ps5KeyboardMouseDriving
+        mapMenu: xbox ? veyra.xboxMapping.mapMenu : veyra.ps5KeyboardMouseMapMenu
+        throttleGear: xbox ? veyra.xboxMapping.throttleGear : veyra.ps5KeyboardMouseThrottleGear
         calibrationHint: veyra.ps5LookCalibrationHint
         availableWidth: Math.max(0, videoHost.width - 32)
         x: videoHost.x + videoHost.width - width - 16
@@ -1058,6 +1070,10 @@ Window {
         Connections {
             target: veyra
             function onPs5KeyboardMouseHelpRequested() { ps5InputGuide.toggleHelp() }
+        }
+        Connections {
+            target: veyra.xboxMapping ?? null
+            function onHelpRequested() { ps5InputGuide.toggleHelp() }
         }
     }
     PlaylistWindow {
@@ -1100,7 +1116,7 @@ Window {
         // Windowed cinema: floats 14px inside the picture's bottom edge, matching fullscreen.
         cinema: root.cinema && !root.fullscreen
         pictureBottom: root.maximized ? root.height : root.pictureHeight
-        shown: !veyra.ps5KeyboardMouseCaptured && !veyra.moonlightCaptured && !root.onboardingActive && veyra.hasSource && !screenCrop.editing && !root.pillHidden && (root.fullscreen ? root.fullControls && !root.fullLocked
+        shown: !root.mappingCaptured && !veyra.moonlightCaptured && !root.onboardingActive && veyra.hasSource && !screenCrop.editing && !root.pillHidden && (root.fullscreen ? root.fullControls && !root.fullLocked
                                                    : root.cinema && root.shownPage === "min"
                                                      && root.leavingPage === "" && dialogs.dialog === ""
                                                      && root.visibility !== Window.Minimized

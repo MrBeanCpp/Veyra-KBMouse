@@ -185,5 +185,7 @@ DialogLayer {
             }
         }
     }
+    DialogSection { visible: !xbDialog.chooseForCapture; text: qsTr("PC按键映射") }
+    XboxMappingGroup { visible: !xbDialog.chooseForCapture; bridge: veyra; gamepadEnabled: xbDialog.st.gamepad !== false }
     DialogNote { objectName: "xbox-status"; visible: (xbDialog.st.status || "").length > 0; text: (xbDialog.st.busy ? qsTr("处理中 · ") : "") + (xbDialog.st.status || "") }
 }

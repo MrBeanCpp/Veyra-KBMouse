@@ -2,6 +2,7 @@
 // Session flow after Greenlight's streammanager.ts / stream page (unknownskl/greenlight, MIT).
 #include "veyra/source/XboxSessionSource.h"
 #include "veyra/xbox/DisconnectPolicy.h"
+#include "veyra/xbox/GtaGamepadInput.h"
 #include "veyra/xbox/VideoDecodeRecovery.h"
 
 #include <windows.h>
@@ -175,6 +176,7 @@ struct XboxSessionSource::Impl {
     // Input and feedback
     std::mutex inputMutex;
     std::deque<remoteplay::ControllerState> padEdges;
+    xbox::GtaGamepadInput mappedPad;
     remoteplay::ControllerState physical;
     Clock::time_point physicalAt{};
     xbox::GamepadFrame lastPad;
@@ -813,6 +815,14 @@ void XboxSessionSource::controller(const remoteplay::ControllerState& state) {
     if (p.padEdges.size() >= 16) { p.padEdges.clear(); p.padEdges.push_back({}); }
     p.padEdges.push_back(state);
 }
+void XboxSessionSource::mappedController(const remoteplay::ControllerState& state, const remoteplay::MouseLookDelta* look) {
+    const auto session = p_.load();
+    std::lock_guard lock(session->inputMutex);
+    if (!session->streaming || !session->desc.gamepad) return;
+    session->physical = {};
+    session->padEdges.clear();
+    session->mappedPad.put(state, look, host100ns());
+}
 void XboxSessionSource::sendInput() {
     auto& p = *p_.load();
     const auto timer = std::unique_ptr<void, decltype(&CloseHandle)>(
@@ -825,7 +835,7 @@ void XboxSessionSource::sendInput() {
             std::lock_guard lock(p.inputMutex);
             if (now - p.physicalAt > std::chrono::milliseconds(100)) { p.physical = {}; p.padEdges.clear(); }
             if (!p.padEdges.empty()) { p.physical = p.padEdges.front(); p.padEdges.pop_front(); }
-            state = p.physical;
+            state = p.mappedPad.sample(host100ns()).value_or(p.physical);
         }
         const auto frame = xbox::gamepadFromController(state);
         if (!p.padSent || frame != p.lastPad || now - p.lastPadSent >= std::chrono::milliseconds(33)) {

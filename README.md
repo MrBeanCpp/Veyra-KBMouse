@@ -32,6 +32,8 @@
 <!-- veyra-main-pr-integration -->
 **Veyra KBMouse · 2.2.3 integration** · [Fork releases](https://github.com/MrBeanCpp/Veyra-KBMouse/releases) · [Upstream Veyra 2.2.3](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.3)
 
+Experimental Xbox gamepad emulation is available for Xbox streaming and HDMI capture with an Xbox control connection. Enable gamepad input and PC key mapping, then click the picture. F1 shows the keys and F10 releases capture. Xbox saves its look and aim speeds separately. In-game prompt replacement is available on PS5.
+
 
 ### Real-time GPU Video Enhancement for Windows
 

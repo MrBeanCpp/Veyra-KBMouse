@@ -9,6 +9,7 @@ Rectangle {
     readonly property bool passiveVideoCover: (armed || connectionHint.length > 0) && !captured
     readonly property real coverRadius: radius
     property bool fullscreen: false
+    property bool xbox: false
     property bool armed: false
     property string connectionHint: ""
     property bool captured: false
@@ -233,9 +234,8 @@ Rectangle {
                 [qsTr("换弹 / 近战"), "R / G"],
                 [qsTr("武器轮盘"), qsTr("按住 Tab 划向武器，松开选中")]
             ].concat(guide.fullscreen ? [
-                [qsTr("瞄准时调倍率 / 换肩"), "滚轮 / ←"],
-                [qsTr("转速 / 低速校准"), "F2 / F3"]
-            ] : [])
+                [qsTr("瞄准时调倍率 / 换肩"), "滚轮 / ←"]
+            ] : []).concat(guide.fullscreen && !guide.xbox ? [[qsTr("转速 / 低速校准"), "F2 / F3"]] : [])
         }
         GridLayout {
             visible: guide.expanded && guide.driving && !guide.mapMenu
@@ -282,7 +282,7 @@ Rectangle {
                 [qsTr("平移 / 缩放"), qsTr("移动鼠标 / 滚轮")],
                 [qsTr("十字键上 / 下"), "W / S"],
                 [qsTr("设目的地 / 放标记"), qsTr("左键或 Enter / 空格")],
-                [qsTr("地图互动（△）"), "F / E"],
+                [guide.xbox ? qsTr("地图互动（Y）") : qsTr("地图互动（△）"), "F / E"],
                 [qsTr("切换页签"), "Tab / Q"]
             ]
         }
@@ -291,11 +291,11 @@ Rectangle {
             Layout.fillWidth: true
             heading: qsTr("通用")
             entries: [
-                [qsTr("确认（×）"), "T / Enter"],
+                [guide.xbox ? qsTr("确认（A）") : qsTr("确认（×）"), "T / Enter"],
                 [qsTr("十字键"), qsTr("方向键 · 滚轮上下")],
                 [qsTr("十字键下 / 右"), qsTr("Z / 长按左 Alt")],
                 [qsTr("暂停 / 地图快捷键"), "Esc / M"],
-                [qsTr("触摸板"), "V"],
+                [guide.xbox ? qsTr("视图（View）") : qsTr("触摸板"), "V"],
                 [qsTr("双摇杆按下"), "Caps Lock"],
                 [qsTr("接线"), qsTr("长按 H")]
             ]

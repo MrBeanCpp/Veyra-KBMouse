@@ -528,6 +528,9 @@ void QmlPlayerBridge::togglePlayPause() {
 }
 void QmlPlayerBridge::stopPlayback() {
     ps5KeyboardMouseCapture(false);
+#ifdef VEYRA_ENABLE_XBOX
+    if (impl_->xboxMapping) impl_->xboxMapping->setTarget(0);
+#endif
     impl_->startupFullscreen.cancel();
     impl_->screenCropPreview = false;
     flushHdrMemory();

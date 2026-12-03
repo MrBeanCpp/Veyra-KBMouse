@@ -951,6 +951,9 @@ QmlPlayerBridge::QmlPlayerBridge(engine::EngineController& engine, std::filesyst
 QObject* QmlPlayerBridge::liveTranslation() const { return liveTranslation_; }
 
 QmlPlayerBridge::~QmlPlayerBridge() {
+#ifdef VEYRA_ENABLE_XBOX
+    if (impl_->xboxMapping) impl_->xboxMapping->setTarget(0);
+#endif
     setPs5PromptRecognition(false);
     ps5KeyboardMouseCapture(false);
 #ifdef VEYRA_ENABLE_MOONLIGHT

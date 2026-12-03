@@ -179,7 +179,7 @@ DialogLayer {
                 elideText: true
                 text: qsTr("%1 · %2 · %3")
                     .arg(captureDialog.xboxControllerSelected ? "Xbox" : "PS5")
-                    .arg(!captureDialog.xboxControllerSelected && veyra.ps5KeyboardMouseEnabled
+                    .arg((captureDialog.xboxControllerSelected ? veyra.preferences.xboxKeyboardMouseEnabled : veyra.ps5KeyboardMouseEnabled)
                         ? qsTr("键鼠模拟手柄") : qsTr("实体手柄"))
                     .arg(captureDialog.controllerStatus)
                 kind: captureDialog.controller.state === "connected" ? "ok"
@@ -518,11 +518,11 @@ DialogLayer {
         }
     }
     DialogSection {
-        visible: captureDialog.pc.available === true && captureDialog.pc.enabled === true
+        visible: captureDialog.controller.available === true && captureDialog.controller.enabled === true
         text: qsTr("PC按键映射")
     }
     DialogGroup {
-        visible: captureDialog.pc.available === true && captureDialog.pc.enabled === true
+        visible: !captureDialog.xboxControllerSelected && captureDialog.pc.available === true && captureDialog.pc.enabled === true
         VRow {
             label: qsTr("GTA6 键鼠模拟手柄（实验）")
             hint: qsTr("适配 GTA VI「经典 2/3」键位。PS5 手柄控制连接后点击画面接管，F1 查看键位，F10 释放。")
@@ -543,6 +543,7 @@ DialogLayer {
         }
         Ps5PromptIconsRow { bridge: veyra }
     }
+    XboxMappingGroup { visible: captureDialog.xboxControllerSelected && captureDialog.xc.enabled === true; bridge: veyra }
     DialogSection { text: qsTr("格式与画面") }
     DialogGroup {
         VRow {

@@ -243,6 +243,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QObject* moonlight READ moonlightModel CONSTANT)
     // Xbox home streaming (unofficial): sign-in, consoles and stream state; null without Xbox support.
     Q_PROPERTY(QObject* xbox READ xboxModel CONSTANT)
+    Q_PROPERTY(QObject* xboxMapping READ xboxMapping CONSTANT)
     Q_PROPERTY(QVariantMap xboxControl READ xboxControl NOTIFY xboxControlChanged)
     Q_PROPERTY(bool moonlightCaptured READ moonlightCaptured NOTIFY moonlightUiChanged)
     Q_PROPERTY(bool moonlightStatsVisible READ moonlightStatsVisible WRITE setMoonlightStatsVisible NOTIFY moonlightUiChanged)
@@ -951,6 +952,8 @@ public:
     Q_INVOKABLE void moonlightCapture(bool on);
     Q_INVOKABLE void moonlightDisconnect();
     QObject* xboxModel() const;
+    QObject* xboxMapping() const;
+    Q_INVOKABLE bool beginXboxMapping();
     Q_INVOKABLE void openXboxDialog();
     Q_INVOKABLE void xboxDisconnect();
     Q_INVOKABLE void xboxControlSet(const QString& key, const QVariant& value);
