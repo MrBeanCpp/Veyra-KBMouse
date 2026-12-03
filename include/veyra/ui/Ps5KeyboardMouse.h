@@ -278,6 +278,7 @@ public:
             pressed_.reset();
             constexpr std::pair<unsigned, Pad::Button> buttons[] = {
                 {VK_LBUTTON, Pad::Cross}, {VK_RETURN, Pad::Cross}, {'T', Pad::Cross},
+                {'F', Pad::Triangle}, {'E', Pad::Triangle},
                 {VK_SPACE, Pad::Square}, {VK_XBUTTON2, Pad::Square},
                 {VK_TAB, Pad::L1}, {'Q', Pad::R1}, {'C', Pad::R3},
                 {VK_CONTROL, Pad::L3}, {VK_LCONTROL, Pad::L3}, {VK_RCONTROL, Pad::L3},

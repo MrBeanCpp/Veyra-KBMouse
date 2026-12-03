@@ -1,6 +1,7 @@
 #include "veyra/source/RemotePlaySessionSource.h"
 #include "veyra/remoteplay/ControllerInput.h"
 #include "veyra/ui/Ps5KeyboardMouse.h"
+#include "veyra/engine/Ps5PromptKeys.h"
 #include "veyra/ui/Ps5VehicleEntryDetector.h"
 #include "../../src/engine/Ps5VehicleCard.h"
 #include "veyra/remoteplay/Discovery.h"
@@ -986,6 +987,8 @@ static void keyboardDialogueBindings() {
 
 static void keyboardMapBindings() {
     using Pad = veyra::remoteplay::ControllerState;
+    using namespace veyra::engine::ps5prompts;
+    static_assert(keyFor(Button::Triangle, Mapping::Map) == Key::F);
     veyra::ui::Ps5KeyboardMouse mouse;
     const auto expectButtons = [&](double elapsed, std::uint32_t expected, const char* message) {
         if (mouse.sample(elapsed).buttons != expected) throw std::runtime_error(message);
@@ -1017,6 +1020,20 @@ static void keyboardMapBindings() {
         expectButtons(.500, 0, "Holding M must not repeat the shortcut");
         if (!mouse.mapMenu()) throw std::runtime_error("M must enter map controls after confirming");
         if (driving) mouse.key('M', false);
+
+        for (const char key : {'F', 'E'}) {
+            mouse.key(key, true);
+            mouse.key(key, false);
+            expectButtons(.008, Pad::Triangle, "A quick map interaction must send Triangle");
+            expectButtons(.008, 0, "A map interaction must release after a tap");
+            mouse.key(key, true);
+            expectButtons(.008, Pad::Triangle, "Map interaction press missing");
+            expectButtons(.008, Pad::Triangle, "Map interaction hold missing");
+            mouse.key(key, false);
+            expectButtons(.008, 0, "Map interaction stuck after release");
+        }
+        if (!mouse.mapMenu() || mouse.driving() != driving)
+            throw std::runtime_error("Map interaction changed the active mode");
 
         mouse.setMouseStartPercent(0);
         mouse.beginRawMouse();

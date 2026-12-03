@@ -19,7 +19,6 @@ constexpr Key keyFor(Button button, Mapping mode, bool dialogue = false) {
     const bool drive = mode == Mapping::Driving || mode == Mapping::DrivingDialogueWithTriangle;
     switch (button) {
     case Button::Triangle:
-        if (mode == Mapping::Map) return Key::None;
         return mode == Mapping::OnFootDialogue || mode == Mapping::DrivingDialogueWithTriangle ? Key::E : Key::F;
     case Button::Square: return dialogue ? Key::R : drive ? Key::X : Key::Space;
     case Button::Cross: return Key::T;
