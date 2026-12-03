@@ -559,6 +559,29 @@ static void mouseLookDispatch() {
         if (!ok) { std::cerr << what << '\n'; throw std::runtime_error(what); }
     };
     const remoteplay::MouseLookCurve measuredCurve{{15.5, 85.4, 288.2}, std::array{0.0, .71, 1.67, 3.60, 6.00}};
+    // Real 1 kHz mouse reports, 4 ms producer polls and a separate 4 ms sender.
+    // The reversal leaves the final moving poll halfway through a playback window.
+    for (bool driving : {false, true}) {
+        ui::Ps5KeyboardMouse mapper;
+        mapper.beginRawMouse();
+        mapper.setMouseStartPercent(0);
+        mapper.setLookSpeedPercent(300);
+        mapper.lookCurve = ui::Ps5MouseDefaults::lookCurve;
+        mapper.restoreDrivingMode(driving);
+        Sender sender;
+        for (int ms = 0; ms <= 920; ++ms) {
+            const auto now = start + ms * 10'000LL;
+            if (ms < 872) mapper.mouseMove(ms < 528 ? 2 : -2, 0, now);
+            if (ms % 4) continue;
+            ui::Ps5KeyboardMouse::MouseMotion motion;
+            mapper.sample(.004, &motion, now);
+            require(motion.lookDelta.has_value(), "missing free-look subscription");
+            sender.add(*motion.lookDelta, now);
+            const auto output = sender.sample(now);
+            if (ms == 532) require(output.x < 0, "4 ms reversal held the old direction");
+            if (ms >= 880) require(output.x == 0, "4 ms free look replayed a stopped swipe");
+        }
+    }
     // A delayed first send still closes on the same 4 ms grid. The
     // release may be shorter, but the sub-cap travel must be preserved.
     for (const auto mode : {remoteplay::MouseLookMode::OnFoot, remoteplay::MouseLookMode::Vehicle,

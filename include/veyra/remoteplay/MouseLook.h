@@ -203,6 +203,11 @@ public:
         pending_.mode = input.mode;
         pending_.smoothPrecision = input.smoothPrecision && input.startDeflection == 0.0;
         if (!pending_.smoothPrecision) precision_ = {};
+        // An isolated 4 ms callback also occurs during a delayed or uneven UI
+        // poll. Require a full 16 ms of regular producer timing before switching.
+        const bool onTick = input.mode != MouseLookMode::Aim && std::abs(input.inputSeconds - tick / 1e7) <= .0005;
+        regularLookPolls_ = onTick ? std::min(regularLookPolls_ + 1, regularPollThreshold) : 0;
+        emptyLookPoll_ = regularLookPolls_ == regularPollThreshold && input.xTravel == 0 && input.yTravel == 0;
         if (input.xTravel == 0 && input.yTravel == 0) return;
         if (pendingSince_ && now - pendingSince_ > 1'000'000) {
             pending_.xTravel = pending_.yTravel = 0;
@@ -281,9 +286,15 @@ private:
         const HostTime phase = std::abs(interval - tick) <= phaseTolerance ? now % tick : 0;
         if (now >= releaseAt_) {
             const double elapsed = std::exchange(producerSeconds_, 0.0);
-            if (pending_.smoothPrecision)
+            // An empty 4 ms poll can confirm the end of a dense swipe halfway
+            // through an 8 ms playback window. Play that final half at its
+            // measured rate without turning it into three more fine-motion windows.
+            const bool finalHalf = emptyLookPoll_ && elapsed > 0 && elapsed <= .005
+                && now - lastInput_ >= tick && precision_.previousSpeed >= .30 && !precision_.hasDeferred()
+                && std::hypot(pending_.xTravel, pending_.yTravel) >= .15 * pending_.maxRate() * elapsed;
+            if (pending_.smoothPrecision && !finalHalf)
                 precision_.distribute(pending_.xTravel, pending_.yTravel, elapsed, pending_.maxRate(), now,
-                                      pending_.mode != MouseLookMode::Aim, lastInput_);
+                                      pending_.mode != MouseLookMode::Aim, lastInput_, regularLookPolls_ == regularPollThreshold);
             // Account for how long the last state was actually held. Recover
             // capped travel within the existing tail budget. A late release
             // can overrun, so debit only fresh travel in the same direction.
@@ -304,7 +315,7 @@ private:
             pending_.xTravel = pending_.yTravel = 0;
             // Both the deadline and rate use the session owner's 4 ms grid.
             // A late first send has less time before the planned release.
-            releaseAt_ = (now / tick + 2) * tick;
+            releaseAt_ = (now / tick + (finalHalf ? 1 : 2)) * tick;
             remaining_ = length;
             const double windowCapacity = pending_.maxRate() * double(releaseAt_ + phase - now) / 1e7;
             const double tailCapacity = pending_.maxRate() * (2 * tick / 1e7);
@@ -343,7 +354,7 @@ private:
         }
 
         void distribute(double& x, double& y, double elapsed, double maxRate, HostTime now, bool freeLook,
-                        HostTime lastReport) {
+                        HostTime lastReport, bool shortLookPoll) {
             const bool moving = x != 0.0 || y != 0.0;
             if (lastMotion && (now-lastMotion > 8*tick || (moving && x*previous.x + y*previous.y <= 0.0)))
                 *this = {};
@@ -400,6 +411,14 @@ private:
                         thirdShare = share;
                     }
                 }
+                // At the shorter producer cadence, regular fast motion needs
+                // no fine-motion carry. Taper it out before the swipe ends.
+                if (shortLookPoll) {
+                    const double carry = 1.0 - smoothStep(std::min(previousSpeed, speed), .28, .40);
+                    secondShare *= carry;
+                    thirdShare *= carry;
+                    share *= carry;
+                }
                 previous = {x,y};
                 previousSpeed = speed;
                 previousShare = share;
@@ -414,6 +433,9 @@ private:
             following = third;
         }
     } precision_;
+    static constexpr int regularPollThreshold = 4;
+    int regularLookPolls_ = 0;
+    bool emptyLookPoll_ = false;
     double producerSeconds_ = 0;
     MouseLookDelta pending_;
     HostTime releaseAt_ = 0, lastSample_ = 0, lastSend_ = 0, lastInput_ = 0, pendingSince_ = 0;
