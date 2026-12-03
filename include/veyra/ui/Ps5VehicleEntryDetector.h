@@ -12,7 +12,7 @@ namespace veyra::ui {
 
 class Ps5VehicleEntryDetector {
 public:
-    enum class Input { Inactive, OnFoot, InteractPressed };
+    enum class Input { Inactive, OnFoot, InteractPressed, DrivingInteractReleased };
     enum class Menu { None, QuickMap, OptionsPressed, BackPressed };
     enum Evidence { None, Triggers, VehicleCard, Hotwire };
     using Time = remoteplay::HostTime;
@@ -20,13 +20,18 @@ public:
     // Inactive input still observes the trigger baseline, but cancels any attempt.
     [[nodiscard]] Evidence update(Input input, const remoteplay::ControllerFeedback& feedback,
                                   Time now, bool inspectPressed = false, bool hotwireHeld = false,
-                                  Time confirmedCard = 0, Menu menu = Menu::None) {
+                                  Time confirmedCard = 0, Menu menu = Menu::None, Time appearedCard = 0) {
         if (input == Input::Inactive) cancel();
         if (entryUntil_ && now >= entryUntil_) clearEntry();
         if (input == Input::InteractPressed && menu != Menu::QuickMap) {
             entry_ = Entry::Waiting;
             entryUntil_ = now + entryWindow;
         }
+        if (input == Input::DrivingInteractReleased) {
+            entry_ = Entry::CheckRemount;
+            entryUntil_ = now + entryWindow;
+        }
+        if (entry_ == Entry::CheckRemount && (menu != Menu::None || inspectPressed)) clearEntry();
 
         if (menu == Menu::QuickMap || (menu == Menu::OptionsPressed && entry_ == Entry::Waiting)) {
             if (entry_ != Entry::Idle)
@@ -69,7 +74,10 @@ public:
             cancel();
             return Hotwire;
         }
-        if (confirmedCard && confirmedCard == cardRequest(now)) {
+        // A real dismount can leave the old HUD visible. Only the remount
+        // check needs evidence of a card newly appearing after a clear HUD.
+        const Time card = entry_ == Entry::CheckRemount ? appearedCard : confirmedCard;
+        if (card && card == cardRequest(now)) {
             cancel();
             return VehicleCard;
         }
@@ -89,7 +97,7 @@ public:
 private:
     static constexpr Time second = 10'000'000;
     static constexpr Time entryWindow = 10 * second;
-    enum class Entry { Idle, Waiting, Paused, InQuickMap, CardOnly };
+    enum class Entry { Idle, Waiting, Paused, InQuickMap, CardOnly, CheckRemount };
     void clearEntry() { entry_ = Entry::Idle; entryUntil_ = 0; }
     Entry entry_ = Entry::Idle;
     Time entryUntil_ = 0;

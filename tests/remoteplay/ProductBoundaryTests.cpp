@@ -1598,6 +1598,46 @@ static void vehicleEntryDetection() {
     std::cout << "PS5_VEHICLE_ENTRY triggers, vehicle card, inspection, hotwire and cancellation passed\n";
 }
 
+static void vehicleRemountAfterFall() {
+    using namespace veyra::remoteplay;
+    using Detector = veyra::ui::Ps5VehicleEntryDetector;
+    constexpr HostTime ms = 10'000;
+    veyra::ui::Ps5KeyboardMouse mouse;
+    const auto exit = [&](int at) {
+        mouse.restoreDrivingMode(true);
+        mouse.key('F', true);
+        mouse.key('F', false);
+        mouse.updateVehicleFeedback({}, at * ms, true);
+        if (mouse.driving() || !(mouse.sample(.008).buttons & ControllerState::Triangle))
+            throw std::runtime_error("Driving F did not exit and forward Triangle");
+        const auto window = mouse.vehicleCardRequest(at * ms);
+        if (!window) throw std::runtime_error("Driving F did not check for remount");
+        return window;
+    };
+    const auto window = exit(1000);
+    if (mouse.updateVehicleFeedback({}, 1200 * ms, true, window) ||
+        mouse.updateVehicleFeedback({}, 1300 * ms, true, window, window - 1))
+        throw std::runtime_error("Lingering or stale card reversed dismount");
+    if (mouse.updateVehicleFeedback({}, 5500 * ms, true, window, window) != Detector::VehicleCard || !mouse.driving())
+        throw std::runtime_error("New vehicle card after remount missed");
+
+    const auto dismount = exit(6000);
+    if (mouse.updateVehicleFeedback({}, 16000 * ms, true, dismount, dismount) || mouse.vehicleCardRequest(16000 * ms))
+        throw std::runtime_error("Expired remount scan still active");
+    exit(17000);
+    mouse.key('Z', true);
+    mouse.updateVehicleFeedback({}, 17500 * ms, true);
+    mouse.sample(.008);
+    mouse.key('Z', false);
+    const auto inspect = mouse.vehicleCardRequest(18500 * ms);
+    if (!inspect || mouse.updateVehicleFeedback({}, 18500 * ms, true, inspect) != Detector::VehicleCard)
+        throw std::runtime_error("Explicit Z could not confirm an already visible card after dismount");
+    const auto cancelled = exit(19000);
+    mouse.releaseCapture();
+    if (mouse.updateVehicleFeedback({}, 20000 * ms, true, cancelled, cancelled) || mouse.vehicleCardRequest(20000 * ms))
+        throw std::runtime_error("Remount scan survived capture loss");
+}
+
 static void vehicleEntryAcrossMenus() {
     using Detector = veyra::ui::Ps5VehicleEntryDetector;
     using namespace veyra::remoteplay;
@@ -1871,6 +1911,7 @@ int main(int argc,char** argv){
     keyboardWeaponWheel();
     vehicleFlightBindings();
     vehicleEntryDetection();
+    vehicleRemountAfterFall();
     vehicleEntryAcrossMenus();
     vehicleCardShapes();
     veyra::source::RemotePlaySessionSourceTestAccess::controlOnlyBoundary();

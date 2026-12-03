@@ -150,7 +150,7 @@ struct Ps5PromptCapture::Impl {
     std::optional<Sample> prepared;
     std::atomic_bool enabled{false}, busy{false};
     std::atomic_uint64_t revision{0};
-    std::atomic<int64_t> cardRequest{0}, confirmedCard{0};
+    std::atomic<int64_t> cardRequest{0}, confirmedCard{0}, appearedCard{0};
     std::atomic<Mapping> mapping{Mapping::OnFoot};
 
     std::mutex mutex;
@@ -168,8 +168,9 @@ struct Ps5PromptCapture::Impl {
         std::vector<uint8_t> fixedGray, floatingGray, tutorialGray, cardGray;
         int64_t previousCardWindow = 0;
         bool previousCardMatched = false;
+        bool sawClearHud = false;
         Clock::time_point previousCardTime{};
-        int previousCardHeight = 0;
+        int previousCardWidth = 0, previousCardHeight = 0;
         Recognizer recognizer;
         WorldSeedHistory history;
         int lastWidth = 0, lastHeight = 0;
@@ -208,11 +209,18 @@ struct Ps5PromptCapture::Impl {
                     if (previousCardWindow != sample.cardWindow)
                         log::info("ps5-vehicle-card", std::format("event=first_sample window={} extent={}x{} matched={}",
                                   sample.cardWindow, sample.width, sample.height, found));
-                    if (found && previousCardMatched && previousCardWindow == sample.cardWindow &&
-                        previousCardHeight == sample.height && sample.time - previousCardTime <= 450ms)
+                    const bool continuous = previousCardWindow == sample.cardWindow &&
+                        previousCardWidth == sample.width && previousCardHeight == sample.height &&
+                        sample.time - previousCardTime <= 450ms;
+                    if (!continuous) sawClearHud = false;
+                    else if (!found && !previousCardMatched) sawClearHud = true;
+                    else if (found && previousCardMatched) {
+                        if (sawClearHud) appearedCard.store(sample.cardWindow);
                         confirmedCard.store(sample.cardWindow);
+                    }
                     previousCardWindow = sample.cardWindow;
                     previousCardMatched = found;
+                    previousCardWidth = sample.width;
                     previousCardHeight = sample.height;
                     previousCardTime = sample.time;
                 }
@@ -269,6 +277,7 @@ void Ps5PromptCapture::setVehicleCardRequest(int64_t window) {
 }
 
 int64_t Ps5PromptCapture::confirmedVehicleCard() const { return impl_->confirmedCard.load(); }
+int64_t Ps5PromptCapture::newlyAppearedVehicleCard() const { return impl_->appearedCard.load(); }
 
 void Ps5PromptCapture::setMapping(Mapping mode) { impl_->mapping.store(mode); }
 Ps5PromptCapture::Mapping Ps5PromptCapture::mapping() const { return impl_->mapping.load(); }

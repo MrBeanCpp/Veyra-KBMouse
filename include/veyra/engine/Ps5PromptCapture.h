@@ -16,6 +16,7 @@ class Ps5PromptCapture final : public PresentCapture {
     bool enabled() const;
     void setVehicleCardRequest(int64_t window);
     int64_t confirmedVehicleCard() const;
+    int64_t newlyAppearedVehicleCard() const;
     ps5prompts::Hints consumeForUi() const;
     ps5prompts::Hints latest() const;
     using Mapping = ps5prompts::Mapping;

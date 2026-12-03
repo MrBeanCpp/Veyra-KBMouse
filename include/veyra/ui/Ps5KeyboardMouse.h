@@ -19,6 +19,7 @@ namespace veyra::ui {
 // on each existing Remote Play controller tick.
 class Ps5KeyboardMouse {
     using Pad = remoteplay::ControllerState;
+    using EntryInput = Ps5VehicleEntryDetector::Input;
 
 public:
     struct MouseMotion {
@@ -56,9 +57,8 @@ public:
             held_.set(vk, down);
             return;
         }
-        // Only an actual on-foot interaction arms entry. A quick driving F tap
-        // is still forwarded as Triangle on exit, while the old HUD fades.
-        if (!driving_ && down && !held_[vk] && (vk == 'F' || vk == 'E')) entryPressed_ = true;
+        if (!driving_ && down && !held_[vk] && (vk == 'F' || vk == 'E'))
+            pendingEntryInput_ = EntryInput::InteractPressed;
         if (vk == VK_LMENU && down && !held_[vk]) {
             partnerSolo_ = held_.none() && !touchpadHeld_;
             partnerWait_ = 0.30;
@@ -76,6 +76,7 @@ public:
             const bool pendingExit = pressed_[vk];
             setDriving(false);
             pressed_.set(vk, pendingExit);
+            pendingEntryInput_ = EntryInput::DrivingInteractReleased;
         }
         if (vk == 'Q' && driving_ && down != held_[vk]) {
             radioHoldSeconds_ = 0.0;
@@ -225,7 +226,7 @@ public:
 
     void resetInputSession() {
         if (mapShortcutActive()) reset();
-        entryPressed_ = false;
+        pendingEntryInput_ = EntryInput::OnFoot;
         vehicleEntry_.reset();
     }
     void observeUncapturedPad(const Pad& pad) {
@@ -234,19 +235,16 @@ public:
 
     remoteplay::HostTime vehicleCardRequest(remoteplay::HostTime now) const { return vehicleEntry_.cardRequest(now); }
     Ps5VehicleEntryDetector::Evidence updateVehicleFeedback(const remoteplay::ControllerFeedback& feedback,
-                               remoteplay::HostTime now, bool captured, remoteplay::HostTime confirmedCard = 0) {
-        using Input = Ps5VehicleEntryDetector::Input;
-        auto input = Input::Inactive;
-        const bool interact = std::exchange(entryPressed_, false);
-        if (captured && !driving_ && !calibration.active() && !lowCalibration.active()) {
-            input = interact ? Input::InteractPressed : Input::OnFoot;
-        }
+                               remoteplay::HostTime now, bool captured, remoteplay::HostTime confirmedCard = 0,
+                               remoteplay::HostTime appearedCard = 0) {
+        auto input = std::exchange(pendingEntryInput_, EntryInput::OnFoot);
+        if (!captured || driving_ || calibration.active() || lowCalibration.active()) input = EntryInput::Inactive;
         using Menu = Ps5VehicleEntryDetector::Menu;
         Menu menu = Menu::None;
         if (mapShortcutActive() || pressed_['M']) menu = Menu::QuickMap;
         else if (pressed_[VK_ESCAPE]) menu = Menu::OptionsPressed;
         else if (pressed_[VK_BACK] || pressed_[VK_XBUTTON1]) menu = Menu::BackPressed;
-        const auto evidence = vehicleEntry_.update(input, feedback, now, pressed_['Z'], held_['H'], confirmedCard, menu);
+        const auto evidence = vehicleEntry_.update(input, feedback, now, pressed_['Z'], held_['H'], confirmedCard, menu, appearedCard);
         if (evidence) setDriving(true, true);
         return evidence;
     }
@@ -474,7 +472,7 @@ private:
         loadoutX_ = loadoutY_ = dx_ = dy_ = 0.0;
         partnerSolo_ = false;
         partnerMinLeft_ = 0.0;
-        entryPressed_ = false;
+        pendingEntryInput_ = EntryInput::OnFoot;
     }
 
     std::optional<std::uint32_t> sampleMapShortcut(double seconds) {
@@ -623,7 +621,7 @@ private:
         }
         pressed_.reset();
         pressed_.set(VK_ESCAPE, optionsPressed);
-        entryPressed_ = false;
+        pendingEntryInput_ = EntryInput::OnFoot;
         vehicleEntry_.cancel();
         partnerSolo_ = false;
         partnerMinLeft_ = 0.0;
@@ -636,7 +634,7 @@ private:
     }
 
     std::bitset<256> held_, pressed_;
-    bool entryPressed_ = false;
+    EntryInput pendingEntryInput_ = EntryInput::OnFoot;
     std::shared_ptr<remoteplay::MouseAim> rawMouse_;
     std::uint32_t dialogueHeld_ = 0, dialoguePressed_ = 0;
     MapStep mapStep_ = MapStep::Idle;

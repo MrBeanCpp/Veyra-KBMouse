@@ -1112,7 +1112,7 @@ void QmlPlayerBridge::pollPs5Input(Ps5InputPollState& state, bool controlOnly) {
     auto& preview = i.engine.ps5Prompts();
     if (feedbackValid) {
         const auto evidence = i.ps5KeyboardMouse.updateVehicleFeedback(feedback, timestamp, mouse,
-                                                                       preview.confirmedVehicleCard());
+                              preview.confirmedVehicleCard(), preview.newlyAppearedVehicleCard());
         if (evidence) {
             const char* source = evidence == Ps5VehicleEntryDetector::Triggers ? "triggers" :
                                  evidence == Ps5VehicleEntryDetector::VehicleCard ? "vehicle_card" : "hotwire";
