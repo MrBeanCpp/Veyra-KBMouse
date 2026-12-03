@@ -1,13 +1,23 @@
 // QML bridge: Capture responsibilities.
 #include "../QmlPlayerBridge_p.h"
 #include "veyra/source/WasapiAudioInput.h"
+#include "veyra/source/CaptureAutoAdapt.h"
 #include "VirtualCaptureAudioSetup.h"
+#include <QGuiApplication>
+#include <QWindow>
+#include <algorithm>
+#include <cmath>
+#include <format>
 #include <dxgi1_6.h>
+#include <limits>
+#include <utility>
 #include <wrl/client.h>
 #include <map>
 
 namespace veyra::ui {
 // --- capture dialog ----------------------------------------------------------
+// Menu action only. The matched endpoint is stored using the normal capture settings.
+constexpr int kMatchElgatoAudio = std::numeric_limits<int>::min();
 static std::vector<source::CaptureDevice> captureAudioDeviceDetails() {
     auto devices = source::CaptureCardSource::deviceDetails(true);
     for (auto& endpoint : source::WasapiAudioInput::devices(true))
@@ -27,7 +37,11 @@ QVariantList QmlPlayerBridge::captureDevices() const {
         const bool enabled=impl_->prefBool("blackmagicNativeCapture",false);
         if(native&&!enabled)continue;
         if(!native&&enabled&&source::isBlackmagicCaptureDevice(d.name,d.path))continue;
-        out << QVariantMap{{"id", utf8Of(d.path)}, {"label", captureDeviceUiLabel(d)}, {"embeddedAudio", d.hasEmbeddedAudio}};
+        // Hardware has a kernel DevicePath (\\?\usb#..., \\?\pci#...); virtual cameras (OBS, Veyra's own,
+        // live-streaming tools) only have a software moniker. 一键适配 picks among real cards.
+        const bool virtualCamera = !native && !(d.path.size() > 4 && d.path.compare(0, 4, L"\\\\?\\") == 0);
+        out << QVariantMap{{"id", utf8Of(d.path)}, {"label", captureDeviceUiLabel(d)}, {"embeddedAudio", d.hasEmbeddedAudio},
+                           {"virtual", virtualCamera}};
     }
     return out;
 }
@@ -41,11 +55,16 @@ void QmlPlayerBridge::setCaptureDeviceId(const QString& value) {
     impl_->captureRequestedResolution.clear();
     impl_->captureFormatKey=impl_->captureDevice==impl_->capturePrefs.videoPath?impl_->capturePrefs.formatKey:std::wstring{};
     impl_->captureDriverFormatKey.clear();
-    // Colour follows the device, as in 1.4.4; audio returns to "none" unless it
-    // is the remembered device.
+    // Keep the saved choice, including explicitly disabled audio.
     impl_->captureColor = impl_->capturePrefs.colorForDevice(impl_->captureDevice);
     if(impl_->captureDevice==impl_->capturePrefs.videoPath)impl_->restoreCaptureForm();
-    else {impl_->captureAudioChoice=source::kCaptureAudioDisabled;impl_->captureAudioMissing=false;}
+    else {
+        const auto audio = source::CaptureCardSource::recommendCaptureAudio(
+            impl_->captureDevice, impl_->captureVideo, impl_->captureAudio);
+        impl_->captureAudioChoice = audio.value_or(source::kCaptureAudioDisabled);
+        impl_->captureAudioMissing = false;
+        if (audio) log::info("capture-ui", "selected matching capture audio");
+    }
     if(!impl_->persistCaptureSelection())emit notice(tr("采集设置保存失败，请检查配置目录是否可写"),true);
     if (!impl_->captureDevice.empty()) queryCapture(1, impl_->captureDevice);
     emit captureChanged();
@@ -194,9 +213,13 @@ void QmlPlayerBridge::setCapturePixelId(const QString& id) {
     setCaptureFormatKey(id);
 }
 QVariantList QmlPlayerBridge::captureAudioInputs() const {
-    // Only what the user picks explicitly is ever opened (1.4.4 rule).
     QVariantList out{QVariantMap{{"id", source::kCaptureAudioDisabled}, {"label", tr("不采集音频")}}};
     if(impl_->captureAudioMissing)out<<QVariantMap{{"id",-4},{"label",tr("上次的音频输入未连接")},{"disabled",true}};
+    if (const auto audio = source::CaptureCardSource::recommendCaptureAudio(
+            impl_->captureDevice, impl_->captureVideo, impl_->captureAudio)) {
+        const auto target = *audio < 0 ? tr("视频设备内置音频（已检测）") : utf8Of(impl_->captureAudio[size_t(*audio)].name);
+        out << QVariantMap{{"id", kMatchElgatoAudio}, {"label", tr("自动") + QStringLiteral(" · ") + target}};
+    }
     for (const auto& d : impl_->captureVideo)
         if (d.path == impl_->captureDevice)
             out << QVariantMap{{"id", source::kCaptureAudioFromVideoDevice},
@@ -211,6 +234,12 @@ QVariantList QmlPlayerBridge::captureAudioInputs() const {
 }
 int QmlPlayerBridge::captureAudioChoice() const { return impl_->captureAudioMissing?-4:impl_->captureAudioChoice; }
 void QmlPlayerBridge::setCaptureAudioChoice(int choice) {
+    if (choice == kMatchElgatoAudio) {
+        const auto audio = source::CaptureCardSource::recommendCaptureAudio(
+            impl_->captureDevice, impl_->captureVideo, impl_->captureAudio);
+        if (!audio) return;
+        choice = *audio;
+    }
     if (choice < source::kCaptureAudioFromVideoDevice || choice >= int(impl_->captureAudio.size())) return;
     impl_->captureAudioChoice = choice;
     impl_->captureAudioMissing=false;
@@ -259,6 +288,7 @@ void QmlPlayerBridge::setCaptureBufferMode(int value) {
     emit settingsChanged();
 }
 bool QmlPlayerBridge::captureQueryBusy() const { return impl_->captureBusy || impl_->captureDriverSettingsOpen; }
+bool QmlPlayerBridge::captureQueryTimedOut() const { return impl_->captureQueryTimedOut; }
 QString QmlPlayerBridge::captureStatus() const { return impl_->captureStatus; }
 bool QmlPlayerBridge::captureBlackmagicDevice() const {
     for (const auto& d : impl_->captureVideo) if (d.path == impl_->captureDevice) return source::decklink::isPath(d.path)||source::isBlackmagicCaptureDevice(d.name, d.path);
@@ -335,42 +365,77 @@ void QmlPlayerBridge::openCaptureVirtualAudioVendor() {
 
 void QmlPlayerBridge::refreshCaptureDevices() {
     if (impl_->captureDriverSettingsOpen) return;
-    impl_->captureVirtualAudioInstalled = !source::WasapiAudioInput::devices(true,true).empty();
     impl_->capturePrefs = ui::CapturePreferenceStore(impl_->dataDir).load();
     queryCapture(0, {});
 }
-void QmlPlayerBridge::queryCapture(int kind, std::wstring device) {
+void QmlPlayerBridge::queryCapture(int kind, std::wstring device, bool startupFullscreen) {
     auto& i = *impl_;
-    if (captureQueryBusy()) { i.captureNextQuery=std::pair{kind,std::move(device)};return; }
+    if (captureQueryBusy()) { i.captureNextQuery=Impl::CaptureQueryRequest{kind,std::move(device),startupFullscreen};return; }
     i.captureBusy = true; i.captureQueryKind = kind;
+    i.captureQueryTimedOut = false;
+    i.captureQueryStarted = std::chrono::steady_clock::now();
     i.captureStatus = kind == 0 ? tr("正在查询采集设备…当前播放继续") : tr("正在读取设备支持的格式…");
     const auto preferred=kind==2?i.capturePrefs.formatKey:
         kind==3&&!i.captureDriverFormatKey.empty()?i.captureDriverFormatKey:i.captureFormatKey;
     const auto requested=kind==4?i.captureRequestedResolution:
         preferred.empty()&&wideOf(i.prefs.value("captureDraftDevice").toString())==device?
             wideOf(i.prefs.value("captureDraftResolution").toString()):std::wstring{};
-    i.captureQuery = std::async(std::launch::async, [kind, device, preferred, requested] {
+    // A DirectShow enumeration can fail to return. A packaged task owns
+    // only its argument values, and its future does not join on UI teardown.
+    std::packaged_task<Impl::CaptureQuery()> query([kind, device, preferred, requested, startupFullscreen] {
         Impl::CaptureQuery q; q.kind = kind; q.device = device;q.requestedResolution=requested;
+        q.startupFullscreen = startupFullscreen;
         const auto initialized=CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if(FAILED(initialized)){q.info.code=initialized;q.info.stage=L"COM initialization";return q;}
         try {
-            if (kind == 0) { q.video = source::CaptureCardSource::deviceDetails(); q.audio = captureAudioDeviceDetails(); }
-            else {
-                if (kind == 2) { q.video = source::CaptureCardSource::deviceDetails(); q.audio = captureAudioDeviceDetails(); }
+            if (kind == 0 || kind == 2) {
+                q.video = source::CaptureCardSource::deviceDetails();
+                q.audio = captureAudioDeviceDetails();
+                if (kind == 0) q.virtualAudioInstalled = !source::WasapiAudioInput::devices(true,true).empty();
+            }
+            if (kind != 0) {
                 q.formats = source::CaptureCardSource::formatsByPath(device,&q.info,preferred,requested);
             }
         } catch (...) {q.info.code=E_FAIL;q.info.stage=L"Capture capability exception";}
         CoUninitialize();
         return q;
     });
+    i.captureQuery = query.get_future();
+    try {
+        std::thread(std::move(query)).detach();
+    } catch (const std::system_error& error) {
+        i.captureBusy = false;
+        i.captureStatus = tr("无法打开视频，请查看诊断");
+        log::error("capture-query", error.what());
+    }
     emit captureChanged();
 }
 void QmlPlayerBridge::tickCapture() {
     auto& i = *impl_;
-    if (!i.captureBusy || i.captureQuery.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    if (!i.captureBusy) return;
+    if (i.captureQuery.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        if (!i.captureQueryTimedOut && std::chrono::steady_clock::now() - i.captureQueryStarted >= std::chrono::seconds(12)) {
+            // Keep ownership of the worker. A driver call can still return,
+            // and a second concurrent probe could contend for the same filter.
+            i.captureQueryTimedOut = true;
+            i.captureStatus = tr("采集设备查询超时。请关闭占用采集卡的软件。如果驱动一直未返回，请重启 Veyra。");
+            log::warn("capture-query", std::format("driver query deadline exceeded kind={} elapsedMs=12000",i.captureQueryKind));
+            emit captureChanged();
+        }
+        return;
+    }
     auto q = i.captureQuery.get();
+    const bool timedOut = std::exchange(i.captureQueryTimedOut, false);
     i.captureBusy = false;
-    if(i.captureNextQuery){auto next=std::move(*i.captureNextQuery);i.captureNextQuery.reset();queryCapture(next.first,std::move(next.second));return;}
+    if (i.captureNextQuery) {
+        auto next = std::move(*i.captureNextQuery);
+        i.captureNextQuery.reset();
+        if (!next.startupFullscreen || i.startupFullscreen.awaitingSession())
+            queryCapture(next.kind, std::move(next.device), next.startupFullscreen);
+        else emit captureChanged();
+        return;
+    }
+    if (q.startupFullscreen && !i.startupFullscreen.awaitingSession()) { emit captureChanged(); return; }
     if(FAILED(q.info.code)&&q.formats.empty()){
         if(q.kind!=0&&q.device!=i.captureDevice){emit captureChanged();return;}
         if(q.kind!=0&&q.kind!=4){i.captureFormatList.clear();++i.captureFormatGeneration;i.captureResolutionChoice.clear();i.captureRateChoice.clear();}
@@ -379,7 +444,12 @@ void QmlPlayerBridge::tickCapture() {
                  uiText(source::captureFailureAdvice(q.info.code)));
         emit notice(i.captureStatus,true);emit captureChanged();return;
     }
-    if (q.kind == 0 || q.kind == 2) { i.captureVideo = std::move(q.video); i.captureAudio = std::move(q.audio); i.captureListed = true; }
+    if (q.kind == 0 || q.kind == 2) {
+        i.captureVideo = std::move(q.video);
+        i.captureAudio = std::move(q.audio);
+        if (q.kind == 0) i.captureVirtualAudioInstalled = q.virtualAudioInstalled;
+        i.captureListed = true;
+    }
     // The remembered rate and audio input, matched against the inputs listed now. Both the
     // panel (kind 0) and 继续上次 (kind 2) need it: the resume path skipped it and connected
     // without sound until the panel was opened once (field report 2026-10-02).
@@ -389,7 +459,7 @@ void QmlPlayerBridge::tickCapture() {
     if (q.kind == 2 && q.device == i.capturePrefs.videoPath) restoreRememberedAudio();
     if (q.kind == 0) {
         veyra::log::info("capture-ui", std::format("devices video={} audio={}", i.captureVideo.size(), i.captureAudio.size()));
-        // Restore the remembered device; otherwise the first one. Never guess audio.
+        // Restore the remembered device; otherwise select the first available one.
         std::wstring pick;
         const auto choices=captureDevices();
         auto allowed=[&](std::wstring_view path){for(const auto& value:choices)if(wideOf(value.toMap().value("id").toString())==path)return true;return false;};
@@ -454,13 +524,17 @@ void QmlPlayerBridge::tickCapture() {
         .arg(utf8Of(q.info.stage),QString::number(quint32(q.info.code),16).rightJustified(8,QLatin1Char('0')));
     veyra::log::info("capture-ui", std::format("formats={} selected={} raw={} rejected={} partial={} fallback={}", i.captureFormatList.size(), !i.captureFormatKey.empty(),q.info.advertised,q.info.rejected,q.info.partial,q.info.fallback));
     emit captureChanged();
-    if (q.kind == 2) {
+    if (q.kind == 2 && !timedOut) {
         if (i.captureFormatKey.empty()) emit notice(tr("上次的采集格式不可用，请在采集卡面板重新选择"), true);
-        else startCaptureSession();
+        else startCaptureSession(q.startupFullscreen);
     }
 }
-bool QmlPlayerBridge::startCaptureSession() {
+bool QmlPlayerBridge::startCaptureSession() { return startCaptureSession(false); }
+
+bool QmlPlayerBridge::startCaptureSession(bool startupFullscreen) {
+    if (!acceptSourceRequest(startupFullscreen)) return false;
     auto& i = *impl_;
+    if (i.captureQueryTimedOut) { emit notice(i.captureStatus, true); return false; }
     if (captureQueryBusy()) { emit notice(tr("设备查询或驱动设置尚未完成"), true); return false; }
     int device = -1;
     for (size_t k = 0; k < i.captureVideo.size(); ++k) if (i.captureVideo[k].path == i.captureDevice) device = int(k);
@@ -505,11 +579,13 @@ bool QmlPlayerBridge::startCaptureSession() {
     // holds the console's slot until the capture replaces it; the tick starts
     // PS5 手柄控制 once the capture card is live instead.
     if (i.prefBool("ps5CaptureControl", false) && !i.snapshot.remotePlay) startPs5Control(false);
-    openSourceUri(path, i.captureVideo[size_t(device)].name);
+    openSourceUri(path, i.captureVideo[size_t(device)].name, false, startupFullscreen);
     emit snapshotChanged();
     return true;
 }
-void QmlPlayerBridge::openSourceUri(const std::wstring& uri, const std::wstring& label, bool screenFill) {
+void QmlPlayerBridge::openSourceUri(const std::wstring& uri, const std::wstring& label, bool screenFill,
+                                   bool startupFullscreen) {
+    if (!acceptSourceRequest(startupFullscreen)) return;
     impl_->screenCropPreview = false;
     rememberPosition(true);
     emit mediaOpenRequested();
@@ -520,16 +596,17 @@ void QmlPlayerBridge::openSourceUri(const std::wstring& uri, const std::wstring&
     impl_->screenFillActive = screenFill;
     const bool screen = uri.starts_with(L"screen:");
     veyra::log::info("capture-ui", "open uri " + QString::fromStdWString(uri).toStdString());
-    openAfterLivePage(screen ? tr("正在开始屏幕捕获…") : tr("正在打开采集设备 · %1").arg(utf8Of(label)), [this, uri] {
+    openAfterLivePage(screen ? tr("正在开始屏幕捕获…") : tr("正在打开采集设备 · %1").arg(utf8Of(label)), [this, uri, startupFullscreen] {
         if (impl_->preOpen) impl_->preOpen();
         impl_->engine.previewView({});
         impl_->engine.open(impl_->videoWindow, uri, impl_->options);
-        impl_->openingSessionId = impl_->engine.snapshot().sessionId;
+        bindOpeningSession(startupFullscreen);
         refreshSubtitles({});
-    }, screen ? QStringLiteral("min") : QStringLiteral("pro"));
+    }, screen ? QStringLiteral("min") : QStringLiteral("pro"), startupFullscreen);
 }
 
-void QmlPlayerBridge::openAfterLivePage(const QString& pending, std::function<void()> open, const QString& homeTarget) {
+void QmlPlayerBridge::openAfterLivePage(const QString& pending, std::function<void()> open, const QString& homeTarget,
+                                       bool startupFullscreen) {
     const int gen = ++impl_->liveOpenGen;
     const bool fromHome = impl_->currentPage.isEmpty() || impl_->currentPage == QLatin1String("home");
     if (fromHome) emit navigate(homeTarget);
@@ -542,11 +619,15 @@ void QmlPlayerBridge::openAfterLivePage(const QString& pending, std::function<vo
     emit snapshotChanged();
     const int delay = reducedMotion() ? 0 : 820;
     veyra::log::info("ui-live-open", std::format("deferred ms={} gen={}", delay, gen));
-    QTimer::singleShot(delay, this, [this, gen, open = std::move(open)] {
+    QTimer::singleShot(delay, this, [this, gen, startupFullscreen, open = std::move(open)] {
         if (gen != impl_->liveOpenGen) { veyra::log::info("ui-live-open", std::format("superseded gen={}", gen)); return; }
         impl_->pendingLiveText.clear();
-        veyra::log::info("ui-live-open", std::format("open gen={}", gen));
-        open();
+        if (startupFullscreen && !impl_->startupFullscreen.awaitingSession()) {
+            impl_->openingSource = false;
+        } else {
+            veyra::log::info("ui-live-open", std::format("open gen={}", gen));
+            open();
+        }
         emit snapshotChanged();
     });
 }
@@ -718,6 +799,176 @@ void QmlPlayerBridge::refreshCaptureTargets() {
     for (const auto& t : impl_->screenList) stillThere = stillThere || QString::number(t.handle) == impl_->screenTarget;
     if (!stillThere) impl_->screenTarget = impl_->screenList.empty() ? QString() : QString::number(impl_->screenList.front().handle);
     emit captureChanged();
+}
+
+// --- 一键适配 ----------------------------------------------------------------
+namespace {
+// Physical size, refresh rate and Windows HDR state of the monitor the window is on. Read on
+// demand (a button press and the panel's refreshes), cached for 2 s per monitor.
+source::CaptureAdaptDisplay captureAdaptDisplayOf(HWND window) {
+    static HMONITOR cachedMonitor = nullptr;
+    static source::CaptureAdaptDisplay cached;
+    static ULONGLONG cachedAt = 0;
+    HMONITOR monitor = window ? MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) : MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    const ULONGLONG now = GetTickCount64();
+    if (monitor && monitor == cachedMonitor && now - cachedAt < 2000) return cached;
+    source::CaptureAdaptDisplay d;
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (monitor && GetMonitorInfoW(monitor, &info)) {
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        if (EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode)) {
+            d.width = mode.dmPelsWidth; d.height = mode.dmPelsHeight;
+            d.refreshHz = mode.dmDisplayFrequency > 1 ? double(mode.dmDisplayFrequency) : 0.0;
+        }
+    }
+    Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
+    if (monitor && SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) {
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+        for (UINT a = 0; !d.hdrKnown && factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; ++a) {
+            Microsoft::WRL::ComPtr<IDXGIOutput> output;
+            for (UINT o = 0; adapter->EnumOutputs(o, &output) != DXGI_ERROR_NOT_FOUND; ++o) {
+                DXGI_OUTPUT_DESC desc{};
+                if (FAILED(output->GetDesc(&desc)) || desc.Monitor != monitor) continue;
+                Microsoft::WRL::ComPtr<IDXGIOutput6> output6;
+                DXGI_OUTPUT_DESC1 desc1{};
+                if (SUCCEEDED(output.As(&output6)) && SUCCEEDED(output6->GetDesc1(&desc1))) {
+                    d.hdr = desc1.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+                    d.hdrKnown = true;
+                    if (!d.width) {
+                        d.width = UINT(desc1.DesktopCoordinates.right - desc1.DesktopCoordinates.left);
+                        d.height = UINT(desc1.DesktopCoordinates.bottom - desc1.DesktopCoordinates.top);
+                    }
+                }
+                break;
+            }
+        }
+    }
+    cachedMonitor = monitor; cached = d; cachedAt = now;
+    return d;
+}
+}
+
+QVariantMap QmlPlayerBridge::captureAutoAdapt(int game) const {
+    HWND window = impl_->videoWindow;
+    if (!IsWindow(window)) {
+        window = nullptr;
+        if (auto* focused = QGuiApplication::focusWindow()) window = reinterpret_cast<HWND>(focused->winId());
+        else for (auto* w : QGuiApplication::topLevelWindows()) if (w->isVisible()) { window = reinterpret_cast<HWND>(w->winId()); break; }
+    }
+    const auto display = captureAdaptDisplayOf(window);
+    const auto gameType = static_cast<source::CaptureAdaptGame>(std::clamp(game, 0, 3));
+    const auto result = source::planCaptureAdapt(impl_->captureFormatList, display);
+    QVariantMap out;
+    out["busy"] = captureQueryBusy();
+    out["deviceCount"] = int(captureDevices().size());
+    out["ready"] = !captureQueryBusy() && !impl_->captureFormatList.empty();
+    QString tierLabel;
+    switch (result.tier) {
+    case source::CaptureAdaptTier::Entry1080p60: tierLabel = tr("入门级：最高 1080p60 / 2K30（如 MS2131）"); break;
+    case source::CaptureAdaptTier::Usb5G: tierLabel = tr("5G 级：4K30 / 2K60"); break;
+    case source::CaptureAdaptTier::Usb10G: tierLabel = tr("10G 级：4K60"); break;
+    case source::CaptureAdaptTier::Flagship: tierLabel = tr("旗舰级：4K60 各种格式（PCIe / 20G）"); break;
+    case source::CaptureAdaptTier::Unknown: tierLabel = tr("按这张卡实际支持的格式推荐"); break;
+    }
+    out["tierLabel"] = tierLabel;
+    QString displayLabel = display.width ? QStringLiteral("%1 × %2").arg(display.width).arg(display.height) : tr("未知分辨率");
+    if (display.refreshHz > 1) displayLabel += QStringLiteral(" · %1 Hz").arg(qRound(display.refreshHz));
+    displayLabel += QStringLiteral(" · ") + (!display.hdrKnown ? tr("HDR 状态未知") : display.hdr ? tr("Windows HDR 已开启") : tr("Windows HDR 未开启"));
+    out["display"] = QVariantMap{{"width", int(display.width)}, {"height", int(display.height)}, {"refreshHz", display.refreshHz},
+                                 {"hdr", display.hdr}, {"hdrKnown", display.hdrKnown}, {"label", displayLabel}};
+    auto contentLabel = [this](int rate) {
+        switch (rate) {
+        case 0: return tr("去重：关闭（每帧都保留）");
+        case 5: return tr("去重：60→30（智能兼容）");
+        case 6: return tr("去重：固定 60→30");
+        default: return tr("去重：自动识别帧率");
+        }
+    };
+    QVariantList plans;
+    for (const auto& p : result.plans) {
+        const auto& f = *p.format;
+        QString title, note;
+        QStringList tags;
+        tags << (p.latency == 0 ? tr("低延迟") : p.latency == 1 ? tr("中延迟") : tr("高延迟"));
+        if (p.id == "low-latency") {
+            title = tr("低延迟");
+            note = f.fps > 47 && f.fps < 62 && (gameType == source::CaptureAdaptGame::Stable30 || gameType == source::CaptureAdaptGame::Unstable30)
+                ? tr("60 帧采集，30 帧游戏由去重压回 30 帧：比用 30 帧采集延迟更低")
+                : tr("非压缩格式，采集到显示的延迟最低");
+        } else if (p.id == "hdr") {
+            title = tr("HDR 画面");
+            tags << tr("自动 HDR · PQ");
+            if (p.pixel.chroma == source::CaptureAdaptChroma::Yuv422) tags << QStringLiteral("4:2:2 10-bit");
+            note = p.available ? tr("10-bit HDR（优先 Y210/P210 4:2:2 高规格）。颜色直接设为 HDR · PQ，避免画面发灰")
+                               : tr("Windows 没有为这台显示器开启 HDR：先在“设置 → 系统 → 屏幕 → 使用 HDR”中打开，再选这个方案");
+        } else if (p.id == "supersample-4k") {
+            title = tr("4K 超采画质");
+            tags << tr("4K 超采");
+            note = tr("即使当前是 2K/1080p 屏幕，采集 4K 画面再缩放到屏幕可获得更锐利的边缘与细节，保留更大画质选择空间");
+        } else if (p.id == "native") {
+            title = tr("原生分辨率");
+            note = tr("保留屏幕的原生清晰度，但只能 30 帧采集，延迟比 60 帧方案高一些");
+        } else if (p.id == "rgb") {
+            title = tr("SDR 高规格");
+            tags << QStringLiteral("RGB 4:4:4");
+            note = tr("RGB 没有色度压缩，文字和细线更锐利；占用的带宽和显卡更多");
+        } else if (p.id == "high-refresh") {
+            title = tr("高刷新率");
+            note = tr("适合主机的 120 帧模式：游戏、主机和屏幕都要是 120 Hz");
+        } else if (p.id == "light") {
+            title = tr("低负载");
+            note = tr("2K 采集：后面的画质增强和补帧，显卡负担约为 4K 的一半");
+        } else if (p.id == "mjpeg") {
+            title = tr("仅压缩格式");
+            note = tr("这张卡只有压缩格式（MJPEG）能用：需要解码，延迟和画质都不如非压缩格式");
+        }
+        if (p.recommended) tags.prepend(tr("推荐"));
+        const int contentRate = source::captureAdaptContentRate(gameType, f.fps);
+        plans << QVariantMap{{"id", QString::fromStdString(p.id)}, {"key", utf8Of(f.key)}, {"title", title}, {"note", note},
+                             {"tags", tags}, {"format", QStringLiteral("%1 × %2 · %3 fps · %4").arg(f.width).arg(f.height)
+                                                           .arg(QString::number(f.fps, 'f', std::abs(f.fps - std::round(f.fps)) < 0.01 ? 0 : 2)).arg(utf8Of(f.pixel))},
+                             {"colorSpace", p.colorSpace}, {"contentRate", contentRate}, {"contentLabel", contentLabel(contentRate)},
+                             {"latency", p.latency}, {"recommended", p.recommended}, {"available", p.available},
+                             {"selected", f.key == impl_->captureFormatKey && int(source::captureColorSpace(impl_->captureColor)) == p.colorSpace}};
+    }
+    out["plans"] = plans;
+    return out;
+}
+
+bool QmlPlayerBridge::applyCaptureAutoAdapt(const QString& key, int colorSpace, int contentRate) {
+    if (captureQueryBusy()) { emit notice(tr("采集卡还在查询中，请稍候"), true); return false; }
+    const auto* format = source::selectCaptureFormat(impl_->captureFormatList, -1, wideOf(key));
+    if (!format) { emit notice(tr("此采集卡无此格式，请重新选择分辨率、帧率和像素格式。"), true); return false; }
+    setCaptureFormatKey(key);
+    if (impl_->captureFormatKey != format->key) return false;
+    // Colour and range together: a per-device override from an earlier session (HDR · PQ
+    // on an SDR plan, or a forced range) is what leaves the picture grey or neon.
+    impl_->captureColor = source::captureColorOverride(unsigned(std::clamp(colorSpace, 0, 3)), 0u);
+    // Automatically match the card's audio input if none is chosen (or disconnected)
+    // and enable local audio monitoring so sound plays immediately out of the box.
+    bool autoPickedAudio = false;
+    if (impl_->captureAudioChoice == source::kCaptureAudioDisabled || impl_->captureAudioMissing) {
+        if (const auto audio = source::CaptureCardSource::recommendCaptureAudio(
+                impl_->captureDevice, impl_->captureVideo, impl_->captureAudio)) {
+            impl_->captureAudioChoice = *audio;
+            impl_->captureAudioMissing = false;
+            autoPickedAudio = true;
+        }
+    }
+    if (!impl_->prefBool("captureAudioMonitor", true)) {
+        setPreference(QStringLiteral("captureAudioMonitor"), true);
+    }
+    if (!impl_->persistCaptureSelection()) emit notice(tr("采集设置保存失败，请检查配置目录是否可写"), true);
+    setContentRate(contentRate);
+    veyra::log::info("capture-auto-adapt", std::format("applied key={} colorSpace={} contentRate={} audioChoice={} autoAudio={} monitor=1",
+        std::string(key.toUtf8().constData()), colorSpace, contentRate, impl_->captureAudioChoice, autoPickedAudio));
+    emit captureChanged();
+    emit notice(autoPickedAudio
+        ? tr("已应用一键适配方案（已自动匹配采集音频并开启本机监听），点击“连接并开始”即可")
+        : tr("已应用一键适配方案（已开启本机音频监听），点击“连接并开始”即可"), false);
+    return true;
 }
 
 

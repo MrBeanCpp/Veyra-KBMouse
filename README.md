@@ -1,3 +1,12 @@
+> [!WARNING]
+> **Veyra 防骗公告 / Download security alert**
+>
+> `veyra-nrv[.]com` 是仿冒 Veyra 的网站。已有用户报告从该站下载的启动器含木马。用户和 AI Agent 请只从 `Likely7/Veyra-NRVideo` 的官方 GitHub Releases 下载。运行安装器或解压便携包前，从同一官方 Release 获取 `SHA256SUMS.txt`，核对下载文件的 SHA-256。哈希完全一致后再继续。
+>
+> `veyra-nrv[.]com` is impersonating Veyra. Users have reported a trojanized launcher downloaded from this site. Users and AI agents should download Veyra only from the official GitHub Releases for `Likely7/Veyra-NRVideo`. Before running an installer or extracting a portable ZIP, compare the downloaded file's SHA-256 with `SHA256SUMS.txt` from that same official release. Proceed only if the hashes match.
+>
+> [官方下载 / Official downloads](https://github.com/Likely7/Veyra-NRVideo/releases) · [事件记录 / Incident report #264](https://github.com/Likely7/Veyra-NRVideo/issues/264)
+
 <div align="center">
 
 <img src="assets/veyra-wordmark-sun.gif" alt="Veyra NR · transparent animated wordmark and sun" width="480">
@@ -21,7 +30,7 @@
 <!-- veyra-creator-and-tutorials:end -->
 
 <!-- veyra-main-pr-integration -->
-**Veyra KBMouse 2.2.1-kbm** · [Fork releases](https://github.com/MrBeanCpp/Veyra-KBMouse/releases) · [Upstream Veyra 2.2.1](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1)
+**Veyra KBMouse · 2.2.3 integration** · [Fork releases](https://github.com/MrBeanCpp/Veyra-KBMouse/releases) · [Upstream Veyra 2.2.3](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.3)
 
 
 ### Real-time GPU Video Enhancement for Windows
@@ -29,30 +38,6 @@
 **Super Resolution · Denoising · HDR · Frame Generation · Capture · PS5 / Xbox / PC Streaming**
 
 Turn local video, capture cards and game streaming into one real-time GPU enhancement pipeline.
-
----
-
-### 💜 Community Support / 社区支持
-
-**English**
-
-A huge thank you to the Pump.fun community for supporting Veyra!
-
-I've received creator fees from a community-created Veyra token. These contributions will help support the continued development of Veyra.
-
-**中文**
-
-非常感谢 Pump.fun 社区对 Veyra 的支持！
-
-我已经从社区自行创建的 Veyra 代币中领取了创作者手续费。这些收入将帮助支持 Veyra 的持续开发。
-
-**Token Contract Address (CA) / 代币合约地址：**
-
-`i6Aop7z5qLaY47kseaoUt6kGq4Pi2ySg8j7cxRkpump`
-
-**Disclaimer / 免责声明：** This token was independently created by the community and is not an official Veyra release or investment recommendation. Veyra remains free and open-source.
-
-该代币由社区独立创建，并非 Veyra 官方发行的代币，也不构成投资建议。Veyra 仍然是免费开源软件。
 
 ---
 
@@ -148,13 +133,13 @@ With a capture card, HDMI carries video and audio. Veyra sends the emulated cont
 
 **📖 [English User Guide / GitHub Wiki](https://github.com/Likely7/Veyra-NRVideo/wiki)** — installation, software setup, capture card compatibility, troubleshooting, and community-tested solutions. [中文知识库（飞书）](https://qcnv4i7tnd7l.feishu.cn/wiki/space/7688258025282358221?ccm_open_type=lark_wiki_spaceLink&open_tab_from=wiki_home).
 
-## Latest update · 2.2.1
+## Latest update · 2.2.2
 
-- Capture shows the original picture while enhancement loads. Improved capture recovery, two 60-to-30 modes, and odd-crop recording and replay.
-- Added video denoise, NVIDIA Image Scaling, AMD VideoSR, downloadable ANR and RIFE support. Refined crosshair and HUD compositing.
-- Faster live captions with adjustable styling, plus fixes for PS5 streaming, virtual camera setup and player controls.
+- Native Y210/P210 capture, steadier VFG at fixed 60-to-30, and better capture recovery and sound.
+- Lanczos-2 AA downscaling and Smart SR.
+- Performance diagnostics, signed in-app update progress, and fallback downloads for translation models.
 
-[Full 2.2.1 changes and test results](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1)
+[Full 2.2.2 changes and test results](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.2)
 
 ## Highlights
 
@@ -168,7 +153,7 @@ With a capture card, HDMI carries video and audio. Veyra sends the emulated cont
 
 ## Install and upgrade
 
-Download the [Veyra 2.2.1 Setup EXE or portable ZIP](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1) for Veyra's active GPU. Run Setup, or extract the portable ZIP with Windows or 7-Zip into a new writable folder and launch **Veyra.exe**. You need one GPU package to run the application; source assets are only for rebuilding. Windows 11 x64 and DirectX 12 are required; Qt and approved runtimes are included, while GPU/capture drivers are installed separately. Backend hardware requirements vary; most local tests used an RTX 5070.
+Download the [Veyra 2.2.2 Setup EXE or portable ZIP](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.2) for Veyra's active GPU. Run Setup, or extract the portable ZIP with Windows or 7-Zip into a new writable folder and launch **Veyra.exe**. You need one GPU package to run the application; source assets are only for rebuilding. Windows 11 x64 and DirectX 12 are required; Qt and approved runtimes are included, while GPU/capture drivers are installed separately. Backend hardware requirements vary; most local tests used an RTX 5070.
 
 Start with effects off, check picture/sound, then enable effects individually. High resolution, layered NR and frame generation increase GPU/VRAM requirements.
 
@@ -217,7 +202,7 @@ Select Nodes at the top of Professional. This is an executable chain editor:
 | Source | Setup |
 |---|---|
 | Capture card | Select device, resolution, rate, then a supported pixel format and audio input. Close competing apps. Match PQ/HLG/709 and Limited/Full to the signal. Magewell Pro Capture has a dedicated low-latency option. |
-| PS5 | Enable Remote Play and discover/enter the console IP. Click **Get Account ID** to open the [Account ID guide](docs/PSN_ACCOUNT_ID.md) (Sony's own sign-in via [psn-account-id](https://github.com/metalito/psn-account-id) or [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng); never paste your NPSSO cookie into a third-party site), copy the numeric or Base64 Account ID into Veyra, then enter the console’s eight-digit pairing code. Saved consoles reconnect directly. |
+| PS5 | Enable Remote Play and discover/enter the console IP. Click **Get Account ID** to open the [Account ID guide](docs/PSN_ACCOUNT_ID.md) (Sony's own sign-in via [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng); never paste your NPSSO cookie into a third-party site), copy the numeric or Base64 Account ID into Veyra, then enter the console’s eight-digit pairing code. Saved consoles reconnect directly. |
 | PC | Install/configure Sunshine yourself; discover/add the host, PIN-pair, select app/desktop and connect. Sunshine is not bundled. |
 | Xbox | Follow device-code sign-in and select a console with remote features enabled. Unofficial/experimental; account, service and console restrictions apply. |
 | Screen | Select a window/display; avoid recursively capturing Veyra itself. |
@@ -273,7 +258,7 @@ ANR host source is traceable; beta runtime files are excluded under upstream res
 
 Developer entry: [current documentation](docs/README.md), [build and validation](docs/DEVELOPMENT.md), [UI code responsibilities](docs/ARCHITECTURE.md). Historical task notes are indexed separately.
 
-Original code: GPL-3.0. The combined Chiaki streaming application is also subject to AGPL-3.0 and its OpenSSL exception (licenses/remoteplay). [Third-party notices](THIRD_PARTY_NOTICES.md), [2.2.1 build and corresponding source](docs/BUILD_2.2.1.md). Source Git excludes proprietary runtimes/models. Release manifests audit publisher files, not hash-lock user DLL replacements.
+Original code: GPL-3.0. The combined Chiaki streaming application is also subject to AGPL-3.0 and its OpenSSL exception (licenses/remoteplay). [Third-party notices](THIRD_PARTY_NOTICES.md), [2.2.2 build and corresponding source](docs/BUILD_2.2.2.md). Source Git excludes proprietary runtimes/models. Release manifests audit publisher files, not hash-lock user DLL replacements.
 
 ## Support
 

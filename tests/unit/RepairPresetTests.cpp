@@ -5,6 +5,17 @@
 #include <sstream>
 #include <iterator>
 namespace {
+__declspec(noinline) bool nvidiaFlowGridStorage(const std::filesystem::path& path) {
+    using namespace veyra::engine;
+    const auto gridPath=std::filesystem::path(path).concat(L".nvof-grid");
+    PresetStore writer(gridPath);
+    EnhancementSettings configured;configured.nvidiaFlowGrid=1;
+    if(!writer.load()||!writer.put(L"NVIDIA grid",configured)||!writer.setDefault(0))return false;
+    PresetStore reader(gridPath);
+    const bool ok=reader.load()&&reader.defaultSettings()==configured;
+    std::cout<<"settings round-trip NVIDIA grid="<<ok<<'\n';
+    return ok;
+}
 bool retiredSrMode(const std::filesystem::path& path) {
  using namespace veyra::engine;
  for(unsigned mode:{5u,6u,7u}) {
@@ -178,6 +189,7 @@ s.color.grading[1]={210.5f,45,-20};s.color.gradingBlending=62.5f;s.color.grading
 s.color.calibrationShadowTint=9.5f;s.color.calibrationHue[1]=-22;s.color.calibrationSaturation[2]=17.5f;
 ok=ok&&s.color.setLutName(L"film.cube");s.color.lutStrength=75;s.color.lutInputSpace=1;
 ok=ok&&a.put(L"test",s)&&a.setDefault(0)&&!a.put(L"test",s);PresetStore b(p);ok=ok&&b.load()&&b.defaultSettings()==s&&b.rename(0,L"renamed")&&b.defaultSettings()==s;
+ok=nvidiaFlowGridStorage(p)&&ok;
 // Colour validation guards the same ranges the panel exposes.
 auto badGrading=s;badGrading.color.grading[2].hue=400;ok=ok&&!b.put(L"invalid grading hue",badGrading);
 auto badCurve=s;badCurve.color.curves[1].count=3;badCurve.color.curves[1].points[1]={0.6f,0.5f};badCurve.color.curves[1].points[2]={0.2f,0.7f};ok=ok&&!b.put(L"unsorted curve",badCurve);
@@ -373,5 +385,31 @@ ok=ok&&b.entries().size()==1&&b.defaultSettings()==s;
   pass=pass&&updated.load()&&updated.entries().size()==2&&updated.entries()[1].settings==mask&&
       updated.entries()[0].settings.exclusion.regions[0].content==ExclusionContent::All;
   ok&=pass;std::cout<<"exclusion schema38 per-region modes and legacy defaults="<<pass<<'\n';
+ }
+ // Smart SR (v42) preserves the older file and the existing sharpness field.
+ // a value other than 0/1 fails the file, which is then kept.
+ {
+  EnhancementSettings smart;smart.sr=true;smart.videoSrQuality=4;smart.smartSr=true;smart.fsrSrSharpness=35;
+  auto path=p;path+=L"-smart-sr";std::error_code ec;std::filesystem::remove(path,ec);
+  auto sidecar=path;sidecar+=L".smart-sr";std::filesystem::remove(sidecar,ec);
+  EnhancementSettings base;
+  PresetStore writer(path);bool pass=writer.load()&&writer.put(L"smart",base);
+  std::ifstream original(path,std::ios::binary);const std::string rollback((std::istreambuf_iterator<char>(original)),{});original.close();
+  pass=pass&&writer.put(L"smart",smart,true);PresetStore reader(path);
+  pass=pass&&reader.load()&&reader.entries().size()==1&&reader.entries()[0].settings==smart;
+  std::ifstream header(sidecar);std::string magic;int version=0;header>>magic>>version;header.close();pass=pass&&version==42&&!rollback.empty();
+  std::ifstream preserved(path,std::ios::binary);pass=pass&&std::string((std::istreambuf_iterator<char>(preserved)),{})==rollback;preserved.close();
+  std::ifstream in(sidecar,std::ios::binary);std::string text((std::istreambuf_iterator<char>(in)),{});in.close();
+  const auto end=text.find_last_not_of("\r\n");pass=pass&&end!=std::string::npos&&text[end]=='1';
+  if(pass){
+   text[end]='2';auto broken=p;broken+=L"-smart-sr-invalid";std::ofstream(broken,std::ios::binary)<<text;
+   PresetStore bad(broken);pass=!bad.load();
+   std::ifstream kept(broken,std::ios::binary);pass=pass&&std::string((std::istreambuf_iterator<char>(kept)),{})==text;
+  }
+  EnhancementSettings plain;plain.sr=true;plain.videoSrQuality=4;
+  auto plainPath=p;plainPath+=L"-smart-sr-off";std::filesystem::remove(plainPath,ec);
+  PresetStore off(plainPath);pass=pass&&off.load()&&off.put(L"plain",plain);
+  std::ifstream offHeader(plainPath);offHeader>>magic>>version;pass=pass&&version==21;
+  ok&=pass;std::cout<<"smart SR schema42 roundtrip, invalid value kept, off stays v21="<<pass<<'\n';
  }
  std::cout<<"preset roundtrip, all fields, duplicate, rename-default, delete, validation, unknown schema, corrupt-preservation="<<ok<<'\n';return ok?0:1;}

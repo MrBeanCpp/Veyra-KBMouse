@@ -615,7 +615,7 @@ void testLegacyPlanDimensions() {
             request.exportJob?exportNrSizePolicy(s.nrRuntime,s.nrPolicy):s.nrPolicy,
             request.stillImage,s.revision,s.srTarget,
             !request.exportJob&&s.lowLatency&&s.nr);
-        const bool nativeVideoSr=s.sr&&!request.stillImage&&s.videoSrQuality>=1&&s.videoSrQuality<=4;
+        const bool nativeVideoSr=false;
         const bool oldNrFirst=!request.stillImage&&!request.exportJob&&s.lowLatency&&s.nr&&(oldPlan.srApplied||nativeVideoSr);
         ok = ok && legacy.fixedExecutionPlan.has_value() && legacy.validateFixedExecutionPlan().empty() &&
              plan.output == oldPlan.base && plan.output == veyra::pipeline::Extent{legacy.workWidth, legacy.workHeight} &&
@@ -656,6 +656,22 @@ void testProductionFixedPlanDescription() {
         "production plan keeps disabled parameter slots distinct from active resources");
     check(desc.nrLayersExtent==std::vector<Extent>{{3840,2160},{1920,1080}},
         "production NR allocation extents come from each compiled active layer");
+    auto manual=s;
+    manual.nrLayers[1].sizePolicy=nrSizePolicyForPercent(100);
+    EnhanceGraphDesc manualDesc;
+    describeStages(request,manual,manualDesc);
+    const bool samePlan=sameFixedNrAllocation(desc,manualDesc);
+    check(samePlan&&!requiresGraphRebuild(s,manual,samePlan),
+        "switching a full-size NR layer to manual 100 percent keeps the live graph");
+    manual.nrLayers[2].sizePolicy=nrSizePolicyForPercent(75);
+    describeStages(request,manual,manualDesc);
+    const bool sameAfterScale=sameFixedNrAllocation(desc,manualDesc);
+    check(!sameAfterScale&&requiresGraphRebuild(s,manual,sameAfterScale),
+        "resizing only the downstream NR layer still rebuilds");
+    auto autoDesc=desc;
+    autoDesc.nrLayersSizePolicy[0]=NrSizePolicy::Auto;
+    check(!sameFixedNrAllocation(desc,autoDesc),
+        "Auto still requires reevaluation at the same current extent");
     desc.nrLayersExtent[0]={640,360};
     check(!desc.validateFixedExecutionPlan().empty(),
         "resource dimensions tampering is rejected before GPU allocation");
@@ -690,9 +706,24 @@ void testProductionFixedPlanDescription() {
         };
         check(fullFlow(),"AMD flow with NR disabled uses the source extent");
         capture.nr=true;flow.nr=true;
-        check(fullFlow()&&desc.nrWidth==1920&&desc.nrHeight==1080,"AMD flow and NR have independent extents");
+        {
+            const auto nrOnly=describeStages(capture,flow,desc);
+            check(nrOnly.flow==Extent{1920,1080}&&desc.flowWidth==1920&&desc.flowHeight==1080&&desc.nrWidth==1920&&desc.nrHeight==1080,
+                "AMD flow with NR-only follows NR layer 1 extent (2.1.9 perf parity)");
+        }
         flow.amdFlowHalfResolution=true;
-        check(fullFlow()&&desc.amdFlowHalfResolution,"half resolution is applied once in the AMD graph");
+        {
+            const auto nrOnlyHalf=describeStages(capture,flow,desc);
+            check(nrOnlyHalf.flow==Extent{1920,1080}&&desc.amdFlowHalfResolution,
+                "half resolution is applied once in the AMD graph for NR-only");
+        }
+        flow.amdFlowHalfResolution=false;
+        capture.fg=true;flow.multiplier=2;flow.frameGenerationBackend=FrameGenerationBackend::Fsr;flow.fgMotion=MotionSource::OpticalFlow;
+        check(fullFlow(),"AMD flow with NR + flow-consuming FG uses full source extent");
+        capture.fg=false;flow.multiplier=1;
+        capture.sr=true;flow.sr=true;flow.videoSrQuality=kVideoSrFsr;flow.srTarget=SrTarget::Uhd8K;flow.srMotion=MotionSource::OpticalFlow;
+        check(fullFlow(),"AMD flow with NR + flow-consuming FSR SR uses full source extent");
+        capture.sr=false;flow.sr=false;flow.srTarget=SrTarget::Uhd4K;
         capture.nvidiaAdapter=true;capture.amdNr=false;flow.opticalFlowBackend=OpticalFlowBackend::Nvidia;
         const auto withNr=describeStages(capture,flow,desc);
         check(withNr.flow==Extent{1920,1080},"NVOF with realtime NR keeps the existing guidance budget");
@@ -1035,6 +1066,38 @@ static void testOutputControlNodes(){
     check(!validateChain(invalid).accepted,"invalid stabilizer payload is rejected even when disabled");
 }
 
+__declspec(noinline) static void testReticleRegionMigration() {
+    EnhancementSettings previous;
+    previous.multiplier = 2;
+    previous.exclusion.enabled = true;
+    previous.exclusion.featherPixels = 7;
+    previous.exclusion.regions[0] = {.40f,.42f,.51f,.54f,true,ExclusionContent::FrameGeneration};
+    auto chain = std::make_unique<EffectChain>(toChain(previous));
+    chain->mode = ChainMode::Node;
+    NodeGraphLayout layout;
+    check(layout.initialize(*chain).accepted, "legacy exclusion graph loads");
+    const auto fgId = layout.ids[chain->firstOf(EffectType::FrameGeneration)-chain->nodes.data()];
+    check(moveLegacyExclusionToFrameGeneration(*chain, &layout) &&
+          !chain->firstOf(EffectType::Exclusion) && layout.indexOf(*chain, fgId) >= 0,
+          "removing the legacy node reconnects the existing FG card");
+    auto projected = std::make_unique<EffectChain>();
+    check(layout.project(*chain, *projected).accepted, "migrated editor still projects");
+    EnhancementSettings next;
+    next.hudProtect = HudProtectMode::Regions;
+    fromChain(*projected, next);
+    auto outline = previous.exclusion.regions[0];
+    outline.content = ExclusionContent::All;
+    const auto regions = hudProtectRegions(next.hudProtect, next.exclusion);
+    check(next.multiplier==2&&!next.exclusion.enabled&&next.exclusion.featherPixels==7&&regions[1]==outline,
+          "old geometry and feather move into FG without restoring raw pixels");
+    auto moved = next;
+    moved.exclusion.regions[0].left += .01f;
+    check(requiresGraphRebuild(next,moved)&&!next.sameActiveVideoParameters(moved),
+          "changing a manual HUD region takes effect during playback");
+    next.hudProtect = moved.hudProtect = HudProtectMode::Center;
+    check(next.sameActiveVideoParameters(moved), "stored manual geometry does not affect Auto");
+}
+
 void testNrCorrectionDescription(){
     EnhancementSettings s;s.nr=true;s.nrMotion=MotionSource::Zero;
     veyra::pipeline::EnhanceGraphDesc d;StageRequest request;request.nr=true;request.width=1280;request.height=720;
@@ -1122,8 +1185,14 @@ __declspec(noinline) void testInactiveEffectEdits(){
     }
     for(auto backend:{FrameGenerationBackend::Dlss,FrameGenerationBackend::XeSS,FrameGenerationBackend::Fsr,FrameGenerationBackend::Anr,FrameGenerationBackend::Vfg}){
         auto active=off;active.multiplier=2;active.frameGenerationBackend=backend;active.fgMotion=MotionSource::OpticalFlow;
+        active.fgBorderGuard=false;
         auto next=active;next.flow=FlowQuality::Performance;
         check(active.sameVideoConfiguration(next)==(backend==FrameGenerationBackend::Vfg),"shared flow stays active for every external-flow FG consumer");
+        if(backend==FrameGenerationBackend::Vfg){
+            auto withBorder=active;withBorder.fgBorderGuard=true;
+            auto withBorderNext=withBorder;withBorderNext.flow=FlowQuality::Performance;
+            check(!withBorder.sameVideoConfiguration(withBorderNext),"border guard activates shared flow for VFG");
+        }
         next=active;next.nrPolicy=veyra::pipeline::NrSizePolicy::Native;next.nrRuntime=NrRuntime::LmxxfAmd;
         check(active.sameVideoConfiguration(next),"active FG does not activate stored NR parameters");
         // 边缘神盾 (fgMotionRefine) shapes every FG motion taken from optical flow (2026-11-13):
@@ -1164,7 +1233,7 @@ static void testNativeVideoSrPolicy(){
     StageRequest request;request.sr=true;request.width=3840;request.height=2160;
     veyra::pipeline::EnhanceGraphDesc d;
     describeStages(request,s,d);
-    check(d.enableSr,"native-size RTX Video SR still repairs a compressed 4K source");
+    check(!d.enableSr,"1:1 4K compressed source bypasses RTX Video SR by default (#357)");
     request.uncompressedSource=true;describeStages(request,s,d);
     check(!d.enableSr,"raw 4K capture at a 4K target skips SR as in 2.0.6");
     request.width=1920;request.height=1080;describeStages(request,s,d);
@@ -1655,7 +1724,378 @@ static void testSupersampleSr(){
     }
 }
 
+// Smart SR (2026-11-22): render extent math, the detection verdict, settings
+// normalization and the graph description.
+// Smart SR reads the source's own scaled picture: what may run ahead of SR.
+__declspec(noinline) static void testSmartSrStages(){
+    using namespace veyra;using Slot=pipeline::EnhanceGraphDesc::PassSlot;using pipeline::Extent;
+    auto list=std::make_unique<EnhancementSettings>();
+    list->nr=false;list->sr=true;list->multiplier=1;list->videoSrQuality=4;list->srTarget=pipeline::SrTarget::Uhd4K;list->smartSr=true;
+    list->antiAlias.enabled=true;list->antiAlias.method=AntiAliasMethod::Dlaa;
+    StageRequest r;r.sr=true;r.width=3840;r.height=2160;r.nvidiaAdapter=true;r.uncompressedSource=true;
+    auto d=std::make_unique<pipeline::EnhanceGraphDesc>();
+    const auto slot=[&](EffectType type){return d->slotOfStep(d->planStepOf(type,0));};
+    const auto stepOf=[&](EffectType type){return d->planStepOf(type,0);};
+    describeStages(r,*list,*d);
+    check(d->smartSr&&!d->smartSrBlocked&&d->smartSrNativeCopy&&stepOf(EffectType::SuperResolution)<stepOf(EffectType::AntiAliasing)&&
+          slot(EffectType::AntiAliasing)==Slot::Tail&&!d->sourcePostActive()&&!d->nrBeforeSr&&d->validateFixedExecutionPlan().empty(),
+          "smart SR: list anti-aliasing runs behind SR, also at the same size");
+    r.width=1920;r.height=1080;describeStages(r,*list,*d);
+    check(d->smartSr&&slot(EffectType::AntiAliasing)==Slot::Tail&&d->validateFixedExecutionPlan().empty()&&
+          d->fixedExecutionPlan->steps[stepOf(EffectType::AntiAliasing)].output==Extent{3840,2160},
+          "smart SR: behind an enlarging SR that is the output size");
+    r.width=3840;r.height=2160;
+    auto other=std::make_unique<EnhancementSettings>(*list);other->smartSr=false;describeStages(r,*other,*d);
+    check(!d->smartSr&&!d->smartSrBlocked&&slot(EffectType::AntiAliasing)==Slot::SourcePost&&d->sourcePostActive()&&
+          stepOf(EffectType::SuperResolution)==kMaxChainNodes,
+          "smart SR off: list anti-aliasing stays at source size and a same-size SR has no step");
+    *other=*list;other->videoDenoiseEnabled=true;describeStages(r,*other,*d);
+    check(!d->smartSr&&d->smartSrBlocked&&!d->enableSr&&slot(EffectType::AntiAliasing)==Slot::SourcePost&&d->validateFixedExecutionPlan().empty(),
+          "smart SR: a denoise ahead of SR blocks it and the order stays the ordinary one");
+    *other=*list;other->nr=true;r.nr=true;describeStages(r,*other,*d);
+    check(d->smartSr&&!d->smartSrBlocked&&!d->nrBeforeSr&&slot(EffectType::AntiAliasing)==Slot::Tail&&d->validateFixedExecutionPlan().empty(),
+          "smart SR: NR behind SR does not block it");
+    other->lowLatency=true;describeStages(r,*other,*d);
+    check(!d->smartSr&&d->smartSrBlocked&&d->validateFixedExecutionPlan().empty(),"smart SR: NR ahead of SR blocks it");
+    r.nr=false;describeStages(r,*other,*d);
+    check(d->smartSr&&!d->smartSrBlocked,"smart SR: an NR-first setting without NR does not block it");
+    *other=*list;other->smartSr=false;other->videoDenoiseEnabled=true;describeStages(r,*other,*d);
+    check(!d->smartSrBlocked,"smart SR off: never blocked");
+
+    const auto node=[&](const std::vector<EffectType>& types,bool enabled=true){
+        auto chain=std::make_unique<EffectChain>();chain->mode=ChainMode::Node;
+        for(const auto type:types){
+            auto& n=chain->nodes[chain->nodeCount++];n.type=type;n.enabled=type==EffectType::SuperResolution||enabled;
+            if(type==EffectType::AntiAliasing){n.aa.enabled=n.enabled;n.aa.method=AntiAliasMethod::Smaa;n.aa.quality=1;}
+            if(type==EffectType::Beauty){n.beauty.enabled=n.enabled;n.beauty.smooth=true;}
+        }
+        auto s=std::make_unique<EnhancementSettings>(*list);s->antiAlias={};fromChain(*chain,*s);s->smartSr=true;s->videoSrQuality=4;
+        const auto order=runtimeOrder(*chain);StageRequest n=r;n.nodeOrder=&*order;
+        n.nr=std::find(types.begin(),types.end(),EffectType::NrEnhance)!=types.end();
+        describeStages(n,*s,*d);
+    };
+    node({EffectType::SuperResolution,EffectType::AntiAliasing});
+    check(d->smartSr&&!d->smartSrBlocked&&slot(EffectType::AntiAliasing)==Slot::Tail&&!d->sourcePostActive()&&d->validateFixedExecutionPlan().empty(),
+          "smart SR: node anti-aliasing behind a same-size SR runs behind it");
+    node({EffectType::AntiAliasing,EffectType::SuperResolution});
+    check(!d->smartSr&&d->smartSrBlocked&&slot(EffectType::AntiAliasing)==Slot::SourcePost,"smart SR: node anti-aliasing ahead of SR blocks it");
+    node({EffectType::AntiAliasing,EffectType::SuperResolution},false);
+    check(d->smartSr&&!d->smartSrBlocked,"smart SR: a bypassed node ahead of SR does not block it");
+    node({EffectType::Beauty,EffectType::SuperResolution});
+    check(!d->smartSr&&d->smartSrBlocked,"smart SR: a beauty node ahead of SR blocks it");
+    node({EffectType::NrEnhance,EffectType::SuperResolution});
+    check(!d->smartSr&&d->smartSrBlocked,"smart SR: an NR node ahead of SR blocks it");
+    node({EffectType::SuperResolution,EffectType::NrEnhance});
+    check(d->smartSr&&!d->smartSrBlocked&&!d->nrBeforeSr&&d->validateFixedExecutionPlan().empty(),"smart SR: an NR node behind SR does not block it");
+    node({EffectType::Color,EffectType::SuperResolution});
+    check(d->smartSr&&!d->smartSrBlocked&&!d->sourcePostActive(),"smart SR: a colour node ahead of SR is part of the input conversion");
+}
+
+static void testSmartSr(){
+    using namespace veyra;using pipeline::Extent;using pipeline::SrOutput;using pipeline::SrTarget;
+    {
+        check(pipeline::smartSrRenderExtent({3840,2160},1080)==Extent{1920,1080}&&pipeline::smartSrRenderExtent({1920,1080},721)==Extent{1280,720}&&
+              !pipeline::smartSrRenderExtent({3840,2160},2160).valid()&&!pipeline::smartSrRenderExtent({1920,1080},1440).valid(),
+              "smart SR: a render extent keeps the aspect, is even and only reduces");
+        const auto x2=pipeline::smartSrInverseAxis(3840,1920),x15=pipeline::smartSrInverseAxis(3840,2560);
+        check(x2.p==2&&x2.q==1&&x2.taps.size()==1&&x15.p==3&&x15.q==2&&x15.taps.size()==2&&pipeline::smartSrInverseAxis(1080,1080).taps.empty(),
+              "smart SR: one tap row per phase of the scale ratio");
+        check(pipeline::smartSrSelfCheck(x2)<1e-3&&pipeline::smartSrSelfCheck(x15)<1e-3,"smart SR: the inverse recovers a 2x and a 1.5x bilinear upscale");
+        bool phases=true;double worst=0.0,gain=0.0;
+        for(const uint32_t h:pipeline::kSmartSrCandidates){
+            const auto e=pipeline::smartSrRenderExtent({3840,2160},h);
+            const auto ax=pipeline::smartSrInverseAxis(3840,e.width),ay=pipeline::smartSrInverseAxis(2160,e.height);
+            phases=phases&&e.width*9==e.height*16&&ax.q&&ax.q<=pipeline::kSmartSrMaxPhases&&ay.q==ax.q;
+            worst=std::max({worst,pipeline::smartSrSelfCheck(ax),pipeline::smartSrSelfCheck(ay)});
+            for(const auto* axis:{&ax,&ay})for(const auto& taps:axis->taps){
+                double sum=0.0;for(const float t:taps)sum+=t;
+                gain=std::max(gain,std::abs(sum-1.0));
+            }
+        }
+        check(gain<1e-6,"smart SR: every tap row sums to one, a flat picture is left as it is");
+        check(phases,"smart SR: every 4K candidate is exact 16:9 within the phase limit");
+        std::printf("smart SR: largest candidate inverse error %.3e\n",worst);
+        check(worst<2e-2,"smart SR: every 4K candidate inverts its bilinear upscale");
+        using pipeline::SmartSrScaler;
+        const auto wide=pipeline::smartSrInverseAxis(3840,1920,SmartSrScaler::Aligned2x),tall=pipeline::smartSrInverseAxis(2160,1080,SmartSrScaler::Aligned2x);
+        check(wide.p==2&&wide.q==1&&wide.taps.size()==1&&wide.lowLength==1920&&wide.scaler==SmartSrScaler::Aligned2x&&tall.taps==wide.taps&&
+              pipeline::smartSrInverseAxis(3840,2560,SmartSrScaler::Aligned2x).taps.empty()&&pipeline::smartSrInverseAxis(2161,1080,SmartSrScaler::Aligned2x).taps.empty(),
+              "smart SR: the aligned scaler is inverted at exactly 2x only");
+        double alignedSum=0.0,alignedNoise=0.0;for(const float t:wide.taps[0]){alignedSum+=t;alignedNoise+=double(t)*t;}
+        std::printf("smart SR: aligned inverse error %.3e, noise gain %.3f\n",pipeline::smartSrSelfCheck(wide),std::sqrt(alignedNoise));
+        check(pipeline::smartSrSelfCheck(wide)<1e-3&&pipeline::smartSrSelfCheck(tall)<1e-3&&std::abs(alignedSum-1.0)<1e-6&&alignedNoise<1.5,
+              "smart SR: the aligned inverse recovers its 2x upscale, keeps a flat picture and hardly amplifies noise");
+        double even=0.0,odd=0.0;for(int i=80;i<=120;++i){even+=pipeline::smartSrAlignedWeight(200,i);odd+=pipeline::smartSrAlignedWeight(201,i);}
+        check(std::abs(even-1.0)<1e-12&&std::abs(odd-1.0)<1e-12&&pipeline::smartSrAlignedWeight(200,97)==pipeline::smartSrAlignedWeight(200,103)&&
+              pipeline::smartSrAlignedWeight(201,100)==pipeline::smartSrAlignedWeight(201,101),"smart SR: both aligned phases are symmetric and sum to one");
+    }
+    {
+        // The probe of one row (SmartSrProbeReduce / Residual) on almost flat pictures.
+        const auto probe=[](const std::vector<float>& row){
+            constexpr size_t n=pipeline::kSmartSrCandidates.size();
+            std::array<double,n> errors{};
+            const uint32_t w=uint32_t(row.size());
+            double s1=0.0,s2=0.0;for(const float v:row){s1+=v;s2+=double(v)*v;}
+            const double energy=s2-s1*s1/w;
+            for(size_t c=0;c<n;++c){
+                const auto axis=pipeline::smartSrInverseAxis(w,pipeline::smartSrRenderExtent({3840,2160},pipeline::kSmartSrCandidates[c]).width);
+                std::vector<float> low(axis.lowLength);
+                for(uint32_t i=0;i<axis.lowLength;++i){
+                    const int base=int(pipeline::smartSrCentre(i,axis.p,axis.q))-pipeline::kSmartSrTapOrigin;
+                    float v=0.f;for(uint32_t t=0;t<pipeline::kSmartSrTaps;++t)v+=axis.taps[i%axis.q][t]*row[size_t(std::clamp(base+int(t),0,int(w)-1))];
+                    low[i]=v;
+                }
+                double residual=0.0;
+                for(uint32_t j=0;j<w;++j){
+                    int i0,i1;double w0,w1;pipeline::smartSrBilinear(j,w,axis.lowLength,i0,w0,i1,w1);
+                    const double d=row[j]-(w0*low[size_t(i0)]+w1*low[size_t(i1)]);residual+=d*d;
+                }
+                errors[c]=residual/energy;
+            }
+            return errors;
+        };
+        // The aligned 2x probe of the same row.
+        const auto probeAligned=[](const std::vector<float>& row){
+            const uint32_t w=uint32_t(row.size());
+            double s1=0.0,s2=0.0;for(const float v:row){s1+=v;s2+=double(v)*v;}
+            const auto axis=pipeline::smartSrInverseAxis(w,w/2,pipeline::SmartSrScaler::Aligned2x);
+            std::vector<float> low(axis.lowLength);
+            for(uint32_t i=0;i<axis.lowLength;++i){
+                const int base=int(pipeline::smartSrCentre(i,axis.p,axis.q))-pipeline::kSmartSrTapOrigin;
+                float v=0.f;for(uint32_t t=0;t<pipeline::kSmartSrTaps;++t)v+=axis.taps[0][t]*row[size_t(std::clamp(base+int(t),0,int(w)-1))];
+                low[i]=v;
+            }
+            double residual=0.0;
+            for(uint32_t j=0;j<w;++j){
+                float back=0.f;
+                for(int i=int(j/2)-3;i<=int(j/2)+4;++i)back+=float(pipeline::smartSrAlignedWeight(j,i))*low[size_t(std::clamp(i,0,int(axis.lowLength)-1))];
+                residual+=(double(row[j])-back)*(double(row[j])-back);
+            }
+            return residual/(s2-s1*s1/w);
+        };
+        bool quiet=true;
+        for(const double level:{0.1,0.5,0.9})for(const double steps:{0.0,1023.0,255.0})for(const double swing:{0.04,0.2}){
+            std::vector<float> row(3840);
+            for(size_t j=0;j<row.size();++j){
+                double v=level+swing*(double(j)/double(row.size()-1)-0.5);
+                if(steps>0.0)v=std::round(v*steps)/steps;
+                row[j]=float(v);
+            }
+            quiet=quiet&&!pipeline::smartSrDecide(probe(row),probeAligned(row),1080).spatial;
+        }
+        check(quiet,"smart SR: an almost flat picture is no render height (live 2026-11-24: 1152)");
+        std::vector<float> render(1920),row(3840);
+        for(size_t i=0;i<render.size();++i)render[i]=float(0.5+0.2*std::sin(double(i)*1.7)+0.2*std::sin(double(i)*0.37)*std::cos(double(i)*2.9));
+        for(uint32_t j=0;j<row.size();++j){
+            int i0,i1;double w0,w1;pipeline::smartSrBilinear(j,3840,1920,i0,w0,i1,w1);
+            row[j]=float(std::round((w0*render[size_t(i0)]+w1*render[size_t(i1)])*255.0)/255.0);
+        }
+        auto v=pipeline::smartSrDecide(probe(row),probeAligned(row),1080);
+        check(v.height==1080&&v.spatial&&v.fit==1080&&v.scaler==pipeline::SmartSrScaler::Bilinear,"smart SR: the same probe finds a detailed 8-bit 1080p upscale");
+        for(const double steps:{255.0,1023.0}){
+            for(uint32_t j=0;j<row.size();++j){
+                double y=0.0;
+                for(int i=int(j/2)-3;i<=int(j/2)+4;++i)y+=pipeline::smartSrAlignedWeight(j,i)*render[size_t(std::clamp(i,0,1919))];
+                row[j]=float(std::round(y*steps)/steps);
+            }
+            check(!pipeline::smartSrDecide(probe(row)).spatial,"smart SR: bilinear candidates alone do not find an aligned 2x upscale (live 2026-11-26)");
+            v=pipeline::smartSrDecide(probe(row),probeAligned(row),1080);
+            check(v.height==1080&&v.spatial&&v.scaler==pipeline::SmartSrScaler::Aligned2x&&v.knee>10.0&&v.notch>10.0,
+                  "smart SR: the aligned probe finds an aligned 2x upscale of 1080p");
+        }
+        for(size_t j=0;j<row.size();++j)row[j]=float(0.5+0.2*std::sin(double(j)*2.3)+0.2*std::sin(double(j)*0.41)*std::cos(double(j)*1.1));
+        check(!pipeline::smartSrDecide(probe(row),probeAligned(row),1080).spatial,"smart SR: native detail is no aligned upscale");
+    }
+    {
+        constexpr size_t n=pipeline::kSmartSrCandidates.size();
+        const auto at=[](uint32_t h){return size_t(std::find(pipeline::kSmartSrCandidates.begin(),pipeline::kSmartSrCandidates.end(),h)-pipeline::kSmartSrCandidates.begin());};
+        std::array<double,n> upscaled{};
+        for(size_t i=0;i<n;++i)upscaled[i]=i<at(1080)?0.1:1e-4*(1.0+double(i-at(1080)));
+        upscaled[at(1152)]=6e-4;
+        auto v=pipeline::smartSrDecide(upscaled);
+        check(v.height==1080&&v.spatial&&v.knee>100&&v.notch>2,"smart SR: a bilinear 1080p upscale settles at 1080");
+        std::array<double,n> native{};
+        for(size_t i=0;i<n;++i)native[i]=0.05*std::pow(0.85,double(i));
+        v=pipeline::smartSrDecide(native);
+        check(!v.height&&!v.spatial,"smart SR: a smooth error curve (native 4K) gives no render height");
+        std::array<double,n> fhd{};
+        const double nan=std::numeric_limits<double>::quiet_NaN();
+        for(size_t i=0;i<n;++i)fhd[i]=pipeline::kSmartSrCandidates[i]>=1080?nan:i<at(720)?0.08:2e-4*(1.0+double(i-at(720)));
+        fhd[at(810)]=1.2e-3;
+        v=pipeline::smartSrDecide(fhd);
+        check(v.height==720&&v.spatial,"smart SR: unmeasured heights of a 1080p source are skipped (720p render)");
+        for(size_t i=0;i<n;++i)fhd[i]=pipeline::kSmartSrCandidates[i]>=1080?nan:i<at(1008)?0.08:1e-4;
+        v=pipeline::smartSrDecide(fhd);
+        check(v.height==1008&&v.notch==1.0&&v.spatial,"smart SR: the top measured height needs no notch past the source");
+        {
+            // Aligned 2x: only a clear gain over the bilinear fits of its own and of the next height.
+            using pipeline::SmartSrScaler;
+            auto errors=native;errors[at(1080)]=6e-4;errors[at(1152)]=6.5e-4;
+            auto a=pipeline::smartSrDecide(errors,1e-5,1080);
+            check(a.height==1080&&a.spatial&&a.scaler==SmartSrScaler::Aligned2x&&a.knee>50&&a.notch>50,"smart SR: a clear aligned fit settles at half the source height");
+            a=pipeline::smartSrDecide(errors,5e-4,1080);
+            check(!a.spatial&&a.scaler==SmartSrScaler::Bilinear,"smart SR: an aligned fit like the bilinear ones is no aligned upscale");
+            a=pipeline::smartSrDecide(errors,6e-4/2.7,1080);
+            check(!a.spatial&&!a.height&&a.scaler==SmartSrScaler::Aligned2x&&a.fit==1080,"smart SR: a weak aligned fit only counts where it is in use");
+            check(pipeline::smartSrDecide(upscaled,2e-5,1080).scaler==SmartSrScaler::Aligned2x&&
+                  pipeline::smartSrDecide(upscaled,8e-4,1080).scaler==SmartSrScaler::Bilinear,"smart SR: the better scaler of the same height wins");
+            a=pipeline::smartSrDecide(upscaled,nan,1080);
+            check(a.height==1080&&a.scaler==SmartSrScaler::Bilinear,"smart SR: an unmeasured aligned probe changes nothing");
+            check(pipeline::smartSrDecide(errors,1e-5,1000).scaler==SmartSrScaler::Bilinear&&pipeline::smartSrDecide(errors,0.5,1080).scaler==SmartSrScaler::Bilinear,
+                  "smart SR: the aligned probe needs a measured height and a fit under 2 %");
+        }
+        std::array<double,n> flat{};flat.fill(1.0);
+        check(!pipeline::smartSrDecide(flat).height,"smart SR: no fit under 2 % gives no render height");
+        std::array<double,n> smooth{};
+        for(size_t i=0;i<n;++i)smooth[i]=i<at(1152)?1e-4:1e-7*(1.0+0.1*double(i-at(1152)));
+        v=pipeline::smartSrDecide(smooth);
+        check(v.fit==1152&&v.knee>900&&v.notch<1.2&&!v.spatial,"smart SR: a large knee alone (everything above fits alike) is no upscale");
+    }
+    {
+        using pipeline::SmartSrVerdict;using pipeline::SmartSrTarget;using pipeline::SmartSrScaler;
+        const auto smartSrVote=[](const SmartSrVerdict& v,uint32_t current){return pipeline::smartSrVote(v,{current}).height;};
+        const auto smartSrVotesNeeded=[](uint32_t vote,uint32_t current){return pipeline::smartSrVotesNeeded({vote},{current});};
+        const SmartSrVerdict spatial1080{1080,1000.0,6.0,true,1080},dark1440{0,2.9,1.8,false,1440},native{0,1.6,1.0,false,2016};
+        const SmartSrVerdict weak1440{1440,3.1,1.9,false,1440},reconstructed1080{1080,8.0,1.2,false,1080};
+        check(smartSrVote(spatial1080,0)==1080&&smartSrVote(dark1440,0)==0&&smartSrVote(weak1440,0)==0,
+              "smart SR: without a height in use only a spatial upscale votes for one");
+        check(smartSrVote(dark1440,1440)==1440&&smartSrVote(weak1440,1440)==1440,"smart SR: a weak fit at the height in use counts for it");
+        check(smartSrVote(dark1440,1152)==0&&smartSrVote(weak1440,1152)==0,"smart SR: a weak fit elsewhere does not hold a wrong height");
+        check(smartSrVote(native,1440)==0,"smart SR: a smooth (native) picture turns it off");
+        check(smartSrVote(reconstructed1080,1440)==0&&smartSrVote(spatial1080,1440)==1080,
+              "smart SR: a fit at another height counts against the height in use");
+        check(smartSrVotesNeeded(1080,0)==pipeline::kSmartSrProbeStreak&&smartSrVotesNeeded(1080,1440)==pipeline::kSmartSrProbeStreak&&
+              smartSrVotesNeeded(0,0)==pipeline::kSmartSrProbeStreak&&smartSrVotesNeeded(0,1440)==pipeline::kSmartSrOffStreak&&
+              pipeline::kSmartSrOffStreak>pipeline::kSmartSrProbeStreak,
+              "smart SR: dropping a height for none takes more votes than finding one");
+        const SmartSrTarget bilinear{1080},aligned{1080,SmartSrScaler::Aligned2x};
+        const SmartSrVerdict clear{1080,60.0,60.0,true,1080,SmartSrScaler::Aligned2x},weak{0,2.7,2.6,false,1080,SmartSrScaler::Aligned2x};
+        check(pipeline::smartSrVote(clear,{})==aligned&&pipeline::smartSrVote(clear,bilinear)==aligned&&pipeline::smartSrVote(clear,aligned)==aligned&&
+              pipeline::smartSrVote(spatial1080,aligned)==bilinear,"smart SR: a vote names the height and its scaler");
+        check(pipeline::smartSrVote(weak,aligned)==aligned&&!pipeline::smartSrVote(weak,bilinear).height&&!pipeline::smartSrVote(weak,{}).height,
+              "smart SR: a weak aligned fit holds the aligned scaler only");
+        check(pipeline::smartSrVotesNeeded(aligned,bilinear)==pipeline::kSmartSrProbeStreak,"smart SR: the scaler changes like a height does");
+    }
+    {
+        using pipeline::SmartSrCoding;using pipeline::smartSrCoding;
+        check(smartSrCoding(false,false,false,false)==SmartSrCoding::Srgb,"smart SR: SDR filters sRGB codes");
+        check(smartSrCoding(true,true,true,false)==SmartSrCoding::Pq,"smart SR: HDR10 kept as HDR filters PQ codes");
+        check(smartSrCoding(true,true,false,false)==SmartSrCoding::None,"smart SR: HLG keeps the ordinary path");
+        check(smartSrCoding(true,false,true,false)==SmartSrCoding::None,"smart SR: HDR tone-mapped at ingest keeps the ordinary path");
+        check(smartSrCoding(true,true,false,true)==SmartSrCoding::None,"smart SR: linear float (scRGB) sources keep the ordinary path");
+    }
+    EnhancementSettings s;s.nr=false;s.sr=true;s.multiplier=1;s.videoSrQuality=4;s.srTarget=SrTarget::Uhd4K;
+    check(!s.smartSr&&s.validate().empty(),"smart SR: off by default");
+    auto on=s;on.smartSr=true;
+    {
+        check(on.validate().empty()&&on.activeVideoSettings().smartSr,"smart SR: standard RTX Video SR keeps the switch");
+        for(const unsigned q:{0u,kVideoSrFsr,16u,23u}){auto other=on;other.videoSrQuality=q;check(!other.activeVideoSettings().smartSr,"smart SR: other SR families leave it inactive");}
+        auto dual=on;dual.dualSrEnabled=true;dual.srPrescale=pipeline::SrPrescale::P1080;
+        auto shrink=on;shrink.srTarget=SrTarget::Uhd8K;shrink.srOutput=SrOutput::Uhd4K;
+        auto off=on;off.sr=false;
+        check(!dual.activeVideoSettings().smartSr&&!shrink.activeVideoSettings().smartSr&&!off.activeVideoSettings().smartSr,
+              "smart SR: double SR, the supersample shrink and SR off leave it inactive");
+        check(requiresGraphRebuild(s,on),"smart SR: the switch rebuilds the graph");
+        auto dlss=s;dlss.videoSrQuality=0;auto dlssOn=dlss;dlssOn.smartSr=true;
+        check(!requiresGraphRebuild(dlss,dlssOn),"smart SR: an inactive switch does not rebuild");
+        EnhancementSettings restored;ChainGlobalSettings::capture(on).apply(restored);
+        check(restored.smartSr,"smart SR: chain globals carry the switch");
+    }
+    {
+        StageRequest r;r.sr=true;r.width=3840;r.height=2160;r.nvidiaAdapter=true;r.uncompressedSource=true;
+        pipeline::EnhanceGraphDesc d;describeStages(r,s,d);
+        check(!d.enableSr&&!d.smartSr,"smart SR: off, raw 4K capture at a 4K target still skips SR");
+        describeStages(r,on,d);
+        check(d.enableSr&&d.smartSr&&d.smartSrNativeCopy&&d.srInputWidth==3840&&d.workWidth==3840&&d.validateFixedExecutionPlan().empty(),
+              "smart SR: raw 4K capture keeps the SR stage and copies until a render extent is found");
+        r.uncompressedSource=false;describeStages(r,on,d);
+        check(d.enableSr&&d.smartSr&&d.smartSrNativeCopy,"smart SR: 4K compressed source copies pass-through until a lower render extent is detected");
+        r.uncompressedSource=true;r.width=1920;r.height=1080;describeStages(r,on,d);
+        check(d.enableSr&&d.smartSr&&!d.smartSrNativeCopy&&d.srInputWidth==1920&&d.workWidth==3840,"smart SR: raw 1080p capture keeps its upscale to 4K");
+        r.width=3840;r.height=2160;
+        auto q=r;q.stillImage=true;describeStages(q,on,d);check(!d.smartSr,"smart SR: still images do not detect");
+        q=r;q.exportJob=true;describeStages(q,on,d);check(!d.smartSr,"smart SR: exports do not detect");
+        q=r;q.nvidiaAdapter=false;describeStages(q,on,d);check(!d.smartSr,"smart SR: other adapters do not detect");
+        auto dlss=on;dlss.videoSrQuality=0;describeStages(r,dlss,d);check(!d.enableSr&&!d.smartSr,"smart SR: DLSS SR is not changed by the switch");
+        auto dual=on;dual.dualSrEnabled=true;dual.srPrescale=pipeline::SrPrescale::P1080;describeStages(r,dual,d);
+        check(d.dualSr&&!d.smartSr,"smart SR: double SR keeps its own reduction");
+        auto shrink=on;shrink.srTarget=SrTarget::Uhd8K;shrink.srOutput=SrOutput::Uhd4K;describeStages(r,shrink,d);
+        check(!d.smartSr&&d.srOutputWidth==7680,"smart SR: the supersample shrink keeps its own path");
+    }
+}
+
+static void testNrResidualStackPlan() {
+    EffectChain chain;
+    chain.mode=ChainMode::Node;
+    chain.nodeCount=5;
+    for(uint32_t i=0;i<chain.nodeCount;++i){
+        chain.nodes[i].enabled=true;
+        chain.nodes[i].type=i==2?EffectType::Color:EffectType::NrEnhance;
+    }
+    chain.nodes[0].nr.sizePolicy=veyra::pipeline::NrSizePolicy::P480;
+    chain.nodes[1].nr.residualStack=chain.nodes[4].nr.residualStack=true;
+    chain.nodes[4].nr.stackStrength=.65f;
+    chain.nodes[4].nr.stackLimit=.7f;
+    chain.nodes[4].nr.stackDetail=.4f;
+    chain.nodes[4].nr.residual.fineTune.enabled=true;
+    chain.nodes[4].nr.residual.fineTune.maxBrighten=.25f;
+    ChainExecutionRequest request;
+    request.source={1920,1080};
+    ChainExecutionPlan plan;
+    check(compileChainExecutionPlan(chain,request,plan).accepted&&plan.stepCount==5&&
+          plan.steps[0].processing!=request.source&&plan.steps[1].processing==request.source&&
+          plan.steps[1].nrStackBase==plan.steps[0].resourceIndex&&
+          plan.steps[4].nrStackBase==plan.steps[3].resourceIndex,
+          "NR residual layers use the first real NR input in each segment at full resolution");
+
+    auto orphan=chain;
+    orphan.nodes[0].enabled=false;
+    check(!validateChain(orphan).accepted,"NR residual layer requires an earlier enabled inference layer");
+    auto separated=chain;
+    separated.nodes[3].enabled=false;
+    check(compileChainExecutionPlan(separated,request,plan).accepted&&plan.stepCount==4&&
+          plan.steps[3].nrStackBase==plan.steps[3].resourceIndex,
+          "NR residual layer separated by an enabled grade has a passthrough input");
+    separated.nodes[2].enabled=false;
+    check(compileChainExecutionPlan(separated,request,plan).accepted&&plan.stepCount==3&&
+          plan.steps[2].nrStackBase==plan.steps[0].resourceIndex,
+          "NR residual layer keeps the segment across a disabled grade");
+
+    EnhancementSettings settings;
+    fromChain(chain,settings);
+    const auto recovered=toChain(settings);
+    const auto& stack=settings.nrLayers[3];
+    check(settings.validate().empty()&&stack.residualStack&&stack.stackStrength==.65f&&
+          stack.stackLimit==.7f&&stack.stackDetail==.4f&&stack.residual.fineTune.maxBrighten==.25f&&
+          recovered.nodes[5].nr==chain.nodes[4].nr,
+          "NR residual layer controls survive the normal settings bridge");
+    auto edited=settings;
+    edited.nrLayers[3].stackStrength=.2f;
+    check(settings.sameVideoConfiguration(edited)&&!requiresGraphRebuild(settings,edited),
+          "NR residual layer strength is a live change");
+    edited.nrLayers[3].residualStack=false;
+    check(!settings.sameVideoConfiguration(edited)&&requiresGraphRebuild(settings,edited),
+          "switching to a true NR layer requires new graph resources");
+}
+
 int main() {
+    testNrResidualStackPlan();
+    {
+        EnhancementSettings previous;
+        auto next=previous;next.nvidiaFlowGrid=2;
+        check(!requiresGraphRebuild(previous,next),"NVOF grid does not rebuild when there are no flow consumers");
+        previous.nr=next.nr=true;
+        check(requiresGraphRebuild(previous,next),"NVIDIA NR optical flow rebuilds at the requested grid");
+        StageRequest request;request.width=1920;request.height=1080;request.nr=true;request.exportJob=true;
+        veyra::pipeline::EnhanceGraphDesc desc;describeStages(request,next,desc);
+        check(desc.nvidiaFlowGrid==2&&desc.enableNvofStandalone,"export graph keeps the frozen NVIDIA flow grid");
+        previous.opticalFlowBackend=next.opticalFlowBackend=OpticalFlowBackend::GpuDis;
+        check(!requiresGraphRebuild(previous,next),"NVIDIA grid does not affect the GPU DIS graph");
+        previous.opticalFlowBackend=next.opticalFlowBackend=OpticalFlowBackend::AmdFidelityFx;
+        check(!requiresGraphRebuild(previous,next),"NVIDIA grid does not affect the FidelityFX graph");
+        next.nvidiaFlowGrid=3;
+        check(!next.validate().empty(),"NVOF rejects a grid outside 1, 2 or 4");
+    }
     {
         EnhancementSettings off;
         check(!toChain(off).firstOf(EffectType::VideoDenoise),"video denoise: old settings leave the stage absent");
@@ -1766,6 +2206,41 @@ int main() {
             check(d.frameGenerationBackend==backend&&d.fgMultiplier==2,"offline planning never substitutes DLSS or silently changes multiplier");
             check(d.enableFg==fsrFrameGeneration(backend),"cross-vendor export admits actual FSR textures, rejects NVIDIA-only and present-sink stages");
         }
+        EnhancementSettings amdVfg;
+        amdVfg.frameGenerationBackend = FrameGenerationBackend::AmdVfg;
+        amdVfg.multiplier = 8;
+        amdVfg.amdVfgFlowResolution = 384;
+        amdVfg.vfgHighFlowResolution = 480;
+        StageRequest request;
+        request.width = 1920;
+        request.height = 1080;
+        request.fg = true;
+        request.fgMultiplier = amdVfg.multiplier;
+        pipeline::EnhanceGraphDesc graph;
+        for (bool exporting : {false, true}) {
+            request.exportJob = exporting;
+            for (unsigned vendor : {0x1002u, 0x10deu, 0x8086u}) {
+                request.amdAdapter = vendor == 0x1002;
+                request.nvidiaAdapter = vendor == 0x10de;
+                describeStages(request, amdVfg, graph);
+                check(graph.enableFg == request.amdAdapter, "AMD VFG admits only the AMD adapter in preview and export");
+                check(graph.frameGenerationBackend == FrameGenerationBackend::AmdVfg && graph.fgMultiplier == 8 &&
+                    graph.vfgHighFlowResolution == 384,
+                    "planning preserves the selected AMD VFG backend, multiplier and flow resolution");
+            }
+        }
+        request.amdAdapter = true;
+        request.fg = false;
+        describeStages(request, amdVfg, graph);
+        check(!graph.enableFg, "selecting AMD VFG does not turn a disabled stage on");
+        auto nvidiaVfg = amdVfg;
+        nvidiaVfg.frameGenerationBackend = FrameGenerationBackend::Vfg;
+        request.fg = true;
+        request.amdAdapter = false;
+        request.nvidiaAdapter = true;
+        describeStages(request, nvidiaVfg, graph);
+        check(graph.enableFg && graph.vfgHighFlowResolution == 480,
+            "native VFG retains its own flow resolution when AMD VFG is configured");
     }
     testPerLayerAntiFlickerSnapshot();
     testNrCorrectionDescription();
@@ -1783,6 +2258,7 @@ int main() {
     testNodePreSrProtectionDescription();
     testNodeInterNrProtectionDescription();
     testOutputControlNodes();
+    testReticleRegionMigration();
     testNativeVideoSrPolicy();
     testAntiAliasSettingsChain();
     testSameSizeSlots();
@@ -1790,6 +2266,8 @@ int main() {
     testWideChains();
     testThreeStepSr();
     testSupersampleSr();
+    testSmartSr();
+    testSmartSrStages();
     {
         using namespace veyra;using pipeline::SrTarget;using pipeline::SrPrescale;using pipeline::SrOutput;
         EnhancementSettings s;s.sr=true;s.nr=false;s.videoSrQuality=2;s.srTarget=SrTarget::Uhd8K;
@@ -1821,6 +2299,186 @@ int main() {
         // Every SR backend runs double SR since 2026-11-08 (FSR base, standard second pass here).
         s.videoSrQuality=kVideoSrFsr;describeStages(r,s,d);check(d.dualSr&&s.activeVideoSettings().dualSrEnabled&&d.videoSrQuality==kVideoSrFsr&&d.dualSrQuality==1,
             "an FSR base runs double SR with its own second pass");
+    }
+    {
+        EnhancementSettings s;
+        s.nr=true;s.nrLayerCount=3;s.nrHoldStrength=.8f;s.protection.enabled=true;
+        s.nrReuse=NrReuseMode::Auto;
+        for(unsigned i=0;i<s.nrLayerCount;++i){
+            s.nrLayers[i].enabled=true;s.nrLayers[i].residualStack=i>0;
+        }
+        s.nrLayers[2].stackStrength=.5f;
+        s.nrLayers[2].residual.color=.5f;s.nrLayers[2].residual.brighten=.75f;s.nrLayers[2].residual.darken=1.5f;
+        s.nrLayers[2].stackLimit=.25f;s.nrLayers[2].stackDetail=.75f;
+        auto list=toChain(s);
+        EnhancementSettings restored=s;fromChain(list,restored);
+        check(restored.nrLayers==s.nrLayers,"NR stack: settings and chain round-trip all layer options");
+        auto adjusted=s;adjusted.nrLayers[2].stackStrength=.25f;adjusted.nrLayers[2].stackDetail=.5f;
+        auto switched=s;switched.nrLayers[2].residualStack=false;
+        check(!requiresGraphRebuild(s,adjusted)&&requiresGraphRebuild(s,switched),"NR stack: tuning is live and the layer type rebuilds");
+        auto noBase=s;noBase.nrLayers[0].enabled=false;
+        check(!validateChain(toChain(noBase)).accepted,"NR stack: an enabled list stack must have an original layer above it");
+        StageRequest request;request.width=3840;request.height=2160;request.nr=true;request.nvidiaAdapter=true;
+        veyra::pipeline::EnhanceGraphDesc desc;
+        describeStages(request,s,desc);
+        using Stack=veyra::pipeline::EnhanceGraphDesc::NrResidualStackControls;
+        check(desc.validateFixedExecutionPlan().empty()&&desc.nrResidualStacks.size()==3&&!desc.nrResidualStacks[0]&&
+            desc.nrResidualStacks[1]==Stack{1,0,0}&&desc.nrResidualStacks[2]==Stack{.5f,.25f,.75f}&&
+            desc.nrLayersResidual[2].color==.5f&&desc.nrLayersResidual[2].darken==1.5f&&
+            desc.nrLayersExtent==std::vector<veyra::pipeline::Extent>{{1920,1080},{3840,2160},{3840,2160}}&&
+            desc.protection.enabled&&desc.nrHoldStrength==.8f&&desc.nrReuse==s.nrReuse,
+            "NR stack: cumulative layers have full-size composites and retain global NR controls");
+        auto node=list;node.mode=ChainMode::Node;
+        const auto color=std::find_if(node.nodes.begin(),node.nodes.begin()+node.nodeCount,[](const auto& n){return n.type==EffectType::Color;});
+        const auto original=std::find_if(node.nodes.begin(),node.nodes.begin()+node.nodeCount,[](const auto& n){return n.type==EffectType::NrEnhance;});
+        auto separator=original+1;
+        std::rotate(color,color+1,separator); --separator;
+        separator->enabled=true;
+        const auto order=*runtimeOrder(node);
+        EnhancementSettings nodeSettings=s;fromChain(node,nodeSettings);
+        request.nodeOrder=&order;
+        describeStages(request,nodeSettings,desc);
+        check(desc.validateFixedExecutionPlan().empty()&&desc.nrResidualStackBase(1)==1&&desc.nrResidualStackBase(2)==2,
+            "NR stack: a color node bypasses both dependent layers and preserves protection placement");
+        const auto originalAfterColor=separator+1;
+        originalAfterColor->nr.residualStack=false;
+        fromChain(node,nodeSettings);
+        describeStages(request,nodeSettings,desc);
+        const auto& plan=*desc.fixedExecutionPlan;
+        const auto lastNr=std::find_if(plan.steps.begin(),plan.steps.begin()+plan.stepCount,[](const auto& step){
+            return step.type==EffectType::NrEnhance&&step.resourceIndex==2;
+        });
+        check(desc.validateFixedExecutionPlan().empty()&&!desc.nrResidualStacks[0]&&!desc.nrResidualStacks[1]&&
+            desc.nrResidualStacks[2]&&desc.nrResidualStacks[2]->strength==.5f&&
+            lastNr!=plan.steps.begin()+plan.stepCount&&lastNr->nrStackBase==1,
+            "NR stack: a new original NR after the separator starts a new reference");
+    }
+    {
+        // BorderGuard rebuild contract + sole-consumer own-half optical flow sizing
+        EnhancementSettings a;a.nr=false;a.sr=false;a.multiplier=2;a.frameGenerationBackend=FrameGenerationBackend::Vfg;
+        a.fgBorderGuard=true;
+        auto b=a;b.fgBorderGuard=false;
+        check(requiresGraphRebuild(a,b),"BorderGuard: toggling fgBorderGuard triggers graph rebuild");
+        StageRequest req;req.width=2560;req.height=1440;req.fg=true;req.fgMultiplier=2;req.nvidiaAdapter=true;
+        veyra::pipeline::EnhanceGraphDesc d;
+        const auto plan=describeStages(req,a,d);
+        check(d.fgBorderGuard&&d.borderGuardOwnHalfFlow&&plan.flow==veyra::pipeline::Extent{960,540}&&d.flowWidth==960&&d.flowHeight==540,
+            "BorderGuard: sole flow consumer (VFG without NR/SR) uses capped own-half flow extent (max 960x540)");
+        req.nr=true;a.nr=true;a.nrPolicy=veyra::pipeline::NrSizePolicy::P1440;
+        const auto sharedPlan=describeStages(req,a,d);
+        check(d.fgBorderGuard&&!d.borderGuardOwnHalfFlow&&sharedPlan.flow==veyra::pipeline::Extent{2560,1440},
+            "BorderGuard: shares NR optical flow when NR is enabled");
+        // AMD Flow Pyramid rebuild contract (Issue #391)
+        EnhancementSettings p0;p0.multiplier=2;p0.opticalFlowBackend=OpticalFlowBackend::AmdFidelityFx;p0.amdFlowPyramid=false;
+        auto p1=p0;p1.amdFlowPyramid=true;
+        check(requiresGraphRebuild(p0,p1),"AmdFlowPyramid: toggling amdFlowPyramid triggers graph rebuild");
+        StageRequest amdReq;amdReq.width=1920;amdReq.height=1080;amdReq.fg=true;amdReq.fgMultiplier=2;amdReq.amdAdapter=true;
+        veyra::pipeline::EnhanceGraphDesc amdDesc;
+        describeStages(amdReq,p1,amdDesc);
+        check(amdDesc.amdFlowPyramid,"AmdFlowPyramid: flows through describeStages into EnhanceGraphDesc");
+        // FgAntiFlicker rebuild contract + zero extra optical flow requirement + XeSS canonicalization
+        EnhancementSettings af0;af0.nr=false;af0.sr=false;af0.multiplier=2;af0.frameGenerationBackend=FrameGenerationBackend::Vfg;
+        af0.fgBorderGuard=false;af0.fgAntiFlicker=false;
+        auto af1=af0;af1.fgAntiFlicker=true;
+        check(requiresGraphRebuild(af0,af1),"FgAntiFlicker: toggling fgAntiFlicker triggers graph rebuild");
+        check(af1.activeVideoSettings().fgAntiFlicker,"FgAntiFlicker: active for in-graph VFG");
+        auto afXess=af1;afXess.frameGenerationBackend=FrameGenerationBackend::XeSS;
+        check(!afXess.activeVideoSettings().fgAntiFlicker,"FgAntiFlicker: inactive on present-sink XeSS");
+        auto afOff=af1;afOff.multiplier=1;
+        check(!afOff.activeVideoSettings().fgAntiFlicker,"FgAntiFlicker: inactive when FG multiplier is 1");
+        StageRequest afReq;afReq.width=1920;afReq.height=1080;afReq.fg=true;afReq.fgMultiplier=2;afReq.nvidiaAdapter=true;
+        veyra::pipeline::EnhanceGraphDesc afDesc;
+        describeStages(afReq,af1,afDesc);
+        check(afDesc.fgAntiFlicker&&!afDesc.borderGuardOwnHalfFlow,"FgAntiFlicker: propagates into EnhanceGraphDesc without forcing optical flow");
+    }
+    {
+        EnhancementSettings s;
+        s.nr=true;s.nrPolicy=veyra::pipeline::NrSizePolicy::Native;
+        s.color.enabled=true;s.videoDenoiseEnabled=true;
+        s.frameGenerationBackend=FrameGenerationBackend::Vfg;s.multiplier=2;
+        StageRequest r;
+        r.width=3840;r.height=2160;r.nr=true;r.fg=true;r.baseCap={2560,1440};
+        veyra::pipeline::EnhanceGraphDesc d;
+        auto plan=describeStages(r,s,d);
+        check(d.previewDisplayReduced&&d.validateFixedExecutionPlan().empty()&&
+              plan.source==veyra::pipeline::Extent{3840,2160}&&plan.nr==veyra::pipeline::Extent{2560,1440}&&
+              plan.output==veyra::pipeline::Extent{2560,1440}&&d.nrLayersExtent.front()==plan.nr,
+              "display cap reduces the working and NR extents while retaining the decoder extent");
+        s.lowLatency=true;
+        plan=describeStages(r,s,d);
+        check(d.previewDisplayReduced&&!d.nrBeforeSr&&plan.nr==plan.output,
+              "a saved NR-before-SR preference keeps the smaller NR extent while SR is off");
+        s.lowLatency=false;
+        auto node=toChain(s);node.mode=ChainMode::Node;
+        const auto order=runtimeOrder(node);
+        r.nodeOrder=&*order;
+        plan=describeStages(r,s,d);
+        check(d.previewDisplayReduced&&d.validateFixedExecutionPlan().empty()&&d.fixedExecutionPlan->output==plan.output,
+              "display cap preserves the compiled node and frame-generation order");
+        r.nodeOrder=nullptr;r.exportJob=true;
+        plan=describeStages(r,s,d);
+        check(!d.previewDisplayReduced&&d.validateFixedExecutionPlan().empty()&&plan.output==plan.source,
+              "display cap does not affect native export resolution");
+        r.exportJob=false;r.sr=true;s.sr=true;
+        plan=describeStages(r,s,d);
+        check(!d.previewDisplayReduced&&d.validateFixedExecutionPlan().empty()&&plan.output==plan.source,
+              "display cap leaves an enabled SR target in control");
+    }
+    {
+        EnhancementSettings stock;
+        stock.frameGenerationBackend = FrameGenerationBackend::XeSS;
+        stock.opticalFlowBackend = OpticalFlowBackend::AmdFidelityFx;
+        stock.fgMotion = MotionSource::Zero;
+        stock.multiplier = 2;
+
+        StageRequest request;
+        request.width = 1920;
+        request.height = 1080;
+        request.fg = true;
+        request.fgMultiplier = 2;
+        request.amdAdapter = true;
+        veyra::pipeline::EnhanceGraphDesc desc;
+        describeStages(request, stock, desc);
+        check(!stock.amdFlowObject && !desc.amdFlowObject && !desc.fgUsesFlow(),
+              "AMD object flow: defaults off and preserves XeSS zero motion");
+
+        auto selected = stock;
+        selected.amdFlowObject = true;
+        describeStages(request, selected, desc);
+        check(desc.amdFlowObject && desc.fgUsesFlow() && selected.fgMotion == MotionSource::Zero &&
+                  !selected.amdFlowPyramid,
+              "AMD object flow: selects optical flow without changing the saved motion or pyramid choices");
+        check(requiresGraphRebuild(stock, selected) && requiresGraphRebuild(selected, stock),
+              "AMD object flow: toggling the active mode rebuilds the graph");
+
+        auto edit = selected;
+        edit.fgMotion = MotionSource::OpticalFlow;
+        check(!requiresGraphRebuild(selected, edit),
+              "AMD object flow: equivalent effective motion avoids a rebuild");
+
+        request.fg = false;
+        describeStages(request, selected, desc);
+        check(!desc.amdFlowObject && !desc.fgUsesFlow(),
+              "AMD object flow: no effect when the graph does not enable frame generation");
+
+        request.fg = true;
+        auto unassisted = selected;
+        unassisted.frameGenerationBackend = FrameGenerationBackend::AmdFrc;
+        describeStages(request, unassisted, desc);
+        check(!desc.amdFlowObject && !desc.fgUsesFlow(),
+              "AMD object flow: leaves self-guided frame generation unchanged");
+
+        auto inactive = selected;
+        inactive.multiplier = 1;
+        check(!inactive.activeVideoSettings().amdFlowObject,
+              "AMD object flow: no active video setting when frame generation is disabled");
+
+        auto otherFlow = selected;
+        otherFlow.opticalFlowBackend = OpticalFlowBackend::Nvidia;
+        request.nvidiaAdapter = true;
+        describeStages(request, otherFlow, desc);
+        check(!desc.amdFlowObject && !desc.fgUsesFlow(),
+              "AMD object flow: leaves other optical-flow backends on the saved motion choice");
     }
     std::printf(failures ? "effect chain: %d FAILURES\n" : "effect chain: all checks passed\n", failures);
     return failures ? 1 : 0;

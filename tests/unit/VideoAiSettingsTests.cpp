@@ -44,14 +44,14 @@ int wmain(int argc,wchar_t** argv){
     if(argc!=2||!std::filesystem::path(argv[1]).is_absolute())return 2;
     const std::filesystem::path root=argv[1];if(!std::filesystem::create_directories(root))return 2;
 
-    // Stored values: 0 DLSS, 5 FSR, and the three RTX Video SR families.
+    // Stored values: 0 DLSS, 5 FSR, and the four RTX Video SR families (standard 1..4, deblur 12..15, high bitrate 16..19, streaming 21/23).
     for(uint32_t q=0;q<40;++q){
-        const bool rtx=(q>=1&&q<=4)||(q>=16&&q<=19)||q==21||q==23;
+        const bool rtx=(q>=1&&q<=4)||(q>=12&&q<=15)||(q>=16&&q<=19)||q==21||q==23;
         check(rtxVideoSr(q)==rtx,"RTX Video SR family values");
-        check(validVideoSrQuality(q)==(rtx||q==0||q==kVideoSrFsr||q==24||q==25||q==26),"stored SR quality table");
+        check(validVideoSrQuality(q)==(rtx||q==0||q==kVideoSrFsr||q==24||q==25||q==26||q==kVideoSrXess),"stored SR quality table");
         EnhancementSettings s;s.sr=true;s.videoSrQuality=q;
         check(s.validate().empty()==validVideoSrQuality(q),"validation accepts exactly the stored SR qualities");
-        check(ngxVideoSr(q)==(q>=1&&q<=4)&&vfxVideoSr(q)==(rtx&&q>4),"standard runs on NGX, the others on Video Effects");
+        check(ngxVideoSr(q)==(q>=1&&q<=4)&&deblurVideoSr(q)==(q>=12&&q<=15)&&vfxVideoSr(q)==(rtx&&q>=16),"standard runs on NGX, deblur 12..15 on NGX 1.8.3, high bitrate/streaming >=16");
     }
     check(vfxVideoSrNeedsAmpere(21)&&vfxVideoSrNeedsAmpere(23)&&!vfxVideoSrNeedsAmpere(16)&&!vfxVideoSrNeedsAmpere(19)&&!vfxVideoSrNeedsAmpere(4),
           "only the streaming family needs Ampere");
@@ -85,9 +85,10 @@ int wmain(int argc,wchar_t** argv){
     // Family + tier <-> stored value.
     for(uint32_t tier=1;tier<=4;++tier){
         check(videoSrQualityFor(VideoSrFamily::Standard,tier)==tier,"standard tiers are 1..4");
+        check(videoSrQualityFor(VideoSrFamily::Deblur,tier)==11+tier,"deblur tiers are 12..15");
         check(videoSrQualityFor(VideoSrFamily::HighBitrate,tier)==15+tier,"high bitrate tiers are 16..19");
         check(videoSrQualityFor(VideoSrFamily::Streaming,tier)==(tier<=2?21u:23u),"streaming has medium and ultra only");
-        for(auto family:{VideoSrFamily::Standard,VideoSrFamily::HighBitrate}){
+        for(auto family:{VideoSrFamily::Standard,VideoSrFamily::Deblur,VideoSrFamily::HighBitrate}){
             const auto q=videoSrQualityFor(family,tier);
             check(videoSrFamily(q)==family&&videoSrTier(q)==tier,"family and tier round trip");
         }
@@ -102,8 +103,8 @@ int wmain(int argc,wchar_t** argv){
         check(s.validate().empty(),"high bitrate base with a streaming second pass");
         auto active=s.activeVideoSettings();
         check(active.dualSrEnabled&&active.dualSrQuality==23&&active.srPrescale==SrPrescale::P1080,"double SR stays active on high bitrate");
-        for(uint32_t bad2:{6u,15u,20u,22u,27u}){auto bad=s;bad.dualSrQuality=bad2;check(!bad.validate().empty(),"second SR must be a stored SR value");}
-        for(uint32_t good2:{0u,kVideoSrFsr,kVideoSrNis,kVideoSrAmf10,kVideoSrAmf11}){auto good=s;good.dualSrQuality=good2;check(good.validate().empty(),"DLSS, FSR, NIS and AMD VideoSR are valid second passes");}
+        for(uint32_t bad2:{6u,11u,20u,22u,28u}){auto bad=s;bad.dualSrQuality=bad2;check(!bad.validate().empty(),"second SR must be a stored SR value");}
+        for(uint32_t good2:{0u,kVideoSrFsr,kVideoSrNis,kVideoSrAmf10,kVideoSrAmf11,kVideoSrXess}){auto good=s;good.dualSrQuality=good2;check(good.validate().empty(),"temporal and spatial SR are valid second passes");}
         s.videoSrQuality=4;s.dualSrQuality=17;check(s.validate().empty()&&s.activeVideoSettings().dualSrEnabled,"standard base with a high bitrate second pass");
         s.videoSrQuality=0;check(s.activeVideoSettings().dualSrEnabled,"a DLSS SR base runs double SR");
         s.videoSrQuality=kVideoSrFsr;check(s.activeVideoSettings().dualSrEnabled,"an FSR base runs double SR");
@@ -151,7 +152,116 @@ int wmain(int argc,wchar_t** argv){
         check(sd.enableSr&&!sd.dualSr&&sd.srOutputWidth==3840&&sd.workWidth==2560&&sd.workHeight==1440,"high bitrate supersample: SR to 4K, shrink to 1440p");
         EnhancementSettings same;same.sr=true;same.srTarget=SrTarget::Uhd4K;same.videoSrQuality=19;
         check(!describe(same,3840,2160).enableSr,"Video Effects families do not run at the target size");
-        same.videoSrQuality=4;check(describe(same,3840,2160).enableSr,"standard family restores at the target size");
+        same.videoSrQuality=4;check(!describe(same,3840,2160).enableSr,"standard family bypasses 1:1 without Smart SR (#357)");
+        same.smartSr=true;check(describe(same,3840,2160).enableSr,"standard family runs at 1:1 when Smart SR is enabled");
+        same.smartSr=false;same.videoSrQuality=13;check(describe(same,3840,2160).enableSr,"1:1 AI Deblur family runs at the target size");
+    }
+
+    check(previewDeblurFitsBudget(5.0,4.0,33.367,false),
+          "a light UHD30 medium pass can leave real headroom for Ultra");
+    check(!previewDeblurFitsBudget(10.5,8.9,33.367,false),
+          "UHD30 does not attempt Ultra on a measured slow medium pass");
+    check(!previewDeblurFitsBudget(25.0,4.0,33.367,false),
+          "other active effects consume the same Ultra budget");
+    check(!previewDeblurFitsBudget(5.0,4.0,16.667,false),
+          "the same graph needs more headroom at UHD60");
+    check(!previewDeblurFitsBudget(5.0,0.0,33.367,false),
+          "unmeasured deblur does not qualify");
+    check(previewDeblurFitsBudget(20.0,12.0,33.367,true)&&!previewDeblurFitsBudget(35.0,12.0,33.367,true),
+          "active Ultra is judged by its actual completed workload");
+    // UHD Deblur Ultra admission follows the executed pass and each adapter's
+    // timing budget, including intermediate evaluation sizes.
+    {
+        using veyra::pipeline::EnhanceGraphDesc;
+        constexpr uint32_t nvidia = 0x10de, rtx5070 = 0x2f04;
+        constexpr auto ultra = videoSrQualityFor(VideoSrFamily::Deblur, 4);
+        constexpr auto medium = videoSrQualityFor(VideoSrFamily::Deblur, 2);
+        EnhancementSettings s;
+        s.sr = true;
+        s.videoSrQuality = s.dualSrQuality = ultra;
+        s.srTarget = SrTarget::Uhd4K;
+        StageRequest req;
+        req.sr = true;
+        req.width = 3840;
+        req.height = 2160;
+        req.liveSource = true;
+        EnhanceGraphDesc desc;
+        desc.hdrInput = desc.hdrOutput = true;
+        describeStages(req, s, desc);
+
+        const auto protectedCase = [&](uint32_t vendor, uint32_t device, bool budgetVerified = false) {
+            auto effective = s;
+            return applyPreviewDeblurFallback(req, desc, vendor, device, effective, budgetVerified);
+        };
+        check(protectedCase(nvidia, rtx5070), "RTX 5070 UHD HDR live 1:1 Deblur Ultra requires fallback");
+        check(protectedCase(nvidia, rtx5070, true), "RTX 5070 UHD remains protected with budget headroom");
+        for (uint32_t device : {0x2204u, 0x2786u, 0x2b85u, 0u}) {
+            check(protectedCase(nvidia, device), "NVIDIA UHD Ultra waits for a measured budget on each adapter");
+            check(!protectedCase(nvidia, device, true), "verified budget retains UHD Ultra on other NVIDIA adapters");
+        }
+        check(!protectedCase(0x1002, rtx5070) && !protectedCase(0x8086, rtx5070),
+              "the native NVIDIA Ultra guard leaves other vendors alone");
+        auto effective = s;
+        check(applyPreviewDeblurFallback(req, desc, nvidia, rtx5070, effective) &&
+              effective.videoSrQuality == medium && effective.dualSrQuality == ultra,
+              "1:1 fallback changes only the active SR pass");
+        check(!applyPreviewDeblurFallback(req, desc, nvidia, rtx5070, effective),
+              "already safe settings do not request another change");
+        describeStages(req, effective, desc);
+        check(desc.enableSr && desc.finalSrQuality() == medium && desc.hdrWorking(),
+              "reprojection retains native HDR deblur at Medium");
+
+        describeStages(req, s, desc);
+        req.stillImage = true;
+        check(!protectedCase(nvidia, rtx5070), "still pictures keep the user's choice");
+        req.stillImage = false;
+        req.exportJob = true;
+        check(!protectedCase(nvidia, rtx5070), "offline export keeps the user's choice");
+        req.exportJob = false;
+        auto disabled = req;
+        disabled.sr = false;
+        describeStages(disabled, s, desc);
+        check(!protectedCase(nvidia, rtx5070), "disabled SR never changes its saved tier");
+
+        req.width = 1920;
+        req.height = 1080;
+        req.liveSource = false;
+        s.srTarget = SrTarget::Uhd4K;
+        s.srOutput = SrOutput::Qhd;
+        s.dualSrEnabled = true;
+        s.srPrescale = SrPrescale::P720;
+        describeStages(req, s, desc);
+        check(desc.enableSr && !desc.dualSr && desc.srInputWidth == 1920 && desc.srInputHeight == 1080 &&
+              desc.srOutputWidth == 1920 && desc.srOutputHeight == 1080 && desc.workWidth == 1920 &&
+              !protectedCase(nvidia, rtx5070), "old 4K Deblur presets use the actual 1080p source");
+        check(s.srTarget == SrTarget::Uhd4K && s.srOutput == SrOutput::Qhd && s.dualSrEnabled,
+              "the native graph keeps saved preferences for other SR algorithms");
+
+        req.exportJob = true;
+        describeStages(req, s, desc);
+        check(desc.enableSr && !desc.dualSr && desc.srInputWidth == 1920 && desc.srOutputWidth == 1920 &&
+              desc.workWidth == 3840 && !protectedCase(nvidia, rtx5070),
+              "export evaluates Deblur in 1080p before resizing to the selected 4K output");
+        req.exportJob = false;
+        req.width = 3840;
+        req.height = 2160;
+        req.liveSource = true;
+        s.srTarget = SrTarget::Qhd;
+        describeStages(req, s, desc);
+        check(desc.enableSr && !desc.dualSr && desc.workWidth == 3840 && protectedCase(nvidia, rtx5070),
+              "a 1440p preference does not bypass the native UHD capture guard");
+
+        req.width = 1920;
+        req.height = 1080;
+        req.liveSource = false;
+        s.videoSrQuality = 2;
+        s.srTarget = SrTarget::Uhd4K;
+        describeStages(req, s, desc);
+        check(desc.enableSr && !desc.dualSr && desc.srInputWidth == 1920 && desc.srOutputWidth == 3840 &&
+              !protectedCase(nvidia, rtx5070), "old secondary Deblur keeps the valid primary upscaling pass");
+        s.dualSrQuality = 3;
+        describeStages(req, s, desc);
+        check(desc.enableSr && desc.dualSr, "switching to an upscaling family reuses the saved dual SR choices");
     }
 
     EnhancementSettings vsr;vsr.sr=true;vsr.videoSrQuality=23;vsr.srTarget=SrTarget::Qhd;
@@ -162,6 +272,187 @@ int wmain(int argc,wchar_t** argv){
     dlssSecond.dlssSrModel=1;dlssSecond.srPrescale=SrPrescale::P1080;
     EnhancementSettings fsrSecond;fsrSecond.sr=true;fsrSecond.videoSrQuality=0;fsrSecond.dualSrEnabled=true;fsrSecond.dualSrQuality=kVideoSrFsr;
     fsrSecond.srPrescale=SrPrescale::P900;fsrSecond.srTarget=SrTarget::Uhd8K;
+
+    // The file, library and session keep their downgrade counterparts when
+    // either pass selects XeSS. A live source never creates the SDK context.
+    {
+        EnhancementSettings xess;xess.sr=true;xess.videoSrQuality=kVideoSrXess;
+        xess.srTarget=SrTarget::Uhd4K;
+        StageRequest request;request.sr=true;request.width=1280;request.height=720;request.nvidiaAdapter=false;
+        veyra::pipeline::EnhanceGraphDesc desc;
+        check(describeStages(request,xess,desc).srApplied&&desc.enableSr,"XeSS runs on a non-NVIDIA video adapter");
+        request.liveSource=true;
+        check(!describeStages(request,xess,desc).srApplied&&!desc.enableSr&&desc.fixedExecutionPlanError.empty(),
+            "live playback retains its source extent when the preset uses XeSS");
+        request.liveSource=false;request.stillImage=true;
+        check(!describeStages(request,xess,desc).srApplied&&!desc.enableSr&&desc.fixedExecutionPlanError.empty(),
+            "a still image leaves the XeSS preset inactive");
+        auto dual=xess;dual.videoSrQuality=kVideoSrNis;dual.dualSrQuality=kVideoSrXess;dual.dualSrEnabled=true;
+        dual.srPrescale=SrPrescale::P1080;
+        request.stillImage=false;
+        check(describeStages(request,dual,desc).dualSrApplied&&desc.enableSr,"XeSS can run as the second video pass");
+        request.liveSource=true;
+        check(!describeStages(request,dual,desc).dualSrApplied&&desc.enableSr&&desc.videoSrQuality==kVideoSrNis,
+            "the other live SR pass remains active when the second pass is XeSS");
+
+        const auto flatPath=root/L"xess.txt";
+        PresetStore flat(flatPath);
+        check(flat.put(L"older",EnhancementSettings{}),"save a pre-XeSS flat preset");
+        const auto flatOld=files(flatPath);
+        check(flat.put(L"XeSS",xess)&&flat.put(L"XeSS second",dual)&&
+            kept(flatOld,files(flatPath))&&bytes(sidecar(flatPath,L".xess-sr")).starts_with("VEYRA_PRESETS 40\n"),
+            "XeSS flat presets are isolated in v40");
+        PresetStore flatReader(flatPath);
+        check(flatReader.load()&&flatReader.entries().size()==3&&flatReader.entries()[1].settings==xess&&
+            flatReader.entries()[2].settings==dual,"XeSS flat presets round trip both passes");
+
+        const auto sessionPath=root/L"xess.session";
+        ChainSessionStore sessionWriter(sessionPath);
+        auto oldSession=std::make_unique<ChainSession>(ChainSession::initial({}));
+        check(sessionWriter.save(*oldSession),"save a pre-XeSS session");
+        const auto sessionOld=files(sessionPath);
+        auto xessSession=std::make_unique<ChainSession>(ChainSession::initial(xess));
+        check(xessSession->select(ChainMode::Node),"initialize the XeSS node mode");
+        auto editor=std::make_shared<NodeEditorDocument>();
+        editor->nodes=xessSession->configurations[1].chain;editor->globals=ChainGlobalSettings::capture(dual);
+        check(editor->layout.initialize(editor->nodes).accepted,"initialize the XeSS editor document");
+        xessSession->configurations[1].editor=editor;
+        check(sessionWriter.save(*xessSession)&&kept(sessionOld,files(sessionPath))&&
+            bytes(sidecar(sessionPath,L".xess-sr")).starts_with("VEYRA_CHAIN_SESSION 22\n"),
+            "XeSS mode state and editor use their own session schema");
+        ChainSessionStore sessionReader(sessionPath);
+        auto restored=std::make_unique<ChainSession>();
+        check(sessionReader.load(*restored)&&*restored==*xessSession,"XeSS session restores list and editor values");
+
+        const auto libraryPath=root/L"xess.library";
+        PresetLibrary library(libraryPath);library.setIncludeBuiltins(false);
+        auto entry=std::make_unique<PresetEntry>();entry->name=L"older";entry->chain=toChain(EnhancementSettings{});
+        check(library.put(*entry),"save a pre-XeSS library");
+        const auto libraryOld=files(libraryPath);
+        entry->name=L"XeSS";entry->chain=toChain(xess);entry->globals=ChainGlobalSettings::capture(xess);
+        auto draft=std::make_unique<PresetEntry>();draft->name=L"XeSS editor";draft->kind=ChainMode::Node;
+        draft->nodeConfiguration=xessSession->configurations[1];draft->chain=draft->nodeConfiguration->chain;
+        check(library.put(*entry)&&library.put(*draft)&&kept(libraryOld,files(libraryPath))&&
+            bytes(sidecar(libraryPath,L".xess-sr")).starts_with("VEYRA_PRESET_LIBRARY 27\n"),
+            "XeSS library entries are isolated from the older library");
+        PresetLibrary libraryReader(libraryPath);libraryReader.setIncludeBuiltins(false);
+        check(libraryReader.load()&&libraryReader.entries().size()==3&&
+            libraryReader.entries()[1]==*entry&&libraryReader.entries()[2]==*draft,
+            "XeSS library restores list and editor entries");
+        const auto exported=root/L"xess.vpreset";
+        check(library.exportEntry(2,exported)&&bytes(exported).starts_with("VEYRA_PRESET_LIBRARY 27\n"),
+            "standalone XeSS export declares its version");
+        PresetLibrary imported(root/L"xess-imported.library");imported.setIncludeBuiltins(false);
+        std::wstring importedName;
+        check(imported.importFile(exported,importedName)&&imported.entries().size()==1&&
+            imported.entries()[0]==*draft,"standalone XeSS import restores the editor preset");
+    }
+
+    {
+        EnhancementSettings defaults;defaults.sr=true;defaults.videoSrQuality=kVideoSrFsr;
+        auto sharp=defaults;sharp.fsrSrSharpness=60;
+        check(defaults.fsrSrSharpness==0&&!requiresGraphRebuild(defaults,sharp)&&
+            !defaults.sameActiveVideoParameters(sharp),"RCAS is off by default and changes only a live SR parameter");
+        const auto graph=describe(sharp,1280,720);
+        check(graph.enableSr&&graph.fsrSrSharpness>0.59f&&graph.fsrSrSharpness<0.61f,"graph forwards the FSR sharpening percentage");
+        auto invalid=sharp;invalid.fsrSrSharpness=101;
+        check(!invalid.validate().empty(),"FSR sharpening is limited to 0 to 100 percent");
+        auto inactive=sharp;inactive.videoSrQuality=kVideoSrNis;
+        check(inactive.activeVideoSettings().fsrSrSharpness==0,"inactive RCAS does not change the other SR path");
+
+        const auto flatPath=root/L"rcas.txt";
+        PresetStore flat(flatPath);
+        check(flat.put(L"neutral",defaults),"save the original-format neutral FSR preset");
+        const auto flatOld=files(flatPath);
+        check(flat.put(L"sharp",sharp)&&kept(flatOld,files(flatPath))&&
+            bytes(sidecar(flatPath,L".fsr-rcas")).starts_with("VEYRA_PRESETS 41\n"),"RCAS flat presets have their own version and file");
+        PresetStore flatReader(flatPath);
+        check(flatReader.load()&&flatReader.entries().size()==2&&flatReader.entries()[0].settings.fsrSrSharpness==0&&
+            flatReader.entries()[1].settings.fsrSrSharpness==60,"flat preset retains RCAS on and off values");
+
+        const auto path=root/L"rcas.library";
+        PresetLibrary library(path);library.setIncludeBuiltins(false);
+        auto entry=std::make_unique<PresetEntry>();
+        entry->name=L"neutral";entry->chain=toChain(defaults);entry->globals=ChainGlobalSettings::capture(defaults);
+        check(library.put(*entry),"default RCAS uses the existing library format");
+        const auto libraryOld=files(path);
+        entry->name=L"sharp";entry->globals=ChainGlobalSettings::capture(sharp);
+        check(library.put(*entry)&&kept(libraryOld,files(path))&&
+            bytes(sidecar(path,L".fsr-rcas")).starts_with("VEYRA_PRESET_LIBRARY 28\n"),"RCAS library preserves the older file");
+        const auto exported=root/L"sharp.vpreset";
+        check(library.exportEntry(1,exported)&&bytes(exported).starts_with("VEYRA_PRESET_LIBRARY 28\n"),"standalone RCAS export is versioned");
+        PresetLibrary imported(root/L"rcas-imported.library");imported.setIncludeBuiltins(false);
+        std::wstring importedName;
+        check(imported.importFile(exported,importedName)&&imported.entries().size()==1&&
+            imported.entries()[0]==*entry,"standalone RCAS restores its stored value");
+
+        const auto sessionPath=root/L"rcas.session";
+        ChainSessionStore writer(sessionPath);
+        auto session=std::make_unique<ChainSession>(ChainSession::initial(defaults));
+        check(session->select(ChainMode::Node)&&writer.save(*session),"save the neutral list and node session");
+        const auto sessionOld=files(sessionPath);
+        session->configurations[0].fsrSrSharpness=60;
+        auto editor=std::make_shared<NodeEditorDocument>();editor->nodes=session->configurations[1].chain;
+        editor->globals=ChainGlobalSettings::capture(sharp);
+        editor->globals->fsrSrSharpness=35;
+        check(editor->layout.initialize(editor->nodes).accepted,"initialize the RCAS node editor");
+        session->configurations[1].editor=editor;
+        check(writer.save(*session)&&kept(sessionOld,files(sessionPath))&&
+            bytes(sidecar(sessionPath,L".fsr-rcas")).starts_with("VEYRA_CHAIN_SESSION 23\n"),"RCAS session preserves the earlier file");
+        ChainSessionStore reader(sessionPath);
+        auto restored=std::make_unique<ChainSession>();
+        check(reader.load(*restored)&&*restored==*session,"RCAS persists for both list and node editor sessions");
+    }
+
+    {
+        EnhancementSettings xess;
+        xess.sr=true;xess.videoSrQuality=kVideoSrXess;xess.dualSrEnabled=true;
+        xess.dualSrQuality=kVideoSrFsr;xess.srPrescale=SrPrescale::P720;
+        auto both=xess;both.fsrSrSharpness=55;
+        const auto graph=describe(both,1280,720);
+        check(graph.dualSr&&graph.videoSrQuality==kVideoSrXess&&graph.dualSrQuality==kVideoSrFsr&&
+            graph.fsrSrSharpness>0.54f&&graph.fsrSrSharpness<0.56f,"XeSS to FSR preserves both stage parameters");
+
+        const auto flatPath=root/L"combined.txt";
+        PresetStore flat(flatPath);
+        check(flat.put(L"neutral",EnhancementSettings{})&&flat.put(L"XeSS",xess),"flat presets can first select XeSS");
+        const auto flatOld=files(flatPath);
+        check(flat.put(L"both",both)&&kept(flatOld,files(flatPath))&&
+            bytes(sidecar(flatPath,L".fsr-rcas")).starts_with("VEYRA_PRESETS 41\n"),"combined flat presets preserve the v40 file");
+        PresetStore flatReader(flatPath);
+        check(flatReader.load()&&flatReader.entries().size()==3&&flatReader.entries().back().settings==both,
+            "combined flat preset restores XeSS plus RCAS");
+
+        const auto libraryPath=root/L"combined.library";
+        PresetLibrary library(libraryPath);library.setIncludeBuiltins(false);
+        auto entry=std::make_unique<PresetEntry>();entry->name=L"XeSS";entry->chain=toChain(xess);
+        entry->globals=ChainGlobalSettings::capture(xess);
+        check(library.put(*entry),"write XeSS library before adding RCAS");
+        const auto libraryOld=files(libraryPath);
+        entry->name=L"both";entry->globals=ChainGlobalSettings::capture(both);
+        check(library.put(*entry)&&kept(libraryOld,files(libraryPath))&&
+            bytes(sidecar(libraryPath,L".fsr-rcas")).starts_with("VEYRA_PRESET_LIBRARY 28\n"),"combined library keeps its v27 counterpart");
+        PresetLibrary libraryReader(libraryPath);libraryReader.setIncludeBuiltins(false);
+        check(libraryReader.load()&&libraryReader.entries().size()==2&&libraryReader.entries().back()==*entry,
+            "combined library reloads the XeSS to FSR preset");
+
+        const auto sessionPath=root/L"combined.session";
+        ChainSessionStore writer(sessionPath);
+        auto session=std::make_unique<ChainSession>(ChainSession::initial(xess));
+        check(writer.save(*session),"write the XeSS session before adding RCAS");
+        const auto sessionOld=files(sessionPath);
+        session->configurations[0].fsrSrSharpness=55;
+        check(writer.save(*session)&&kept(sessionOld,files(sessionPath))&&
+            bytes(sidecar(sessionPath,L".fsr-rcas")).starts_with("VEYRA_CHAIN_SESSION 23\n"),"combined session preserves v22 and stores both controls");
+        ChainSessionStore reader(sessionPath);
+        auto restored=std::make_unique<ChainSession>();
+        check(reader.load(*restored)&&*restored==*session,"combined session restores both settings");
+        session->configurations[0].fsrSrSharpness=0;
+        session->configurations[0].srTarget=SrTarget::Qhd;
+        check(writer.save(*session)&&kept(sessionOld,files(sessionPath)),"turning RCAS off preserves the older XeSS session");
+        ChainSessionStore afterOff(sessionPath);
+        check(afterOff.load(*restored)&&*restored==*session,"restarting after RCAS off restores the newest XeSS settings");
+    }
 
     // Settings presets: v35 only when a Video Effects value is stored.
     {

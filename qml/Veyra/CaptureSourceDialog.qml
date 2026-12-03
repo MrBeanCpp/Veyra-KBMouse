@@ -26,14 +26,11 @@ DialogLayer {
         if (label !== qsTr("连接并开始")) { dialogHost.close(); return }
         if (veyra.startCaptureSession()) dialogHost.close()
     }
-    Connections {
-        target: dialogHost
-        function onDialogChanged() {
-            if (dialogHost.dialog !== "capture" || dialogHost.ps5InputParent === "capture" || captureDialog.onboardingActive) return
-            veyra.refreshCaptureDevices()
-            // The PS5 手柄控制 host list is the PS5 dialog's saved pairings.
-            if (veyra.ps5Control.available === true) veyra.ps5Load()
-        }
+    onOpened: {
+        if (captureDialog.onboardingActive || dialogHost.ps5InputParent === "capture") return
+        veyra.refreshCaptureDevices()
+        // The PS5 手柄控制 host list is the PS5 dialog's saved pairings.
+        if (veyra.ps5Control.available === true) veyra.ps5Load()
     }
     function onboardingTarget(key) {
         const rows = {
@@ -49,47 +46,64 @@ DialogLayer {
     function labelOf(list, id, fallback) { const f = list.find(x => String(x.id) === String(id)); return f ? f.label : fallback }
     readonly property bool live: veyra.captureSignalLevel !== "idle"
     readonly property var pc: veyra.ps5Control
-    readonly property bool pcOn: pc.available === true && pc.enabled === true
-    readonly property string pcTag: {
-        switch (pc.state) {
-        case "starting": return qsTr("连接中")
+    readonly property var xc: veyra.xboxControl ?? ({})
+    readonly property bool xboxControllerSelected: xc.available === true && (
+        xc.state === "connected" || pc.available !== true || (xc.enabled === true && pc.enabled !== true))
+    readonly property var controller: xboxControllerSelected ? xc : pc
+    readonly property string controllerStatus: {
+        switch (controller.state) {
         case "connected": return qsTr("已连接")
-        case "recovering": return qsTr("重连中")
+        case "starting": return qsTr("连接中")
+        case "recovering": case "retry": return qsTr("重连中")
         case "pin": return qsTr("需要 PIN")
-        case "failed": return qsTr("已停止")
+        case "failed": return qsTr("连接失败")
         case "nopair": return qsTr("未配对")
-        default: return qsTr("未连接")
-        }
-    }
-    readonly property string pcStatus: {
-        switch (pc.state) {
-        case "starting": return qsTr("正在连接 PS5…")
-        case "connected": return pc.keepaliveFps >= 0 ? qsTr("PS5 手柄控制已连接 · 保活画面 %1 fps（收到即丢弃）").arg(pc.keepaliveFps) : qsTr("PS5 手柄控制已连接")
-        case "pin": return qsTr("PS5 要求输入登录 PIN")
-        case "recovering": case "failed": case "nopair": return pc.message || ""
-        default: return qsTr("采集卡连上后自动连接 PS5")
+        case "signin": return qsTr("请先登录 Xbox 账号。")
+        case "host": return qsTr("请选择 Xbox 主机。")
+        case "full": case "ps5": return qsTr("主机被占用")
+        default: return controller.enabled ? qsTr("待连接") : qsTr("未开启")
         }
     }
 
-    VButton {
-        objectName: "capture-guide-open"
+    RowLayout {
         Layout.alignment: Qt.AlignLeft
         Layout.bottomMargin: 4
-        text: qsTr("如何选择采集格式？")
-        onClicked: captureDialog.guideRequested()
+        spacing: 8
+        VButton {
+            objectName: "capture-auto-adapt-open"
+            primary: !autoAdapt.open
+            iconName: "sparkles"
+            text: qsTr("一键适配")
+            enabled: !captureDialog.onboardingActive
+            onClicked: autoAdapt.open = !autoAdapt.open
+        }
+        VButton {
+            objectName: "capture-guide-open"
+            text: qsTr("如何选择采集格式？")
+            onClicked: captureDialog.guideRequested()
+        }
+    }
+    CaptureAutoAdaptPanel {
+        id: autoAdapt
+        Layout.bottomMargin: 4
+    }
+    Connections {
+        target: dialogHost
+        function onDialogChanged() { if (dialogHost.dialog !== "capture") autoAdapt.open = false }
     }
 
-    // dialogs.js .cap-prev: the picture and a signal line under it. The
-    // picture is the session's own poster still when the engine made one;
-    // there is no periodic frame grab here, because that would sit on the
-    // live capture path. The status line is live.
+    // dialogs.js .cap-prev: compact single-row status bar when idle so device,
+    // resolution, frame-rate, pixel-format and audio pickers stay above the fold;
+    // expands to the poster frame once connected or a preview still is ready.
     Rectangle {
+        id: capturePreviewCard
         objectName: "capture-preview"
+        readonly property bool showPoster: captureDialog.live || capturePoster.status === Image.Ready
         Layout.fillWidth: true
         Layout.topMargin: 4
-        implicitHeight: 180 + 34
+        implicitHeight: showPoster ? (180 + 34) : 38
         radius: 10
-        color: Theme.videoBlack
+        color: showPoster ? Theme.videoBlack : Theme.card2
         border.width: 1
         border.color: Theme.stroke
         clip: true
@@ -107,7 +121,7 @@ DialogLayer {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 90 - height / 2
             spacing: 8
-            visible: !capturePoster.visible
+            visible: capturePreviewCard.showPoster && !capturePoster.visible
             VIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "video"; size: 22; color: Theme.t3 }
             Text {
                 text: captureDialog.live ? qsTr("画面在主窗口播放") : qsTr("连接后在主窗口显示画面")
@@ -117,14 +131,19 @@ DialogLayer {
             }
         }
         RowLayout {
-            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-            height: 34
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: capturePreviewCard.showPoster ? 34 : parent.height
             anchors.leftMargin: 10; anchors.rightMargin: 10
             spacing: 8
             VTag {
                 objectName: "capture-signal"
-                text: veyra.captureSignalText
-                kind: veyra.captureSignalLevel === "ok" ? "ok" : veyra.captureSignalLevel === "warn" ? "warn" : ""
+                text: captureDialog.live ? veyra.captureSignalText
+                      : veyra.captureQueryTimedOut ? qsTr("设备查询超时")
+                      : veyra.captureDeviceId.length > 0 ? qsTr("待连接")
+                      : veyra.captureSignalText
+                kind: veyra.captureSignalLevel === "ok" ? "ok"
+                      : veyra.captureSignalLevel === "warn" || veyra.captureQueryTimedOut ? "warn" : ""
             }
             Text {
                 Layout.fillWidth: true
@@ -140,12 +159,49 @@ DialogLayer {
         }
     }
 
+    DialogGroup {
+        objectName: "controller-panel-capture-summary"
+        visible: (captureDialog.pc.available === true || captureDialog.xc.available === true)
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            VIcon { name: "gamepad"; size: 18; color: Theme.accent }
+            Text {
+                text: qsTr("手柄控制")
+                font.family: Theme.fontUi
+                font.pixelSize: Theme.fsBody
+                font.weight: Font.DemiBold
+                color: Theme.t1
+            }
+            VTag {
+                objectName: "controller-panel-capture-status"
+                Layout.fillWidth: true
+                elideText: true
+                text: qsTr("%1 · %2 · %3")
+                    .arg(captureDialog.xboxControllerSelected ? "Xbox" : "PS5")
+                        .arg(qsTr("实体手柄"))
+                    .arg(captureDialog.controllerStatus)
+                kind: captureDialog.controller.state === "connected" ? "ok"
+                    : ["pin", "failed", "nopair", "signin", "host", "full", "ps5"].indexOf(captureDialog.controller.state) >= 0 ? "warn" : ""
+            }
+            ControllerPanelButton {
+                objectName: "controller-panel-capture-entry"
+                text: qsTr("手柄连接")
+                trailingIcon: "chevronRight"
+                onClicked: dialogHost.openControllerConnection(captureDialog.xboxControllerSelected)
+            }
+        }
+        DialogNote { text: qsTr("用键盘鼠标或电脑手柄玩主机，画面仍来自采集卡。") }
+    }
+
     DialogSection { text: qsTr("设备") }
     DialogGroup {
         VRow {
             id: videoDeviceRow
             label: qsTr("视频输入设备")
-            hint: veyra.captureQueryBusy ? qsTr("正在查询…当前播放继续") : (veyra.captureDevices.length === 0 ? qsTr("未检测到采集设备") : "")
+            hint: veyra.captureQueryTimedOut ? veyra.captureStatus
+                  : veyra.captureQueryBusy ? qsTr("正在查询…当前播放继续")
+                  : (veyra.captureDevices.length === 0 ? qsTr("未检测到采集设备") : "")
             RowLayout {
                 spacing: 6
                 VSelect {
@@ -161,23 +217,13 @@ DialogLayer {
                     VButton {
                         objectName: "capture-refresh"
                         anchors.fill: parent
-                        visible: !veyra.captureQueryBusy
+                        visible: !veyra.captureQueryBusy || veyra.captureQueryTimedOut
+                        enabled: !veyra.captureQueryBusy
                         icon: true; ghost: true; iconName: "refresh"; tip: qsTr("刷新设备")
                         onClicked: veyra.refreshCaptureDevices()
                     }
-                    VSpinner { anchors.centerIn: parent; visible: veyra.captureQueryBusy }
+                    VSpinner { anchors.centerIn: parent; visible: veyra.captureQueryBusy && !veyra.captureQueryTimedOut }
                 }
-            }
-        }
-        VRow {
-            objectName: "capture-legacy-entry"
-            label: qsTr("旧版格式选择")
-            hint: qsTr("直接查看完整格式列表，包含被常用帧率筛选隐藏的模式")
-            VButton {
-                objectName: "capture-legacy-open"
-                text: qsTr("打开旧版格式列表")
-                enabled: !veyra.captureQueryBusy && veyra.captureDeviceId.length > 0
-                onClicked: legacyPicker.open()
             }
         }
         VRow {
@@ -237,7 +283,9 @@ DialogLayer {
             id: pixelFormatRow
             label: qsTr("像素格式")
             // Never search veyra.captureFormats here: a card can list 15000+ (logs(18)).
-            hint: veyra.captureFormatCostHint ? qsTr("该格式比低延迟格式多一道处理环节，高分辨率/高帧率下建议优先低延迟格式") : qsTr("只列出当前分辨率和帧率下的像素格式")
+            hint: veyra.captureFormatCostHint
+                ? qsTr("该格式需额外解码转换（延迟更高、更吃 CPU）；建议优先选 NV12（最省带宽）、YUY2（文字更锐利）或 P010（HDR 专用）")
+                : qsTr("推荐 NV12（最省带宽 · 通用）或 YUY2（文字更锐利）；HDR 请选 P010")
             VSelect {
                 objectName: "capture-format"
                 enabled: !veyra.captureQueryBusy && veyra.captureResolutionId.length > 0 && veyra.captureFrameRateId.length > 0
@@ -246,6 +294,17 @@ DialogLayer {
                 value: captureDialog.labelOf(veyra.capturePixelOptions, veyra.capturePixelId, veyra.captureResolutionId.length ? qsTr("请选择像素格式") : qsTr("请先选择分辨率"))
                 options: veyra.capturePixelOptions
                 onPicked: id => veyra.capturePixelId = id
+            }
+        }
+        VRow {
+            objectName: "capture-legacy-entry"
+            label: qsTr("旧版格式选择")
+            hint: qsTr("直接查看完整格式列表，包含被常用帧率筛选隐藏的模式")
+            VButton {
+                objectName: "capture-legacy-open"
+                text: qsTr("打开旧版格式列表")
+                enabled: !veyra.captureQueryBusy && veyra.captureDeviceId.length > 0
+                onClicked: legacyPicker.open()
             }
         }
         VRow {
@@ -457,67 +516,9 @@ DialogLayer {
             lineHeight: 1.3
         }
     }
-    // PS5 手柄控制: the capture card stays the picture and the sound; PS5 Remote
-    // Play only carries the pad (also from a handheld this picture is re-streamed to).
-    DialogSection { visible: captureDialog.pc.available === true; text: qsTr("PS5 手柄控制") }
     DialogGroup {
-        visible: captureDialog.pc.available === true
+        visible: captureDialog.pc.available === true && captureDialog.pc.enabled === true
         VRow {
-            label: qsTr("用远程游玩控制 PS5")
-            hint: qsTr("画面和声音来自采集卡，手柄经 PS5 远程游玩发给主机。把处理后的画面再串流给掌机或别的电脑时，用那边的手柄玩 PS5")
-            VSwitch {
-                objectName: "capture-ps5-control"
-                checked: captureDialog.pcOn
-                onToggled: checked => veyra.ps5ControlSet("enabled", checked)
-            }
-        }
-        VRow {
-            visible: captureDialog.pcOn
-            label: qsTr("PS5 主机")
-            hint: veyra.ps5Profiles.length === 0 ? qsTr("还没有配对的 PS5，先在「PS5 串流」里配对一次") : qsTr("和「PS5 串流」共用配对")
-            RowLayout {
-                spacing: 6
-                VSelect {
-                    objectName: "capture-ps5-host"
-                    visible: veyra.ps5Profiles.length > 0
-                    implicitWidth: 170
-                    value: { const p = veyra.ps5Profiles.find(x => x.id === veyra.ps5.profile); return p ? p.label : qsTr("请选择") }
-                    options: veyra.ps5Profiles
-                    onPicked: id => veyra.ps5SelectProfile(id)
-                }
-                VTag {
-                    objectName: "capture-ps5-state"
-                    Layout.alignment: Qt.AlignVCenter
-                    text: captureDialog.pcTag
-                    kind: captureDialog.pc.state === "connected" ? "ok"
-                        : captureDialog.pc.state === "failed" || captureDialog.pc.state === "nopair" || captureDialog.pc.state === "pin" ? "warn" : ""
-                }
-                VButton {
-                    objectName: "capture-ps5-restart"
-                    visible: captureDialog.pc.state === "failed"
-                    text: qsTr("重连"); ghost: true
-                    onClicked: veyra.ps5ControlRestart()
-                }
-                VButton {
-                    objectName: "capture-ps5-pair"
-                    text: veyra.ps5Profiles.length === 0 ? qsTr("去配对") : qsTr("配对…")
-                    ghost: true
-                    onClicked: dialogHost.open("ps5")
-                }
-            }
-        }
-        VRow {
-            visible: captureDialog.pcOn && captureDialog.pc.state === "pin"
-            label: qsTr("登录 PIN")
-            hint: qsTr("PS5 提示时填写，不是 8 位配对码")
-            RowLayout {
-                spacing: 6
-                DialogTextField { id: controlPin; objectName: "capture-ps5-pin"; implicitWidth: 120 }
-                VButton { text: qsTr("提交"); ghost: true; onClicked: { veyra.ps5SendLoginPin(controlPin.text); controlPin.text = "" } }
-            }
-        }
-        VRow {
-            visible: captureDialog.pcOn
             label: qsTr("GTA6 键鼠模拟手柄（实验）")
             hint: qsTr("适配 GTA VI「经典 2/3」键位。PS5 手柄控制连接后点击画面接管，F1 查看键位，F10 释放。")
             hintBelow: true
@@ -535,38 +536,6 @@ DialogLayer {
                 }
             }
         }
-        VRow {
-            visible: captureDialog.pcOn
-            label: qsTr("后台也转发手柄")
-            hint: qsTr("再串流时建议打开：Veyra 不在前台也继续转发。打开后在这台电脑上用别的程序时，手柄也会操作 PS5")
-            VSwitch {
-                objectName: "capture-ps5-background"
-                checked: captureDialog.pc.background === true
-                onToggled: checked => veyra.ps5ControlSet("background", checked)
-            }
-        }
-        VRow {
-            visible: captureDialog.pcOn
-            label: qsTr("手柄")
-            hint: qsTr("谁按键就用谁：本机手柄、串流软件建的虚拟手柄都可以")
-            Text {
-                objectName: "capture-ps5-pad"
-                text: (captureDialog.pc.pad || "").length > 0
-                      ? captureDialog.pc.pad + " · " + (captureDialog.pc.gyro === true ? qsTr("有陀螺仪") : qsTr("无陀螺仪"))
-                      : captureDialog.pc.state === "off" || captureDialog.pc.state === "nopair" ? "—" : qsTr("未检测到手柄")
-                color: Theme.t1
-                font.family: Theme.fontUi
-                font.pixelSize: Theme.fsSmall
-                elide: Text.ElideRight
-                width: Math.min(implicitWidth, 260)
-            }
-        }
-    }
-    DialogNote {
-        objectName: "capture-ps5-note"
-        visible: captureDialog.pcOn
-        text: (captureDialog.pcStatus.length > 0 ? captureDialog.pcStatus + "\n" : "")
-              + qsTr("PS5 仍会发一路 720p 30fps、约 5 Mbps 的保活画面，本机收到即丢弃；PS5 同一时间只允许一个远程游玩连接。再串流时记得选择上面的「音频输入」。")
     }
     DialogSection { text: qsTr("格式与画面") }
     DialogGroup {
@@ -574,7 +543,7 @@ DialogLayer {
             id: inputColorRow
             visible: veyra.captureMjpegSelected !== true
             label: qsTr("输入色彩（SDR / HDR）")
-            hint: qsTr("不确定就选「自动」。采集 HDR：采集格式选 P010，这里选「HDR · PQ」（游戏机、显卡的 HDR10 都是 PQ）。「HDR · HLG」用于广播信号。「SDR · 709」是普通画面。变更需重连")
+            hint: qsTr("不确定就选「自动」。HDR10 选「HDR · PQ」，可使用采集卡驱动提供的 P010、Y210 或 P210。「HDR · HLG」用于广播信号。「SDR · 709」用于普通画面。修改后需重新连接。")
             VSeg {
                 objectName: "capture-color-space"
                 options: [{ id: "0", label: qsTr("自动") }, { id: "1", label: "HDR · PQ" }, { id: "2", label: "HDR · HLG" }, { id: "3", label: "SDR · 709" }]
@@ -625,5 +594,5 @@ DialogLayer {
             }
         }
     }
-    DialogNote { visible: veyra.captureStatus.length > 0; text: veyra.captureStatus }
+    DialogNote { visible: veyra.captureStatus.length > 0 && !veyra.captureQueryTimedOut; text: veyra.captureStatus }
 }

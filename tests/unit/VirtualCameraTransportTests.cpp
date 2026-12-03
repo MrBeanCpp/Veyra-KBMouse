@@ -1,10 +1,13 @@
 #include <windows.h>
 #include "shared-memory-queue.h"
 #include "tiny-nv12-scale.h"
+#include "CameraRegistration.h"
+#include "virtualcam-guid.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <thread>
 #include <vector>
@@ -114,7 +117,70 @@ static void crash(const wchar_t* exe){
     video_queue_close(reader);CloseHandle(process.hThread);CloseHandle(process.hProcess);CloseHandle(ready);CloseHandle(opened);
     auto* next=video_queue_create(640,480,166667);CHECK(next);video_queue_close(next);
 }
+// Another process maps the header writable (consumer slots): it must not be able
+// to resize what an already-open reader or the producer copies.
+static void hostile(const std::wstring& token){
+    constexpr unsigned w=1280,h=720;
+    auto* writer=video_queue_create(w,h,166667);CHECK(writer);
+    auto* reader=video_queue_open();CHECK(reader);
+    const std::wstring name=L"Local\\VeyraVirtualCameraVideoV2-"+token;
+    HANDLE mapping=OpenFileMappingW(FILE_MAP_READ|FILE_MAP_WRITE,FALSE,name.c_str());CHECK(mapping);
+    auto* raw=static_cast<uint8_t*>(MapViewOfFile(mapping,FILE_MAP_READ|FILE_MAP_WRITE,0,0,0));CHECK(raw);
+    auto* cx=reinterpret_cast<volatile uint32_t*>(raw+40);auto* cy=reinterpret_cast<volatile uint32_t*>(raw+44);
+    CHECK(*cx==w&&*cy==h);
+    std::vector<uint8_t> pixels(size_t(w)*h*3/2,77);uint8_t* data[]={pixels.data(),pixels.data()+size_t(w)*h};uint32_t pitch[]={w,w};
+    constexpr size_t guard=256;
+    const std::pair<uint32_t,uint32_t> forgedSizes[]={{640,480},{65536,4096},{0xffffffffu,0xffffffffu}};
+    for(const auto& bad:forgedSizes){
+        *cx=bad.first;*cy=bad.second;
+        uint32_t qw=0,qh=0;uint64_t interval=0;video_queue_get_info(reader,&qw,&qh,&interval);
+        CHECK(qw==w&&qh==h&&interval==166667);
+        CHECK(video_queue_write(writer,data,pitch,7));
+        std::vector<uint8_t> small(size_t(640)*480*3/2+guard,0xab);nv12_scale_t forged;nv12_scale_init(&forged,TARGET_FORMAT_NV12,640,480,640,480);
+        uint64_t ts=0;CHECK(!video_queue_read(reader,&forged,small.data(),&ts));
+        CHECK(std::all_of(small.begin(),small.end(),[](uint8_t b){return b==0xab;}));
+        std::vector<uint8_t> full(pixels.size()+guard,0xab);nv12_scale_t scale;nv12_scale_init(&scale,TARGET_FORMAT_NV12,w,h,w,h);
+        CHECK(video_queue_read(reader,&scale,full.data(),&ts));CHECK(ts==7);
+        CHECK(std::equal(pixels.begin(),pixels.end(),full.begin()));
+        CHECK(std::all_of(full.begin()+pixels.size(),full.end(),[](uint8_t b){return b==0xab;}));
+        std::vector<uint8_t> scaled(size_t(640)*480*3/2+guard,0xab);nv12_scale_t down;nv12_scale_init(&down,TARGET_FORMAT_NV12,640,480,w,h);
+        CHECK(video_queue_read(reader,&down,scaled.data(),&ts));
+        CHECK(std::all_of(scaled.end()-guard,scaled.end(),[](uint8_t b){return b==0xab;}));
+        auto* late=video_queue_open();
+        if(bad.first>8192){CHECK(!late);}else{
+            CHECK(late);uint32_t lw=0,lh=0;video_queue_get_info(late,&lw,&lh,&interval);CHECK(lw==bad.first&&lh==bad.second);video_queue_close(late);}
+    }
+    *cx=w;*cy=h;UnmapViewOfFile(raw);CloseHandle(mapping);
+    video_queue_close(reader);video_queue_close(writer);
+    std::printf("hostile header resize refused\n");
+}
+static int registration(const std::filesystem::path& path){
+    CHECK(path.is_absolute()&&!std::filesystem::exists(path));
+    HKEY hive=nullptr;
+    CHECK(RegLoadAppKeyW(path.c_str(),&hive,KEY_ALL_ACCESS,REG_PROCESS_APPKEY,0)==ERROR_SUCCESS);
+    const auto entry=std::wstring(L"Software\\Classes\\CLSID\\{860BB310-5D01-11D0-BD3B-00A0C911CE86}\\Instance\\")+VeyraCameraClsid;
+    for(bool x86:{false,true}){
+        using veyra::virtualcam::registeredDeviceEntry;
+        CHECK(!registeredDeviceEntry(hive,x86));
+        const REGSAM view=x86?KEY_WOW64_32KEY:KEY_WOW64_64KEY;
+        HKEY key=nullptr;
+        CHECK(RegCreateKeyExW(hive,entry.c_str(),0,nullptr,0,KEY_WRITE|view,nullptr,&key,nullptr)==ERROR_SUCCESS);
+        const auto value=reinterpret_cast<const BYTE*>(VeyraCameraClsid);
+        CHECK(RegSetValueExW(key,L"CLSID",0,REG_BINARY,value,sizeof(VeyraCameraClsid))==ERROR_SUCCESS);
+        CHECK(!registeredDeviceEntry(hive,x86));
+        CHECK(RegSetValueExW(key,L"CLSID",0,REG_SZ,value,sizeof(VeyraCameraClsid))==ERROR_SUCCESS);
+        CHECK(registeredDeviceEntry(hive,x86));
+        CHECK(RegDeleteValueW(key,L"CLSID")==ERROR_SUCCESS);
+        RegCloseKey(key);
+        CHECK(!registeredDeviceEntry(hive,x86));
+    }
+    RegCloseKey(hive);
+    std::printf("PASS registration checks=%u bits=%zu\n",checks,sizeof(void*)*8);
+    return 0;
+}
+
 int wmain(int argc,wchar_t** argv){
+    if(argc==3&&std::wstring_view(argv[1])==L"--registration")return registration(argv[2]);
     if(argc==4&&std::wstring(argv[1])==L"--crash"){
         auto* writer=video_queue_create(640,480,166667);if(!writer)return 2;
         std::vector<uint8_t> pixels(640*480*3/2,90);uint8_t* planes[]={pixels.data(),pixels.data()+640*480};uint32_t pitch[]={640,640};
@@ -127,5 +193,5 @@ int wmain(int argc,wchar_t** argv){
     SetEnvironmentVariableW(L"VEYRA_TEST_VIRTUALCAM_NAMESPACE",token.c_str());
     CHECK(!video_queue_create(0,0,166667));CHECK(!video_queue_create(3,4,166667));
     CHECK(!video_queue_create(0xffffffff,0xffffffff,166667));CHECK(!video_queue_create(8192,8192,166667));
-    padded();readers();ordered();crash(argv[0]);std::printf("PASS checks=%u bits=%zu\n",checks,sizeof(void*)*8);return 0;
+    padded();readers();ordered();hostile(token);crash(argv[0]);std::printf("PASS checks=%u bits=%zu\n",checks,sizeof(void*)*8);return 0;
 }

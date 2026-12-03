@@ -19,7 +19,7 @@ public:
         uint32_t hdrMode=0;              // 0 SDR, 1 scRGB (linear BT.709), 2 HDR10 (PQ BT.2020)
         float ditherStep=0;              // graph output dither step (RgbToNv12 reserved.y)
         bool generated=false;
-        uint32_t nativeWidth=0,nativeHeight=0; // Source extent, independent of real-time internal resolution.
+        uint32_t preferredWidth=0,preferredHeight=0; // Canvas hint for the virtual camera.
         bool highQuality=false;
     };
     virtual ~PresentCapture()=default;
@@ -30,6 +30,8 @@ public:
     virtual void submitted(ID3D12Fence* fence,uint64_t value)=0;
     // The list was not submitted (failed present); nothing will execute.
     virtual void discarded()=0;
+    // Timestamp of a successful Present call, or zero on failure.
+    virtual void presented(int64_t) {}
 };
 
 // The presenter has one capture; a recording and the instant replay buffer
@@ -46,6 +48,7 @@ public:
     // Each one acts only on what it recorded itself.
     void submitted(ID3D12Fence* fence,uint64_t value) override {first_.submitted(fence,value);second_.submitted(fence,value);}
     void discarded() override {first_.discarded();second_.discarded();}
+    void presented(int64_t timestamp) override {first_.presented(timestamp);second_.presented(timestamp);}
 private:
     PresentCapture& first_;
     PresentCapture& second_;

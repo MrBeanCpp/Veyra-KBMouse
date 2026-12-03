@@ -1,5 +1,6 @@
 #pragma once
 #include "veyra/engine/EffectChain.h"
+#include <atomic>
 #include <optional>
 #include "veyra/engine/BackendRecovery.h"
 #include "veyra/pipeline/ColorGradeTables.h"
@@ -7,9 +8,11 @@
 #include "veyra/pipeline/AntiAliasPass.h"
 #include "veyra/pipeline/BeautyPass.h"
 #include "veyra/pipeline/HudLock.h"
+#include "veyra/pipeline/SubtitleHold.h"
 #include "veyra/beauty/FaceTracker.h"
 #include "veyra/pipeline/NrInstance.h"
 #include "veyra/pipeline/ResolutionPlan.h"
+#include "veyra/pipeline/SmartSr.h"
 #include "veyra/pipeline/NrTemporalPass.h"
 #include "veyra/pipeline/NrHoldPass.h"
 #include "veyra/pipeline/NrReuse.h"
@@ -52,9 +55,10 @@ struct SwsContext;
 struct NVSDK_NGX_Parameter;
 struct NVSDK_NGX_Handle;
 namespace veyra::guidance { class AmdOpticalFlow; class GpuDisOpticalFlow; }
-namespace veyra::pipeline { class VfgBackend; class VfxSrBackend; class NisScaler; }
+namespace veyra::pipeline { class VfgBackend; class VfgAmdDmlBackend; class VfxSrBackend; class NisScaler; class AmdFlowPyramid; }
 
 namespace veyra::gfx {
+class XessSrBackend;
 class D3D12DeviceContext;
 class CommandSlotRing;
 class FsrSrBackend;
@@ -77,6 +81,9 @@ class NvOfSession;
 }
 
 namespace veyra::pipeline {
+struct CaptureUploadFrame;
+class BorderGuard;
+class FgAntiFlicker;
 class HudProtect;
 struct ColorDescription;
 // Decoded-surface view for the D3D11VA ingress (defined in FramePacket.h).
@@ -94,6 +101,9 @@ struct EnhanceGraphDesc {
     uint32_t workHeight = 2160;
     uint32_t videoSrQuality=0;
     uint32_t dlssSrModel=0;      // engine::EnhancementSettings::dlssSrModel (DLSS SR only)
+    float fsrSrSharpness=0.0f;   // The optional SDK RCAS pass on the final FSR SR stage.
+    float vsrStrength=1.0f;      // [0..1] VSR.ModelStrength for nvngx_vsr 1.8.3.0.
+    float nisSharpness=0.25f;    // [0..1] NVIDIA NIS sharpness.
     bool enableSr = false;       // upscale source -> work extent (1:1 bypass otherwise)
     bool enableNr = true;
     bool nrBeforeSr = false;
@@ -104,10 +114,14 @@ struct EnhanceGraphDesc {
     bool validateMotion = true; // disable only in isolated legacy A/B diagnostics
     bool enableNvofStandalone = false; // run NVOF+densify per frame without FG (quality core)
     bool deferRdna3Init = false;  // Real-time previews can send base frames during worker startup.
+    bool backgroundRdna3Init = false;  // Capture preparation may wait longer off the presentation thread.
     bool noFeatures = false;     // VEYRA_NO_FEATURES: NVOF/NGX objects skipped
     bool noNgx = false;          // VEYRA_NO_NGX: core/features skipped, NVOF only
+    bool ngxCoreOnly = false;    // R5: initialize only the NGX core (idle prewarm), no resources or features
     bool hdrInput = false;       // PQ/HLG YUV ingress; SDR tone mapping unless hdrOutput.
-    unsigned captureBitDepth = 8; // SDR P010/P016 storage, independent of HDR transfer.
+    unsigned captureBitDepth = 8; // YUV storage precision, independent of HDR transfer.
+    bool p210Input = false;      // 10-bit semiplanar 4:2:2.
+    unsigned chromaHeight(unsigned lumaHeight) const { return p210Input?lumaHeight:(lumaHeight+1)/2; }
     bool wideYuvInput() const { return hdrInput || captureBitDepth > 8; }
     bool hdrOutput = false;      // HDR-preserving output; HDR10 by default, FG requires HDR10.
     engine::HdrOutputMode hdrOutputMode=engine::HdrOutputMode::Hdr10;
@@ -147,6 +161,11 @@ struct EnhanceGraphDesc {
     // (dualSrQuality) reads its reduction. Each pass has its own backend: DLSS SR,
     // FSR or any RTX Video SR family (user 2026-11-08).
     bool dualSr=false;
+    // Smart SR (engine::describeStages): a single NGX RTX Video SR detects the source's
+    // render extent. Without one, a raw frame already at the work size is copied
+    // (smartSrNativeCopy, the skip of uncompressed sources) and anything else keeps SR.
+    // smartSrBlocked: asked for, but a stage ahead of SR changes the picture.
+    bool smartSr=false,smartSrNativeCopy=false,smartSrBlocked=false;
     uint32_t firstSrWidth=0,firstSrHeight=0,dualSrQuality=engine::kDefaultVideoSrQuality;
     uint32_t finalSrQuality()const{return dualSr?dualSrQuality:videoSrQuality;}
     bool firstSrEnlarges()const{return firstSrWidth!=sourceWidth||firstSrHeight!=sourceHeight;}
@@ -156,19 +175,44 @@ struct EnhanceGraphDesc {
     uint32_t fgMultiplier=2;
     engine::FrameGenerationBackend frameGenerationBackend=engine::FrameGenerationBackend::Dlss;
     uint32_t vfgQuality=1;
+    uint32_t vfgFlowResolution=540;     // Medium/mixed internal flow short edge (540/720/864/1080)
+    uint32_t vfgHighFlowResolution=540; // High opt-in experimental flow short edge (540 default)
     bool vfgAsyncSubmission=false; // preview-only; export retains synchronous SDK verdicts
     bool vfgAutoRegulate=false;
     bool vfgFastFallback=false; // live 2X with vfgAutoRegulate: also load the next faster VFG model
-    bool hudLock=false; // Live HUD Lock (HudLock.h, from PushFPS), graph frame generation only
+    bool hudLock=false; // Live HUD Lock (HudLock.h, from PushFPS), optionally restore original pixels on every output
     engine::HudProtectMode hudProtect=engine::HudProtectMode::Off;
+    bool subtitleHold=false;
     bool dynamicHud=false;
+    bool hudAllEffects=false;
+    bool restoresHud() const {
+        if(!hudAllEffects)return false;
+        if(hudLock||dynamicHud||subtitleHold||hudProtect==engine::HudProtectMode::Center)return true;
+        for(const auto& r:engine::hudProtectRegions(hudProtect,exclusion))if(!r.empty())return true;
+        return false;
+    }
+    bool writesProtectedOutput() const { return exclusion.enabled||restoresHud(); }
     uint64_t settingsRevision=1;
     engine::FlowQuality flowQuality=engine::FlowQuality::Balanced;
     engine::OpticalFlowBackend opticalFlowBackend=engine::OpticalFlowBackend::Nvidia;
     bool amdFlowHalfResolution=false;
+    bool amdFlowPyramid=false;
+    bool amdFlowObject=false;
+    // Live preview prepares the expensive object shader before replacing a graph.
+    // The offline graph can still compile it synchronously without this contract.
+    bool amdObjectShaderRequired=false;
+    std::shared_ptr<const ComputePass> amdObjectShader;
+    uint32_t nvidiaFlowGrid=engine::kDefaultNvidiaFlowGrid;
     // XeSS motion refinement with the optical-flow source (UI "边缘神盾"): FlowRefine/
     // FlowFill plus NVOF forward-backward or FidelityFX FlowClaim. Off: validated flow.
     bool fgMotionRefine=true;
+    // Post-FG screen-edge repair (UI "画面边缘修补"): forward-splats single-frame edge
+    // content along the four border bands for in-graph FG backends (unsupported on XeSS). Default OFF.
+    bool fgBorderGuard=false;
+    // Post-FG detail anti-flicker (UI "补帧防闪烁"): motion-gated anti-ringing sharpness
+    // restoration + linear-light luminance conservation for in-graph FG backends (unsupported on XeSS).
+    bool fgAntiFlicker=false;
+    bool borderGuardOwnHalfFlow=false;
     // DLSS-G performance mode (ngx/DlssgLite.h): DLSS frame generation only.
     bool dlssgLite=false;
     engine::ContentRate contentRate=engine::ContentRate::Transport;
@@ -181,6 +225,22 @@ struct EnhanceGraphDesc {
     std::vector<NrSizePolicy> nrLayersSizePolicy;
     std::vector<Extent> nrLayersExtent; // active instances; full output stays unchanged
     std::vector<engine::ResidualSettings> nrLayersResidual;
+    struct NrResidualStackControls {
+        float strength,limit,detail;
+        bool operator==(const NrResidualStackControls&) const = default;
+    };
+    std::vector<std::optional<NrResidualStackControls>> nrResidualStacks;
+    const NrResidualStackControls* nrResidualStack(size_t layer) const {
+        return layer<nrResidualStacks.size()&&nrResidualStacks[layer]?&*nrResidualStacks[layer]:nullptr;
+    }
+    size_t nrResidualStackBase(size_t layer) const {
+        if(fixedExecutionPlan)for(uint32_t i=0;i<fixedExecutionPlan->stepCount;++i){
+            const auto& step=fixedExecutionPlan->steps[i];
+            if(step.type==engine::EffectType::NrEnhance&&step.resourceIndex==layer)return step.nrStackBase;
+        }
+        return 0;
+    }
+    engine::NrModelLabSettings nrModelLab;
     std::vector<bool> nrLayersTemporal;
     // Per-layer anti-flicker tier, parallel to nrLayersTemporal. Empty means the
     // flat nrAntiFlicker applies to every layer.
@@ -411,6 +471,13 @@ struct EnhanceGraphDesc {
             if(fixedExecutionPlan->steps[i].type==engine::EffectType::NrEnhance)return true;
         return false;
     }
+    // A plan step behind the SR step.
+    bool afterSrStep(uint32_t s) const {
+        if(!fixedExecutionPlan)return false;
+        for(uint32_t i=0;i<s&&i<fixedExecutionPlan->stepCount&&i<fixedExecutionPlan->steps.size();++i)
+            if(fixedExecutionPlan->steps[i].type==engine::EffectType::SuperResolution)return true;
+        return false;
+    }
     bool sourcePostActive() const {
         // Without a compiled plan (tiled full-resolution images) enabled
         // anti-aliasing instances follow the list chain: behind NR when NR
@@ -429,10 +496,16 @@ struct EnhanceGraphDesc {
             // List mode: the grade is fused into the input conversion; beauty and,
             // whenever NR runs, anti-aliasing follow the whole NR group
             // (compileChainExecutionPlan). Without NR anti-aliasing runs at source
-            // size right after the input conversion.
+            // size right after the input conversion, or behind SR for smart SR.
             if(type==EffectType::VideoDenoise)return PassSlot::SourcePost;
-            if(type==EffectType::Color)return videoDenoiseEnabled?PassSlot::SourcePost:PassSlot::Ingress;
-            if(type==EffectType::AntiAliasing&&!afterNrStep(s))return PassSlot::SourcePost;
+            if(type==EffectType::Color){
+                const uint32_t parameter=fixedExecutionPlan->steps[s].parameterIndex;
+                if(parameter>=engine::kMaxColorInstances)return PassSlot::None;
+                const auto& grade=parameter?additionalColors[parameter-1]:color;
+                if(grade.afterNr)return nrBeforeSr?PassSlot::PreSr:PassSlot::Tail;
+                return videoDenoiseEnabled?PassSlot::SourcePost:PassSlot::Ingress;
+            }
+            if(type==EffectType::AntiAliasing&&!afterNrStep(s)&&!afterSrStep(s))return PassSlot::SourcePost;
             return nrBeforeSr?PassSlot::PreSr:PassSlot::Tail;
         }
         if(sourcePostStep(s))return PassSlot::SourcePost;
@@ -442,20 +515,24 @@ struct EnhanceGraphDesc {
         if(tailStep(s))return PassSlot::Tail;
         return type==EffectType::Color?PassSlot::Ingress:PassSlot::None;
     }
-    // Color wrappers (parameter ordinal), as before.
-    bool preSrColor(uint32_t parameter) const { return preSrStep(planStepOf(engine::EffectType::Color,parameter)); }
-    bool preNrColor(uint32_t parameter) const { return preNrStep(planStepOf(engine::EffectType::Color,parameter)); }
-    uint32_t interNrColorTarget(uint32_t parameter) const { return interNrStepTarget(planStepOf(engine::EffectType::Color,parameter)); }
-    bool tailColor(uint32_t parameter) const { return tailStep(planStepOf(engine::EffectType::Color,parameter)); }
-    bool sourcePostColor(uint32_t parameter) const {
-        if(!fixedExecutionPlan)return videoDenoiseEnabled;
-        return slotOfStep(planStepOf(engine::EffectType::Color,parameter))==PassSlot::SourcePost;
-    }
     // A Color that runs as a node pass (its own texture) instead of the fused /
     // in-place input grade.
+    PassSlot colorSlot(uint32_t parameter,uint32_t* interTarget=nullptr) const {
+        if(!fixedExecutionPlan)return videoDenoiseEnabled?PassSlot::SourcePost:PassSlot::Ingress;
+        return slotOfStep(planStepOf(engine::EffectType::Color,parameter),interTarget);
+    }
+    bool preSrColor(uint32_t parameter) const { return colorSlot(parameter)==PassSlot::PreSr; }
+    bool preNrColor(uint32_t parameter) const { return colorSlot(parameter)==PassSlot::PreNr; }
+    bool tailColor(uint32_t parameter) const { return colorSlot(parameter)==PassSlot::Tail; }
+    bool sourcePostColor(uint32_t parameter) const { return colorSlot(parameter)==PassSlot::SourcePost; }
+    uint32_t interNrColorTarget(uint32_t parameter) const {
+        uint32_t target=engine::kMaxNrInstances;
+        colorSlot(parameter,&target);
+        return target;
+    }
     bool nodeColor(uint32_t parameter) const {
-        return preNrColor(parameter)||preSrColor(parameter)||tailColor(parameter)||sourcePostColor(parameter)||
-            interNrColorTarget(parameter)<engine::kMaxNrInstances;
+        const auto slot=colorSlot(parameter);
+        return slot!=PassSlot::None&&slot!=PassSlot::Ingress;
     }
     std::string_view validateFixedExecutionPlan() const {
         if(!fixedExecutionPlanError.empty())return fixedExecutionPlanError;
@@ -465,7 +542,10 @@ struct EnhanceGraphDesc {
         if(plan.stepCount>plan.steps.size()||plan.output!=Extent{workWidth,workHeight})
             return "fixed execution plan output/count mismatch";
         std::array<uint32_t,engine::effectTypeCount> counts{};
-        Extent cursor{sourceWidth,sourceHeight}; int lastRank=-1;
+        // The display cap reduces the input after source-size passes and
+        // before any working-size effect. Compiled effect geometry starts there.
+        Extent cursor=previewDisplayReduced?Extent{workWidth,workHeight}:Extent{sourceWidth,sourceHeight};
+        int lastRank=-1;
         const bool split=splitNrAcrossSr();
         const bool interProtection=interNrProtectionTarget()<engine::kMaxNrInstances;
         if(interProtection&&(noFeatures||noNgx))return "inter-NR protection requires active NR resources";
@@ -506,6 +586,8 @@ struct EnhanceGraphDesc {
                 // Right after the NR group.
                 if((step.type==EffectType::Beauty||(step.type==EffectType::AntiAliasing&&passSlot!=PassSlot::SourcePost))&&!runtimeNodeOrder)rank=2;
             }
+            if(!runtimeNodeOrder&&step.type==EffectType::Color&&
+               (passSlot==PassSlot::PreSr||passSlot==PassSlot::Tail))rank=nrBeforeSr?2:3;
             if(runtimeNodeOrder){
                 if(step.type==EffectType::Protection&&interProtection)rank=nrBeforeSr?1:2;
                 if(step.type==EffectType::Color&&
@@ -550,6 +632,10 @@ struct EnhanceGraphDesc {
                 if(!enableNr||step.input!=full||step.resourceIndex>=nrLayersExtent.size()||
                    step.processing!=nrLayersExtent[step.resourceIndex]||step.parameterIndex>=engine::kMaxNrInstances)
                     return "fixed NR plan/resource dimensions mismatch";
+                if(nrResidualStack(step.resourceIndex)&&(step.processing!=step.input||
+                   step.nrStackBase>step.resourceIndex||
+                   (step.nrStackBase!=step.resourceIndex&&nrResidualStack(step.nrStackBase))))
+                    return "fixed NR residual stack base mismatch";
             }
             cursor=step.output;
         }
@@ -558,6 +644,7 @@ struct EnhanceGraphDesc {
             return "fixed execution plan resource count mismatch";
         return {};
     }
+    bool previewDisplayReduced=false;
     std::wstring runtimeAbsPath; // absolute runtime_local/nvidia path
     // Optional stage instrumentation hook (GPU timing experiments).
     std::function<void(const char*)> stageMark;
@@ -594,7 +681,13 @@ public:
     // Two-phase initialization: the sink (swapchain allocations) must be
     // created between the two phases - static descriptor views are only
     // safe after every allocation in the process has happened.
-    bool initialize(const EnhanceGraphDesc& desc);
+    bool initialize(const EnhanceGraphDesc& desc, const std::atomic<bool>* rdna3StartupCancel=nullptr);
+    // R2 (deep-perf 2026-11-30): a settings rebuild asks between its expensive stages
+    // (optical flow, frame generation, NGX core, each NR/SR feature) whether a newer
+    // request replaced it. Then initialize() returns false with supersededAbort() set,
+    // no backend marked as failed, and an NGX core it created kept for the next build.
+    void setSupersededCheck(std::function<bool()> check){supersededCheck_=std::move(check);}
+    bool supersededAbort()const{return supersededAbort_;}
     // Startup preparation can use a separate allocator/fence ring on the same
     // queue. Transfer only a prepared graph whose private ring has drained.
     bool warmCapture();
@@ -615,7 +708,7 @@ public:
     struct FrameOutputs {
         FrameBatch batch;
         uint32_t fgCandidates=0,fgEvaluated=0,fgSkippedBeforeEval=0,fgSkippedForReset=0;
-        bool historyReset=false,fgRecovery=false,fgBudgetSeed=false,fgReduced=false,fgFast=false,fgFastForBudget=false;
+        bool historyReset=false,fgRecovery=false,fgBudgetSeed=false,fgReduced=false,fgFast=false,fgMixedFallback=false,fgFastForBudget=false;
         ResetReason detectedReset=ResetReason::None;
         int measuredContentRate=0;
         double ptsMs = 0.0;
@@ -646,7 +739,8 @@ public:
     // number of outputs changes, and it is reported as previewFgMultiplier.
     // Fast: the faster VFG model for this pair, its frame would miss the refresh.
     // FastForBudget: the same because the budget rejected the chosen model.
-    enum class FgDecision { Skip, Evaluate, Seed, Reduced, Fast, FastForBudget };
+    // MixedForBudget: 3X/4X VFG High stepped down to High+Medium mixed instead of 2X.
+    enum class FgDecision { Skip, Evaluate, Seed, Reduced, ReducedFast, Fast, FastForBudget, MixedForBudget };
     using FgAdmission=std::function<FgDecision(const FrameBatch&,bool warmingHistory)>;
     // `hardwareSurface` carries the decoded texture for paths whose surface
     // does not travel inside the AVFrame (D3D11VA). It must be provided exactly
@@ -655,7 +749,8 @@ public:
     // an independent command ring only. Must not re-enter process, reset,
     // timing collection, or structural/settings mutation. Resolving an old
     // lease's status and recording its consumer fence are allowed. Never retained.
-    bool process(const AVFrame* frame, double ptsMs, bool reset, FrameOutputs& out, uint64_t sourceFrameId = 0, const ColorDescription* color = nullptr, const HardwareSurfaceInput* hardwareSurface = nullptr, bool retainReferences = true, const FgAdmission& admitFg = {}, unsigned previewMultiplier = 0, bool pausedResidualRefresh = false, const std::function<void()>& previewCheckpoint = {}, const AVFrame* doviEl = nullptr, const DoviP7Constants* doviP7 = nullptr);
+    bool process(const AVFrame* frame, double ptsMs, bool reset, FrameOutputs& out, uint64_t sourceFrameId = 0, const ColorDescription* color = nullptr, const HardwareSurfaceInput* hardwareSurface = nullptr, bool retainReferences = true, const FgAdmission& admitFg = {}, unsigned previewMultiplier = 0, bool pausedResidualRefresh = false, const std::function<void()>& previewCheckpoint = {}, const AVFrame* doviEl = nullptr, const DoviP7Constants* doviP7 = nullptr,
+                 bool deferVfgBorderFlow = true);
     bool nextFrameSlotAvailable()const {
         const unsigned slot=unsigned(realFrameIndex_%2);
         if(presentationFences_[slot]&&presentationFences_[slot]->GetCompletedValue()<presentationValues_[slot])return false;
@@ -677,21 +772,27 @@ public:
     // Resolve one leased frame without waiting for later MFG subframes.
     // Full-batch consumers (export/file accounting) still use resolveGeneration.
     bool resolveFrame(FrameOutputs& out,uint32_t index);
-    bool applySettings(const engine::EnhancementSettings&);
+    bool applySettings(const engine::EnhancementSettings&, const EnhanceGraphDesc* planned = nullptr);
+    // Hot in-place NR Model Lab weight reload: delta-patches the private weight
+    // buffer (< 2 ms) and recreates only the affected NR feature handle(s) without
+    // unloading the DLL or tearing down SR, VFG, NVOF, or D3D12 textures.
+    bool reloadNrModelLab(const engine::EnhancementSettings& requested, const EnhanceGraphDesc& nextDesc);
     bool selectAutoNrLevel(unsigned level);
     bool autoNrPoolReady()const{return nrAutoPoolReady_;}
     unsigned autoNrLevel()const{return nrAutoLevel_;}
     // NR inference reuse (NrReuse.h): active only in a preview graph built with
     // a mode other than Off and a supported NR chain. Auto takes its level
     // from the engine; a manual mode pins it. Empty reason: active or not asked.
-    bool nrReuseActive()const{return nrReusePass_!=nullptr;}
-    bool nrReuseAutomatic()const{return nrReusePass_&&desc_.nrReuse==engine::NrReuseMode::Auto;}
+    bool nrReuseActive()const{return nrReusePass_&&!nrReuseLimited();}
+    bool nrReuseAutomatic()const{return nrReuseActive()&&desc_.nrReuse==engine::NrReuseMode::Auto;}
     unsigned nrReuseLevel()const{return nrReuseScheduler_.level();}
     // The last processed frame reused instead of inferring. A paused picture
     // must be fully inferred, so the engine re-renders such a frame on pause.
     bool nrReuseLastFrameReused()const{return nrReusePass_&&nrReuseScheduler_.lastReused();}
     void setNrReuseLevel(unsigned level);
-    const std::string& nrReuseUnavailable()const{return nrReuseUnavailable_;}
+    std::string_view nrReuseUnavailable()const{
+        return nrReusePass_&&nrReuseLimited()?"NR fine-tune absolute limits":std::string_view(nrReuseUnavailable_);
+    }
     Extent autoNrExtent()const{return nrAutoPoolReady_&&desc_.nrAutoPoolLayer?desc_.nrLayersExtent[*desc_.nrAutoPoolLayer]:Extent{};}
 
     // s10 ownership-order teardown: NVOF fence drain must happen BEFORE this
@@ -700,6 +801,11 @@ public:
     // all graph textures in the proven staged order.
     void shutdown();
 
+private:
+    std::function<bool()> supersededCheck_;
+    bool supersededAbort_=false;
+    bool supersededAt(const char* stage);
+public:
     struct Metrics {
         uint64_t nrEvaluateCount = 0;
         uint64_t pausedNrResidualReuses = 0;
@@ -713,6 +819,10 @@ public:
         uint64_t fgProviderDisabled = 0;
         uint64_t nrMotionFrames = 0, sceneCutCount = 0, resetCount = 0;
         uint64_t nrReuseFrames = 0, nrReuseChainedMotion = 0;
+        // Deep-perf 2026-11-30: frames whose flow-independent work (RTX Video SR before
+        // NR, first NR layer preparation) ran during the NVOF wait (G1), and frames whose
+        // border-guard-only flow finished after the VFG Run instead of inside it (G6).
+        uint64_t nvofOverlapFrames = 0, borderFlowAfterRunFrames = 0;
     };
     const Metrics& metrics() const { return metrics_; }
     const std::string& mvecSource() const { return mvecSource_; }
@@ -722,9 +832,11 @@ public:
     uint32_t sourceHeight() const { return srcH_; }
     uint32_t workWidth() const { return workW_; }
     uint32_t workHeight() const { return workH_; }
+    bool usesPreviewDisplayResolution() const { return desc_.previewDisplayReduced; }
     uint32_t nrWidth() const {return nrW_;}
     uint32_t nrLayerCount() const {return uint32_t(nrInstances_.size());}
     uint32_t nrHeight() const {return nrH_;}
+    uint32_t activeNvidiaFlowGrid() const {return nvof_?nvofGrid_:0;}
     uint32_t flowWidth() const {return nvofW_;}
     uint32_t flowHeight() const {return nvofH_;}
     uint32_t actualFlowPerf() const;
@@ -741,6 +853,13 @@ public:
     ID3D12Resource* hudBackgroundMotion(unsigned slot) const;
     ID3D12Resource* hudProtectionCounters(unsigned slot) const;
     bool srEnabled() const { return srEnabled_; }
+    // Smart SR (SmartSr.h): detection on, whether a verdict has settled, the render
+    // extent SR enlarges (empty: ordinary SR path) and the last probe's verdict.
+    bool smartSrDetecting() const { return smartSrAuto_; }
+    bool smartSrSettled() const { return smartSrSettled_; }
+    bool smartSrBlocked() const { return desc_.smartSrBlocked; }
+    Extent smartSrExtent() const { return {smartSrW_,smartSrH_}; }
+    const SmartSrVerdict& smartSrVerdict() const { return smartSrVerdict_; }
     bool nrEnabled() const { return nrEnabled_ && !nrPreparing_; }
     bool nrPreparing() const { return nrPreparing_; }
     bool fgEnabled() const { return fgEnabled_; }
@@ -773,29 +892,29 @@ public:
     // the reconstruction parameters for that frame are usable. The layer is
     // 4:2:0 10-bit, so luma and chroma are separate planes: a 16-bit single
     // channel texture at full size and a two-channel one at half size.
-    ComPtr<ID3D12Resource> elLumaTexture_, elLumaUpload_;
-    ComPtr<ID3D12Resource> elChromaTexture_, elChromaUpload_;
+    ComPtr<ID3D12Resource> elLumaTexture_, elLumaUpload_[2];
+    ComPtr<ID3D12Resource> elChromaTexture_, elChromaUpload_[2];
     // Custom (P7): MMR mapping coefficients, 18 float4s in a 1-pixel-high
     // texture (t14). The pass' constant buffer is full, and this changes at most
     // once per shot, but it is small enough to refresh every composited frame.
-    ComPtr<ID3D12Resource> elCurveTexture_, elCurveUpload_;
-    uint32_t elLumaW_ = 0, elLumaH_ = 0;
-    uint32_t elChromaW_ = 0, elChromaH_ = 0;
+    ComPtr<ID3D12Resource> elCurveTexture_, elCurveUpload_[2];
+    uint32_t elLumaW_ = 0, elLumaH_ = 0, elLumaPitch_ = 0;
+    uint32_t elChromaW_ = 0, elChromaH_ = 0, elChromaPitch_ = 0;
     bool p7Ready_ = false;
     float p7Params_[28] = {};
     float p7Curve_[kDoviP7Components][kDoviP7CurveVec4][4] = {};
-    bool uploadElLuma(ID3D12GraphicsCommandList* list, const AVFrame* frame);
-    bool uploadElChroma(ID3D12GraphicsCommandList* list, const AVFrame* frame);
-    bool uploadElCurve(ID3D12GraphicsCommandList* list);
+    bool uploadElLuma(ID3D12GraphicsCommandList* list, const AVFrame* frame, uint32_t parity);
+    bool uploadElChroma(ID3D12GraphicsCommandList* list, const AVFrame* frame, uint32_t parity);
+    bool uploadElCurve(ID3D12GraphicsCommandList* list, uint32_t parity);
     bool hdr10Output() const { return desc_.hdrOutput && (desc_.enableFg||desc_.hdrOutputMode==engine::HdrOutputMode::Hdr10); }
     DXGI_FORMAT outputFormat() const { return hdr10Output()?DXGI_FORMAT_R10G10B10A2_UNORM:desc_.hdrOutput?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM; }
     bool highQualityPresentation() const { return desc_.highQualityPresentation; }
     // Live HUD Lock: 0 off, 1 running, 2 asked for but its passes could not be created,
     // 3 asked for with a frame generation that presents on its own (XeSS) or none.
-    int hudLockState() const { if(!desc_.hudLock)return 0; if(hudLock_)return 1; if(!fgEnabled_||presentSinkFg())return 3; return 2; }
+    int hudLockState() const { if(!desc_.hudLock)return 0; if(hudLock_)return 1; if(!desc_.hudAllEffects&&(!fgEnabled_||presentSinkFg()))return 3; return 2; }
     int dynamicHudState() const {
         if (!desc_.dynamicHud) return 0;
-        if (!fgEnabled_ || presentSinkFg()) return 3;
+        if (!desc_.hudAllEffects && (!fgEnabled_ || presentSinkFg())) return 3;
         return hudLock_ && hudLock_->dynamicActive() ? 1 : 2;
     }
     bool xessEnabled() const { return desc_.enableFg && !desc_.noFeatures && !desc_.stillImage && desc_.frameGenerationBackend==engine::FrameGenerationBackend::XeSS; }
@@ -805,7 +924,10 @@ public:
     bool amfFrcActive() const;
     bool rifeEnabled() const { return desc_.enableFg && !desc_.noFeatures && !desc_.stillImage && desc_.frameGenerationBackend==engine::FrameGenerationBackend::Rife; }
     bool rifeActive() const;
+    bool amdVfgEnabled() const { return desc_.enableFg && !desc_.noFeatures && !desc_.stillImage && desc_.frameGenerationBackend==engine::FrameGenerationBackend::AmdVfg; }
+    bool amdVfgActive() const;
     const char* fsrProviderVersion() const;
+    const char* fsrSrProviderVersion() const;
     // XeSS generates in the present sink; FSR and DLSSG generate in the graph.
     // All backends consume the same guidance motion texture.
     bool presentSinkFg() const { return xessEnabled(); }
@@ -821,6 +943,11 @@ public:
     uint32_t fgMultiplier() const { return desc_.fgMultiplier; }
     ID3D12Resource* presentMotion(uint32_t slot) const { return presentMotion_[slot%2].Get(); }
     ID3D12Resource* presentDepth() const { return depthTex_.Get(); }
+    bool amdObjectFlowActive() const;
+    ID3D12Resource* amdObjectMask(uint32_t slot) const { return amdObjectMask_[slot%2].Get(); }
+    ID3D12Resource* amdObjectConfidence(uint32_t slot) const { return amdObjectConfidence_[slot%2].Get(); }
+    uint32_t amdObjectFlowWidth() const { return nvofW_; }
+    uint32_t amdObjectFlowHeight() const { return nvofH_; }
     bool presentMotionValid(uint32_t slot) const { return presentMotionValid_[slot%2]; }
     uint64_t motionPreviousSource(uint32_t slot) const { return motionPreviousSource_[slot%2]; }
     uint64_t lastNvofSignal() const;
@@ -850,7 +977,12 @@ public:
         if(index>=nrInstances_.size())return {};
         const auto& n=*nrInstances_[index];
         const bool beforeSr=desc_.nrBeforeSr&&(!desc_.splitNrAcrossSr()||index<desc_.nrBeforeSrLayerCount());
-        return {n.model,n.residualSettings,desc_.nrRuntime,n.temporalEnabled,beforeSr,n.enabled};
+        engine::NrLayerSettings settings{n.model,n.residualSettings,desc_.nrRuntime,n.temporalEnabled,beforeSr,n.enabled};
+        if(const auto* stack=desc_.nrResidualStack(index)){
+            settings.residualStack=true;
+            settings.stackStrength=stack->strength;settings.stackLimit=stack->limit;settings.stackDetail=stack->detail;
+        }
+        return settings;
     }
     uint64_t diagnosticNrInputRevision(size_t index) const { return index<nrInstances_.size()?nrInstances_[index]->inputRevision:0; }
     D3D12_RESOURCE_STATES diagnosticResourceState(ID3D12Resource* resource) const { return tracker_.get(resource); }
@@ -907,11 +1039,13 @@ public:
     // Scenario toggles (probe/UI): gates only; the feature handles stay alive.
     // setNrEnabled also refreshes the section-5 blit SRV (slot 2) so the
     // videoFrame source follows workRgba (NR off) or finalRgba (NR on).
-    void setNrEnabled(bool on);
+    bool setNrEnabled(bool on);
     void setFgEnabled(bool on) { fgEnabled_ = on && !desc_.stillImage; }
     bool fgCreated() const;
     bool vfgFastReady() const;
     engine::FailedBackend failedBackend() const { return failedBackend_; }
+    bool nrModelLabFailed() const { return nrModelLabFailed_; }
+    uint8_t nrModelLabModels() const { return nrModelLabModels_; }
 
 private:
     bool nrPreparing_=false;
@@ -919,16 +1053,24 @@ private:
     engine::FailedBackend failedBackend_=engine::FailedBackend::None;
     bool createResources();
     bool initZeroAndDepthTextures();
+    bool needsExternalFlow() const;
+    bool borderGuardUsesOwnFastFlow() const;
+    bool ensureComparisonReferences();
+    bool prepareNvofGrid();
     bool initNvof();
+    bool createFgMotionResources();
     Extent firstSrMotionExtent() const;
-    bool initNgxFeatures();
+    bool initNgxFeatures(const std::atomic<bool>* rdna3StartupCancel);
     bool initFsrSr();
+    bool initXessSr();
     bool initSpatialSr();
     bool initFsrFg();
     bool initVfg();
+    bool initAmdVfg();
     bool initAmfFrc();
     bool initRife();
     std::unique_ptr<VfgBackend> vfgBackend_;
+    std::unique_ptr<VfgAmdDmlBackend> amdVfgBackend_;
     // RTX 40 series: opens the Blackwell-only multi-frame gate in the mapped
     // DLSS-G runtime. Never touched on any other architecture.
     void applyAdaMfgUnlock();
@@ -973,6 +1115,29 @@ private:
     ComPtr<ID3D12Resource> workRgba_;
     ComPtr<ID3D12Resource> videoSrInput_,videoSrOutput_;
     ComPtr<ID3D12Resource> srPrescaled_; // linear second-SR input: the double SR reduction of the first result
+    // Smart SR (SmartSr.h): probes every kSmartSrProbeInterval frames; after
+    // kSmartSrProbeStreak equal votes the render extent (smartSrW_ x smartSrH_,
+    // top-left of the source-sized srPrescaled_) follows. The descale inverts the
+    // source's own upscale (smartSrScaler_), rows into smartSrMid_ (coded, render width x
+    // source height), columns into srPrescaled_. A zero extent keeps the ordinary
+    // SR of the whole source (or the same-size copy of a raw frame).
+    bool smartSrAuto_ = false, smartSrSettled_ = false;
+    SmartSrAxis smartSrX_, smartSrY_;
+    ComPtr<ID3D12Resource> smartSrMid_;
+    uint32_t smartSrW_ = 0, smartSrH_ = 0;
+    SmartSrScaler smartSrScaler_ = SmartSrScaler::Bilinear;
+    std::vector<SmartSrAxis> smartSrProbeAxes_;  // inverse taps per candidate width, then the aligned 2x probe
+    ComPtr<ID3D12Resource> smartSrProbeReduced_, smartSrProbeStats_;
+    ComPtr<ID3D12Resource> smartSrProbeReadback_; // one probe at a time
+    bool smartSrProbePending_ = false;            // recorded, not collected yet
+    size_t smartSrProbeCursor_ = 0;               // time-sliced candidate batch cursor
+    uint64_t smartSrProbeFence_ = 0;              // ring fence value that covers it (0: not known yet)
+    uint64_t smartSrProbeFrames_ = 0, smartSrProbeCount_ = 0;
+    SmartSrTarget smartSrProbeTarget_{};
+    uint32_t smartSrProbeStreak_ = 0;
+    uint32_t smartSrKeptVotes_ = 0, smartSrNoneVotes_ = 0, smartSrOtherVotes_ = 0, smartSrFlatProbes_ = 0; // since the last report
+    SmartSrVerdict smartSrVerdict_{};
+    void collectSmartSrProbe();
     ComPtr<ID3D12Resource> firstSrInput_,firstSrOutput_,firstSrLinear_;
     // Double SR temporal passes: a first DLSS SR pass takes motion in its output
     // pixels (first result), a second FSR pass in its render pixels (SR input).
@@ -998,6 +1163,8 @@ private:
     // that adds or removes a layer is detected as a rebuild.
     uint32_t nrLayerCount_=1;
     ComPtr<ID3D12Resource> presentMotion_[2];
+    std::array<ComPtr<ID3D12Resource>,2> amdObjectMask_;
+    std::array<ComPtr<ID3D12Resource>,2> amdObjectConfidence_;
     bool presentMotionValid_[2]={};
     // FG motion with the optical-flow source (XeSS present path, and graph DLSS/FSR/ANR since
     // 2026-11-13): per-pixel refined NVOF or FidelityFX vectors with disocclusion fill
@@ -1023,9 +1190,10 @@ private:
     ComPtr<ID3D12Resource> flowTex_;
     ComPtr<ID3D12Resource> depthTex_;
     ComPtr<ID3D12Resource> genFrame_[kGeneratedPoolSlots];
+    ComPtr<ID3D12Resource> hudDetectionSource_[2];
     ComPtr<ID3D12Resource> exclusionVideo_[2],exclusionScratch_,exclusionUi_[2];
     ComputePass exclusionPass_;
-    void composeExclusion(ID3D12GraphicsCommandList*,unsigned outputIndex,unsigned rawParity,bool ui,bool historyValid);
+    void composeExclusion(ID3D12GraphicsCommandList*,unsigned outputIndex,unsigned rawParity,bool ui,bool historyValid,bool newerHud=false);
     ComPtr<ID3D12Resource> fgDisable_[kGeneratedPoolSlots],fgDisableReadback_[kGeneratedPoolSlots],fgDisableInit_;
     std::array<const volatile uint8_t*,kGeneratedPoolSlots> fgDisableMapped_{};
     ComPtr<ID3D12Resource> nrZeroMotion_;
@@ -1042,9 +1210,13 @@ private:
     ComputePass amdHdrEncodePass_, amdHdrRestorePass_;
     float toneMapPeakNits_=0; // latched per graph/source; never varies with frame brightness
     ComputePass rgbPass_,hdrVideoSrPass_;
-    ComputePass srPrescalePass_,srResolvePass_; // area shrinks: double SR reduction / supersample shrink after RTX Video SR
+    ComputePass srPrescalePass_,srResolvePass_;
+    ComputePass workReducePass_;   // source -> display-capped preview extent
+    bool srResolveSrgb_ = false; // Sampling the SDR SR result decodes sRGB before filtering.
+    ComputePass smartSrPass_;                   // SmartSrReduce: descale rows / columns
+    ComputePass smartSrProbeReducePass_, smartSrProbeResidualPass_;
     ComputePass firstSrRestorePass_;
-    ComputePass downsamplePass_,residualPass_,stackProtectionPass_,flowAdaptPass_;
+    ComputePass downsamplePass_,downsampleEncodePass_,downsampleEncode2xPass_,residualPass_,stackProtectionPass_,flowAdaptPass_;
     ComputePass flowRefinePass_,flowFillPass_,fgFlowAdaptPass_,flowClaimPass_;
     // Stage-5 output stabiliser (anti-flicker). Constructed only when the
     // setting is non-zero; a default (0) session never allocates it and the
@@ -1058,6 +1230,7 @@ private:
     bool nrReuseKeyValid_=false; // the previous frame inferred and stored its chain
     double nrReuseInferredPts_=0; // PTS of the last frame that ran NR inference
     std::string nrReuseUnavailable_;
+    bool nrReuseLimited() const;
     std::string nrReuseIneligibility() const;
     // 纹理 / 清晰度 / 去朦胧 of the list grade fused into input conversion (srcRgba_).
     ColorDetailPass colorDetail_;
@@ -1213,8 +1386,13 @@ private:
     HANDLE nvofOutEvent_ = nullptr;
     std::shared_ptr<ngx::NgxCoreHost> coreHost_;
     std::unique_ptr<ngx::DlssNrRuntimeAdapter> nrAdapter_;
+    bool nrModelLabFailed_ = false;
+    uint8_t nrModelLabModels_ = 0, nrModelLabInstalled_ = 0;
     std::unique_ptr<ngx::DlssSrBackend> srBackend_;
     std::unique_ptr<guidance::AmdOpticalFlow> amdOf_;
+    std::unique_ptr<AmdFlowPyramid> amdPyr_;
+    ID3D12Resource* amdRawVectors_ = nullptr;
+    uint32_t amdPyrFrames_ = 0;
     std::unique_ptr<guidance::GpuDisOpticalFlow> gpuDis_;
     std::unique_ptr<ngx::VideoSrBackend> videoSrBackend_;
     std::unique_ptr<ngx::VideoSrBackend> firstVideoSrBackend_;
@@ -1229,14 +1407,24 @@ private:
     std::unique_ptr<gfx::RifeDmlBackend> rife_;
     std::unique_ptr<HudLock> hudLock_;  // Live HUD Lock (from PushFPS)
     bool initHudLock();
+    std::unique_ptr<SubtitleHold> subtitleHold_;
     std::unique_ptr<HudProtect> hudProtect_;
     bool initHudProtect();
     void composeHudProtect(ID3D12GraphicsCommandList*,unsigned slot,unsigned parity,unsigned subframe,unsigned multiplier);
+    std::unique_ptr<BorderGuard> borderGuard_;
+    bool initBorderGuard();
+    void composeBorderGuard(ID3D12GraphicsCommandList*,unsigned generatedSlot,unsigned parity,unsigned subframe,unsigned multiplier,
+                            ID3D12Resource* predicationBuffer=nullptr,UINT64 predicationOffset=0,ID3D12Resource* disableFlag=nullptr);
+    std::unique_ptr<FgAntiFlicker> fgAntiFlicker_;
+    bool initFgAntiFlicker();
+    void composeFgAntiFlicker(ID3D12GraphicsCommandList*,unsigned generatedSlot,unsigned parity,unsigned subframe,unsigned multiplier,
+                              ID3D12Resource* predicationBuffer=nullptr,UINT64 predicationOffset=0,ID3D12Resource* disableFlag=nullptr);
     void composeHudLock(ID3D12GraphicsCommandList* list,unsigned generatedSlot,unsigned heldParity,bool useNewerHud);
     std::unique_ptr<gfx::FsrSrBackend> fsrSrBackend_;
     // Double SR first passes on DLSS SR / FSR (the final pass keeps the members above).
     std::unique_ptr<ngx::DlssSrBackend> firstDlssSrBackend_;
     std::unique_ptr<gfx::FsrSrBackend> firstFsrSrBackend_;
+    std::unique_ptr<gfx::XessSrBackend> xessSrBackend_,firstXessSrBackend_;
     // Index 0 is the optional first pass, index 1 is the final or only pass.
     std::array<std::unique_ptr<NisScaler>, 2> nisSr_;
     std::array<std::unique_ptr<gfx::AmfVideoSrBackend>, 2> amfSr_;
@@ -1257,6 +1445,9 @@ private:
     std::wstring driverRequirementNotice_;
     uint32_t dlssgLiteState_ = 0;
     std::wstring dlssgDirectory_;
+    std::wstring vsr183Directory_;
+    bool vsr183Native_ = false;
+    bool hdrVideoSrPq10_ = false;
     uint32_t nrSeh_ = 0;
     // Init1Ext succeeded: Shutdown1 is owed before the snippet DLL is unloaded.
     bool nrSnippetInitialized_ = false;
@@ -1279,6 +1470,8 @@ private:
     std::weak_ptr<FrameLease> realLeases_[2],generatedLeases_[kGeneratedPoolSlots];
     uint32_t nextListSlot_ = 0;
     uint64_t uploadFences_[2] = {};
+    CaptureUploadFrame* activeGpuDirectFrame_ = nullptr;
+    UINT rgbSrvSlot_ = 0;
     std::array<Microsoft::WRL::ComPtr<ID3D12Fence>,2> presentationFences_;
     std::array<uint64_t,2> presentationValues_{};
     // FFmpeg may recycle a hardware surface as soon as its AVFrame is freed.
@@ -1295,6 +1488,7 @@ private:
     pipeline::ColorDescription lastSourceColor_{};
     double prevPtsMs_ = -1.0;
     bool prevValid_ = false;
+    bool nvofSwap_ = false;
     bool fgHistorySkipped_ = false;
     Metrics metrics_{};
     std::string mvecSource_ = "nvof";

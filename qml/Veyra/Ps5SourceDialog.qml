@@ -20,11 +20,12 @@ DialogLayer {
         if (label === qsTr("取消")) { if (veyra.ps5.busy) veyra.ps5Cancel(); else dialogHost.close(); return }
         if (veyra.ps5Connect()) { dialogHost.close(); dialogHost.startPs5() }
     }
+    onOpened: if (dialogHost.ps5InputParent !== "ps5") veyra.ps5Load()
+    // The 8-digit code stays until a pairing is saved, so a refused attempt can be retried.
     Connections {
-        target: dialogHost
-        function onDialogChanged() {
-            if (dialogHost.dialog === "ps5" && dialogHost.ps5InputParent !== "ps5") veyra.ps5Load()
-        }
+        target: veyra
+        ignoreUnknownSignals: true
+        function onPs5PairSaved() { pairPin.text = "" }
     }
     readonly property var qualities: [{ id: "0", label: "720p · 30 fps" }, { id: "1", label: "720p · 60 fps" }, { id: "2", label: "1080p · 30 fps" }, { id: "3", label: "1080p · 60 fps" }]
     readonly property var bitrates: [5, 10, 15, 20, 30, 50, 80, 100].map((m, i) => ({ id: String(i), label: m + " Mbps" }))
@@ -71,8 +72,8 @@ DialogLayer {
             hint: qsTr("PS5 设置 → 系统 → 远程游玩 → 关联设备")
             RowLayout {
                 spacing: 6
-                DialogTextField { id: pairPin; implicitWidth: 120; placeholder: "••••••••" }
-                VButton { text: qsTr("配对并保存"); enabled: !veyra.ps5.busy; onClicked: { veyra.ps5Pair(pairPin.text); pairPin.text = "" } }
+                DialogTextField { id: pairPin; objectName: "ps5-pair-pin"; implicitWidth: 120; placeholder: "••••••••" }
+                VButton { objectName: "ps5-pair"; text: qsTr("配对并保存"); enabled: !veyra.ps5.busy; onClicked: veyra.ps5Pair(pairPin.text) }
             }
         }
         VRow {
@@ -117,6 +118,16 @@ DialogLayer {
                 options: [{ id: "0", label: qsTr("兼容") }, { id: "1", label: qsTr("精细") }]
                 current: String(veyra.ps5.sampling === undefined ? 1 : veyra.ps5.sampling)
                 onPicked: id => veyra.ps5Set("sampling", Number(id))
+            }
+        }
+        VRow {
+            visible: veyra.ps5Control?.available === true
+            label: qsTr("手柄控制")
+            ControllerPanelButton {
+                objectName: "controller-panel-ps5-entry"
+                text: qsTr("手柄连接")
+                trailingIcon: "chevronRight"
+                onClicked: dialogHost.openControllerConnection()
             }
         }
         VRow {
@@ -171,15 +182,19 @@ DialogLayer {
             }
         }
     }
-    DialogSection { text: qsTr("登录 PIN") }
+    readonly property var loginPrompt: veyra.ps5LoginPrompt || ({})
+    readonly property bool loginRequested: !!loginPrompt.requestId && !loginPrompt.controlOnly
+    DialogSection { visible: ps5Dialog.loginRequested; text: qsTr("登录 PIN") }
     DialogGroup {
+        visible: ps5Dialog.loginRequested
         VRow {
             label: qsTr("PS5 提示时填写")
-            hint: qsTr("不是 8 位配对码")
-            RowLayout {
-                spacing: 6
-                DialogTextField { id: loginPin; implicitWidth: 120 }
-                VButton { text: qsTr("提交"); ghost: true; onClicked: { veyra.ps5SendLoginPin(loginPin.text); loginPin.text = "" } }
+            hint: loginPin.feedback || qsTr("不是 8 位配对码")
+            Ps5LoginPinField {
+                id: loginPin
+                backend: veyra
+                prompt: ps5Dialog.loginRequested ? ps5Dialog.loginPrompt : ({})
+                active: ps5Dialog.shown && ps5Dialog.loginRequested
             }
         }
     }

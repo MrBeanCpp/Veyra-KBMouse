@@ -1,8 +1,24 @@
 # 当前项目状态
 
-更新于 2026-11-23。[Veyra 2.2.1 发布页](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1)提供 NVIDIA 和 AMD 安装器及便携版。[完整更新](RELEASE_NOTES_2.2.1.md) · [构建与对应源码](BUILD_2.2.1.md)。
+更新于 2026-12-01（本地 main 已含 2.2.3 开发内容与发布前准备，未发版）。[Veyra 2.2.2](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.2)提供 NVIDIA 和 AMD 安装器及便携版。[完整更新与实测数据](RELEASE_NOTES_2.2.2.md) · [构建与对应源码](BUILD_2.2.2.md)。
+
+[2.2.1 历史发行](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.1) · [构建记录](BUILD_2.2.1.md)。
 
 [2.2.0 历史发行](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.0) · [2.2.0 对应源码与构建](BUILD_2.2.0.md)。
+
+## 2.2.3（开发中，本地 main，未发版）
+
+- 2026-12-02（隔离分支 `antigravity/amd-vfg-20261202`，未合 `main`、未发版）：新增 **AMD 专属 VFG（DirectML + HLSL）补帧后端**（`FrameGenerationBackend::AmdVfg` / `"amdvfg"` / `pipeline::VfgAmdDmlBackend`），独立开源上游已推送至 `https://github.com/Likely7/NV-VFG-Turbo`（`792213e`）。**严格隔离规则（严禁混用）**：`AmdVfg` 仅限 AMD 显卡（`0x1002`）使用，NVIDIA 显卡（`0x10DE`）继续独占原生 CUDA VFG（`FrameGenerationBackend::Vfg`），五层硬门控禁止跨厂商路由或回退。已在 RTX 5070 + AMD Radeon 2-CU 核显实机验证双卡隔离与端到端播放（AMD RX 7000/9000 独显实时帧率待测）。详见 [AMD VFG 集成记录](AMD_VFG_DML_2026-12-02.md)。
+- 2026-12-01：beta1–beta4、深度性能、GPU/超分优化、界面刷新与 Codex 12-01 修复已经发布前准备审查合入 main，NR 精调工作台拖动问题已修。[发布前准备记录](RELEASE_PREP_2.2.3_2026-12-01.md)（含待拍板事项与未测范围）。
+- 合入 Antigravity 的 2.2.3 改造、Claude 的稳定化修复（按 Codex 交接实施）、采集卡一键适配与专业模式自动配置、2.2.3 性能方案（两轮 Fable 5.2 复审），以及 Codex 的原生 NR 调节与模型实验室（A/B 权重轴、逐层画质微调、NR 前后调色、NR 残差层、NVIDIA 光流网格、配方与导出）。整合时的取舍、验证和 GPU 占用核对见 [整合记录](MAIN_INTEGRATION_2.2.3_2026-11-29.md)。
+- 分项记录：[稳定化](STABILIZATION_2.2.3_2026-11-29.md) · [一键适配 / 自动配置](AUTO_CONFIG_2026-11-29.md) · [性能方案](PERF_PLAN_2.2.3_2026-11-29.md) · [性能方案实施](PERF_IMPL_2.2.3_2026-11-29.md)。
+- 仍待处理：热切换最长停住约 10 s、采集卡开播初始化停顿、U2（1:1 RTX 视频超分修复）待定，以及整合记录里 Codex NR 代码的审查跟进项。
+
+## 2.2.2
+
+合入 PS5 双键位与「默认」档案、准星和字幕防拖影、全效果 HUD 保护、实时译文位置与色板、采集驱动阻塞隔离、软件内更新进度与稍后重启。Antigravity 的启动诊断和便携打包修复已在本地 main，整合时保留便携更新与回退。Claude 已收录的光流、回放、录音、低延迟和显示修复沿用现有主线历史。
+
+2.2.2 整合了 Lanczos-2 AA 缩小、#258 智能超分、Claude 性能诊断、近期采集和串流修复、SDK 更新及 Antigravity 启动和打包修复。 [2.2.1 以来的整合记录与 1440p60 NV12 实卡对照](INTEGRATION_2.2.2.md) · [工作日志](WORKLOG.md)
 
 ## 2.2.0
 

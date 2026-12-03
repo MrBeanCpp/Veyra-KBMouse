@@ -1,12 +1,20 @@
 #include "veyra/source/RemotePlaySessionSource.h"
+#include "veyra/engine/DeadlineWait.h"
 #include "veyra/remoteplay/ControllerInput.h"
 #include "veyra/ui/Ps5KeyboardMouse.h"
 #include "veyra/engine/Ps5PromptKeys.h"
 #include "veyra/ui/Ps5VehicleEntryDetector.h"
 #include "../../src/engine/Ps5VehicleCard.h"
 #include "veyra/remoteplay/Discovery.h"
+#include <array>
+#include <chrono>
+#ifdef VEYRA_ENABLE_XBOX
+#include "veyra/engine/XboxControllerSession.h"
+#endif
 #include <string_view>
 #include <tuple>
+#include <thread>
+#include <vector>
 #include <SDL3/SDL.h>
 #include <cmath>
 #include <iostream>
@@ -18,6 +26,29 @@ extern "C" {
 #include <algorithm>
 namespace veyra::source {
 struct RemotePlaySessionSourceTestAccess {
+#ifdef VEYRA_ENABLE_XBOX
+static void xboxControllerLifetime() {
+    engine::XboxControllerSession control;
+    source::XboxConnectDesc request;
+    request.serverId = "fixture";
+    // An unsigned-in request fails before contacting the service. Exercise
+    // the real owner thread and replacement/stop path around that failure.
+    control.start(request);
+    const auto stopAt = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (control.status().stream.state != source::XboxStats::State::Failed &&
+           std::chrono::steady_clock::now() < stopAt) std::this_thread::sleep_for(std::chrono::milliseconds(4));
+    const auto failed = control.status();
+    if (!failed.requested || failed.stream.state != source::XboxStats::State::Failed ||
+        !failed.stream.controlOnly || control.inputTarget())
+        throw std::runtime_error("controller-only session keeps a visible failure and no input target");
+    control.start(request);
+    control.stop();
+    const std::atomic<bool> cancel{false};
+    if (!control.waitIdle(cancel) || control.status().requested || control.inputTarget())
+        throw std::runtime_error("replacement followed by stop must leave no controller-only session");
+    std::cout << "XBOX_CONTROLLER_LIFETIME unsigned_in_failure=1 replacement_stop=1\n";
+}
+#endif
 static bool slowConsumer(){
     RemotePlaySessionSource s;s.started_=true;
     const auto base=remoteplay::monotonic100ns();
@@ -68,11 +99,13 @@ static bool slowConsumer(){
     return neutral==0&&lagged==0&&fresh&&stale&&focus&&ordered&&triggerEdges&&bounded;
 }
 static void mailbox(){
-    RemotePlaySessionSource s;s.started_=true;
+    RemotePlaySessionSource s(true);s.started_=true;
+    const auto event=s.frameEvent();
+    if(!event||WaitForSingleObject(event,0)!=WAIT_TIMEOUT)throw std::runtime_error("empty mailbox event");
     const auto now=remoteplay::monotonic100ns();
     auto inbox=std::make_shared<remoteplay::SessionInbox>();auto token=inbox->begin(now-20000000);token.connected();
     inbox->decodeStarted(now-15000000,now-15050000);inbox->decodeFinished(now-14900000);inbox->frameDecoded(now-14900000);
-    s.telemetryInbox_=inbox;
+    s.sessionInbox_=inbox;
     auto progress=s.sessionSnapshot();
     if(progress.decodedFrames!=1||progress.decodedFps!=0||progress.decodeMeanMs||!progress.ratesReady)throw std::runtime_error("stale decode telemetry");
     inbox->decodeStarted(now-100000,now-150000);inbox->decodeFinished(now);inbox->frameDecoded(now);
@@ -90,16 +123,114 @@ static void mailbox(){
     pipeline::FramePacket packet;SourceInfo info;info.width=16;info.height=16;
     packet.sequence=1;packet.flags=static_cast<pipeline::FrameFlags>(pipeline::FrameFlagBits::Open);s.publishDecoded(raw,packet,info);
     packet.sequence=2;packet.flags=0;s.publishDecoded(raw,packet,info);av_frame_free(&raw);
+    if(WaitForSingleObject(event,0)!=WAIT_OBJECT_0||WaitForSingleObject(event,0)!=WAIT_OBJECT_0)
+        throw std::runtime_error("mailbox signal cleared while a frame is pending");
     const AVFrame* frame=nullptr;pipeline::FramePacket out;
     if(s.read(out,&frame)!=SourceReadStatus::Frame||!frame||out.sequence!=2||s.skipped()!=1||!pipeline::breaksHistory(out.flags))throw std::runtime_error("latest decoded mailbox");
     if(!pipeline::hasFrameFlag(out.flags,pipeline::FrameFlagBits::Drop)||pipeline::hasFrameFlag(out.flags,pipeline::FrameFlagBits::Discontinuity))throw std::runtime_error("decoded overwrite must be a soft Drop, not a clock discontinuity");
     if(s.read(out,&frame)!=SourceReadStatus::Waiting)throw std::runtime_error("mailbox replay");
+    if(WaitForSingleObject(event,0)!=WAIT_TIMEOUT)throw std::runtime_error("consumed mailbox event");
     raw=av_frame_alloc();raw->width=16;raw->height=16;raw->format=AV_PIX_FMT_YUV420P;
     if(av_frame_get_buffer(raw,32)<0)throw std::bad_alloc();
     packet.sequence=1;packet.sourceEpoch=uint64_t(1)<<32;
     packet.flags=static_cast<pipeline::FrameFlags>(pipeline::FrameFlagBits::Discontinuity);
-    s.publishDecoded(raw,packet,info);packet.sequence=2;packet.flags=0;s.publishDecoded(raw,packet,info);av_frame_free(&raw);
+    bool woken=false;
+    std::jthread reader([&]{
+        engine::DeadlineWait waiter;
+        const auto limit=engine::DeadlineWait::now100ns()+10000000;
+        while(!woken&&engine::DeadlineWait::now100ns()<limit)woken=waiter.waitForIdleSource(event);
+    });
+    s.publishDecoded(raw,packet,info);packet.sequence=2;packet.flags=0;s.publishDecoded(raw,packet,info);
+    reader.join();
+    if(!woken)throw std::runtime_error("real mailbox waiter did not wake on republish");
     if(s.read(out,&frame)!=SourceReadStatus::Frame||out.sequence!=4||out.sourceEpoch!=(uint64_t(1)<<32)||!pipeline::hasFrameFlag(out.flags,pipeline::FrameFlagBits::Discontinuity))throw std::runtime_error("reconnect keeps application sequence and pending clock reset across mailbox overwrite");
+    s.publishDecoded(raw,packet,info);av_frame_free(&raw);
+    if(WaitForSingleObject(event,0)!=WAIT_OBJECT_0)throw std::runtime_error("pending mailbox event before close");
+    s.close();
+    if(WaitForSingleObject(event,0)!=WAIT_TIMEOUT)throw std::runtime_error("closed mailbox event");
+}
+
+static bool compareFrameWake() {
+    using Wait = engine::DeadlineWait;
+    constexpr uint64_t frames = 180;
+    const auto measure = [&](bool useEvent) {
+        RemotePlaySessionSource source(useEvent);
+        source.started_ = true;
+        if (useEvent && !source.frameEvent()) throw std::runtime_error("mailbox event unavailable");
+        const auto freeFrame = [](AVFrame* frame) { av_frame_free(&frame); };
+        std::unique_ptr<AVFrame, decltype(freeFrame)> raw(av_frame_alloc(), freeFrame);
+        if (!raw) throw std::bad_alloc();
+        raw->width = 16;
+        raw->height = 16;
+        raw->format = AV_PIX_FMT_YUV420P;
+        if (av_frame_get_buffer(raw.get(), 32) < 0) throw std::bad_alloc();
+
+        Wait waiter;
+        std::unique_ptr<void, decltype(&CloseHandle)> producerTimer(
+            CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS), &CloseHandle);
+        if (!producerTimer) throw std::runtime_error("high resolution source pacing timer unavailable");
+        const auto start = Wait::now100ns();
+        ULONG64 cyclesBefore = 0, cyclesAfter = 0;
+        if (!QueryThreadCycleTime(GetCurrentThread(), &cyclesBefore)) throw std::runtime_error("cannot sample consumer CPU cycles");
+        std::jthread producer([&] {
+            constexpr std::array cadence{16667, 13334, 19999, 16667};
+            SourceInfo info;
+            pipeline::FramePacket packet;
+            auto next=Wait::now100ns();
+            for (uint64_t index = 0; index < frames; ++index) {
+                next+=int64_t(cadence[index % cadence.size()])*10;
+                LARGE_INTEGER due;
+                due.QuadPart=-std::max<LONGLONG>(1,next-Wait::now100ns());
+                if(!SetWaitableTimer(producerTimer.get(),&due,0,nullptr,nullptr,FALSE)||
+                   WaitForSingleObject(producerTimer.get(),250)!=WAIT_OBJECT_0)return;
+                packet.decodedHost100ns = Wait::now100ns();
+                source.publishDecoded(raw.get(), packet, info);
+            }
+        });
+        pipeline::FramePacket packet;
+        std::vector<int64_t> latencies;
+        latencies.reserve(frames);
+        uint64_t polls = 0;
+        // Compare the original 1 ms timer with the real PS5 idle-frame wait.
+        while (packet.sequence < frames && Wait::now100ns() - start < 90000000) {
+            if (source.read(packet, nullptr) == SourceReadStatus::Frame) {
+                latencies.push_back(Wait::now100ns() - packet.decodedHost100ns);
+                continue;
+            }
+            ++polls;
+            if(useEvent)waiter.waitForIdleSource(source.frameEvent());
+            else waiter.slice(1.0);
+        }
+        const double elapsedMs = double(Wait::now100ns() - start) / 10000.0;
+        if (!QueryThreadCycleTime(GetCurrentThread(), &cyclesAfter)) throw std::runtime_error("cannot sample consumer CPU cycles");
+        producer.join();
+        if (latencies.empty()) return false;
+        std::ranges::sort(latencies);
+        const auto percentileUs = [&](size_t percent) {
+            return double(latencies[(latencies.size() * percent - 1) / 100]) / 10.0;
+        };
+        const uint64_t overwritten = source.skipped();
+        std::cout << "FRAME_WAKE mode=" << (useEvent ? "event" : "poll") << " frames=" << latencies.size()
+                  << " overwritten=" << overwritten << " elapsedMs=" << elapsedMs << " timerWaits=" << polls
+                  << " cycles=" << cyclesAfter - cyclesBefore << " wakeP50Us=" << percentileUs(50)
+                  << " wakeP95Us=" << percentileUs(95) << '\n';
+        return packet.sequence == frames && latencies.size() + overwritten == frames;
+    };
+    bool ok = true;
+    for (const bool event : {false, true, true, false}) ok &= measure(event);
+    RemotePlaySessionSource idle(true);
+    if(!idle.frameEvent())return false;
+    Wait waiter;
+    double largestIdleWaitMs=0;
+    for(unsigned attempt=0;attempt<16;++attempt){
+        // A stop without another frame is noticed on this bounded timer.
+        const auto before=Wait::now100ns();
+        ok&=!waiter.waitForIdleSource(idle.frameEvent());
+        largestIdleWaitMs=std::max(largestIdleWaitMs,double(Wait::now100ns()-before)/10000.0);
+    }
+    std::cout<<"FRAME_WAKE_IDLE_NO_FRAME waits=16 maxMs="<<largestIdleWaitMs<<'\n';
+    ok&=largestIdleWaitMs<30.0;
+    return ok;
 }
 static void aimDispatchTrace() {
     RemotePlaySessionSource source;
@@ -953,6 +1084,7 @@ static void controlOnlyBoundary(){
         if(s.alive())throw std::runtime_error("closed controller-only session must not be alive");
     }
     RemotePlaySessionSource s;s.started_=true;
+    if(s.frameEvent())throw std::runtime_error("controller-only session has no frame event");
     const auto now=remoteplay::monotonic100ns();
     remoteplay::ControllerState down;down.inputActive=true;down.buttons=remoteplay::ControllerState::Cross;
     s.controller(down);
@@ -1534,6 +1666,40 @@ static void vehicleEntryAcrossMenus() {
     std::cout << "PS5_VEHICLE_MENU pause, quick map, nested returns, timeout and cancellation passed\n";
 }
 
+std::array<int16_t, 240> hapticTestSignal(double frequency) {
+    std::array<int16_t, 240> samples{};
+    for (size_t i = 0; i < samples.size() / 2; ++i) {
+        const auto amplitude = int16_t(std::sin(6.283185307179586 * frequency * double(i) / 3000.0) * 15000.0);
+        samples[2 * i] = amplitude;
+        samples[2 * i + 1] = int16_t(-amplitude);
+    }
+    return samples;
+}
+
+bool hapticsFilter() {
+    using namespace veyra::remoteplay;
+    HapticsRumbleFallback low, high;
+    const auto bass = hapticTestSignal(30.0), texture = hapticTestSignal(500.0);
+    const auto heavy = low.feed(bass, 100000);
+    const auto light = high.feed(texture, 100000);
+    if (!heavy || !light || heavy->low <= 2 * heavy->high || light->high <= 2 * light->low) return false;
+
+    // Even a large change in payload cannot bypass the motor write limit.
+    if (low.feed(texture, 150000)) return false;
+    low.noteLegacyRumble(true, 300000);
+    if (low.feed(bass, 10000000)) return false;
+    low.noteLegacyRumble(false, 10000000);
+    if (!low.feed(bass, 10160000)) return false;
+
+    const std::array<int16_t, 240> quiet{};
+    unsigned stops = 0;
+    for (int64_t time = 10360000; time <= 16360000; time += 200000) {
+        const auto motors = low.feed(quiet, time);
+        if (motors && motors->low == 0 && motors->high == 0) ++stops;
+    }
+    return stops == 1 && !low.active();
+}
+
 int virtualInput(){
     using namespace veyra::remoteplay;
     if(!SDL_InitSubSystem(SDL_INIT_GAMEPAD))return 20;
@@ -1543,9 +1709,13 @@ int virtualInput(){
     SDL_VirtualJoystickTouchpadDesc touch{};touch.nfingers=2;desc.ntouchpads=1;desc.touchpads=&touch;
     SDL_VirtualJoystickSensorDesc sensors[2]={{SDL_SENSOR_GYRO,120},{SDL_SENSOR_ACCEL,120}};desc.nsensors=2;desc.sensors=sensors;
     desc.SetSensorsEnabled=[](void*,bool){return true;};
-    struct Fixture {unsigned rumble=0,led=0;Uint8 rgb[3]{};int player=-1;} fixture;desc.userdata=&fixture;
+    struct Fixture {unsigned rumble=0,led=0;Uint16 low=0,high=0;Uint8 rgb[3]{};int player=-1;} fixture;desc.userdata=&fixture;
     unsigned& rumbleCalls=fixture.rumble;
-    desc.Rumble=[](void* p,Uint16,Uint16){++static_cast<Fixture*>(p)->rumble;return true;};
+    desc.Rumble=[](void* p,Uint16 low,Uint16 high){
+        auto& state=*static_cast<Fixture*>(p);
+        ++state.rumble;state.low=low;state.high=high;
+        return true;
+    };
     desc.SetLED=[](void* p,Uint8 r,Uint8 g,Uint8 b){auto& f=*static_cast<Fixture*>(p);++f.led;f.rgb[0]=r;f.rgb[1]=g;f.rgb[2]=b;return true;};
     desc.SetPlayerIndex=[](void* p,int index){static_cast<Fixture*>(p)->player=index;};
     desc.SendEffect=[](void*,const void*,int){return true;};
@@ -1579,6 +1749,26 @@ int virtualInput(){
     auto calibrated=input.poll(true);ok&=std::abs(calibrated.gyro[0])<1e-5&&std::abs(calibrated.gyro[2])<1e-5;
     ControllerFeedback f;f.rumble=true;f.left=5;input.feedback(f,true);ok&=rumbleCalls>0;
     const auto before=rumbleCalls;ok&=input.poll(false)==ControllerState{};ok&=rumbleCalls>before;
+    const auto bass=hapticTestSignal(30.0);
+    ControllerFeedback native;
+    native.haptics.assign(bass.begin(),bass.end());
+    const auto beforeFallback=rumbleCalls;
+    input.feedback(native,true);
+    const bool motorBands = rumbleCalls == beforeFallback + 1 && fixture.low > fixture.high &&
+                            !input.capabilities().haptics;
+    ControllerFeedback legacy=native;
+    legacy.rumble=true;legacy.left=5;legacy.right=0;
+    input.feedback(legacy,true);
+    const auto afterLegacy=rumbleCalls;
+    input.feedback(native,true);
+    const bool legacyExclusive=afterLegacy==beforeFallback+2&&rumbleCalls==afterLegacy&&
+        fixture.low==uint16_t(5*257)&&fixture.high==0;
+    input.poll(false);
+    const bool released=fixture.low==0&&fixture.high==0;
+    const bool filter=hapticsFilter();
+    ok&=motorBands&&legacyExclusive&&released&&filter;
+    std::cout<<"VIRTUAL_HAPTICS two_motor="<<motorBands<<" legacy_exclusive="<<legacyExclusive
+             <<" focus_stop="<<released<<" filter="<<filter<<std::endl;
     // Console light bar / player indicator: applied when focused; a change while unfocused
     // is kept and applied when focus returns.
     ControllerFeedback lights;lights.led=true;lights.ledColor={255,64,0};lights.playerIndex=true;lights.player=2;
@@ -1646,6 +1836,7 @@ int followInput(){
     std::cout<<"FOLLOW_INPUT last_pressed_switch_focus_detach_off="<<ok<<" REAL_PS5_NOT_TESTED=1\n";return ok?0:34;
 }
 int main(int argc,char** argv){
+    if(argc==2&&std::string_view(argv[1])=="--frame-wake")return veyra::source::RemotePlaySessionSourceTestAccess::compareFrameWake()?0:54;
     if(argc==2&&std::string_view(argv[1])=="--virtual")return virtualInput();
     if(argc==2&&std::string_view(argv[1])=="--follow")return followInput();
     if(argc==2&&std::string_view(argv[1])=="--control-stress"){
@@ -1684,6 +1875,9 @@ int main(int argc,char** argv){
     vehicleCardShapes();
     veyra::source::RemotePlaySessionSourceTestAccess::controlOnlyBoundary();
     if(!veyra::source::RemotePlaySessionSourceTestAccess::slowConsumer())return 44;
+#ifdef VEYRA_ENABLE_XBOX
+    veyra::source::RemotePlaySessionSourceTestAccess::xboxControllerLifetime();
+#endif
     veyra::source::RemotePlaySessionSource source;
     for(int i=0;i<3;++i){
         veyra::source::RemotePlayConnectDesc request;request.request.host="invalid://host";

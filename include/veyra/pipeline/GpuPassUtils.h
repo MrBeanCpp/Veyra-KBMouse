@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -66,7 +67,7 @@ inline ComPtr<ID3D12Resource> makeUploadBuffer(ID3D12Device* device, uint64_t si
 }
 
 // Tracks the current D3D12 state of graph-owned resources and emits only the
-// transitions that are actually needed.
+// transitions that are actually needed. Supports zero-allocation barrier batching.
 class StateTracker {
 public:
     void set(ID3D12Resource* r, D3D12_RESOURCE_STATES s) { states_[r] = s; }
@@ -74,8 +75,41 @@ public:
         const auto it = states_.find(r);
         return it != states_.end() ? it->second : D3D12_RESOURCE_STATE_COMMON;
     }
+    void queueTransition(ID3D12GraphicsCommandList* list, ID3D12Resource* r,
+                         D3D12_RESOURCE_STATES to) {
+        const D3D12_RESOURCE_STATES from = get(r);
+        if (from == to) return;
+        if (pendingCount_ == kMaxBatch) flushBarriers(list);
+        auto& b = pending_[pendingCount_++];
+        b = {};
+        b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        b.Transition.pResource = r;
+        b.Transition.StateBefore = from;
+        b.Transition.StateAfter = to;
+        b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        set(r, to);
+    }
+    void queueUavBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r) {
+        if (pendingCount_ == kMaxBatch) flushBarriers(list);
+        auto& b = pending_[pendingCount_++];
+        b = {};
+        b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+        b.UAV.pResource = r;
+    }
+    // Prepares a resource for a UAV dispatch: transitions to UAV if needed,
+    // or emits a UAV barrier if it is already in UAV from an earlier pass.
+    void queueUavAccess(ID3D12GraphicsCommandList* list, ID3D12Resource* r) {
+        if (get(r) == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) queueUavBarrier(list, r);
+        else queueTransition(list, r, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    }
+    void flushBarriers(ID3D12GraphicsCommandList* list) {
+        if (pendingCount_ == 0) return;
+        list->ResourceBarrier(pendingCount_, pending_);
+        pendingCount_ = 0;
+    }
     void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* r,
                     D3D12_RESOURCE_STATES to) {
+        if (pendingCount_ > 0) flushBarriers(list);
         const D3D12_RESOURCE_STATES from = get(r);
         if (from == to) return;
         D3D12_RESOURCE_BARRIER b{};
@@ -88,6 +122,7 @@ public:
         set(r, to);
     }
     void uavBarrier(ID3D12GraphicsCommandList* list, ID3D12Resource* r) {
+        if (pendingCount_ > 0) flushBarriers(list);
         D3D12_RESOURCE_BARRIER b{};
         b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
         b.UAV.pResource = r;
@@ -95,8 +130,40 @@ public:
     }
 
 private:
+    static constexpr UINT kMaxBatch = 32;
+    D3D12_RESOURCE_BARRIER pending_[kMaxBatch]{};
+    UINT pendingCount_ = 0;
     std::unordered_map<ID3D12Resource*, D3D12_RESOURCE_STATES> states_;
 };
+
+inline bool loadShaderBytes(const char* name, std::vector<uint8_t>& bytes)
+{
+    const auto path = runtime::shaderDirectory() / name;
+    const HANDLE opened = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (opened == INVALID_HANDLE_VALUE) {
+        const DWORD error = GetLastError();
+        bytes.clear();
+        veyra::log::error("gfx-util", std::format("cannot open shader {} (Win32 {})", runtime::pathUtf8(path), error));
+        return false;
+    }
+    const std::unique_ptr<void, decltype(&CloseHandle)> file(opened, CloseHandle);
+    LARGE_INTEGER length{};
+    if (!GetFileSizeEx(file.get(), &length) || length.QuadPart <= 0 || length.QuadPart > MAXDWORD) {
+        bytes.clear();
+        veyra::log::error("gfx-util", std::format("invalid length for shader {}", name));
+        return false;
+    }
+    const auto size = static_cast<DWORD>(length.QuadPart);
+    bytes.resize(size);
+    DWORD read = 0;
+    const bool complete = ReadFile(file.get(), bytes.data(), size, &read, nullptr) && read == size;
+    if (!complete) {
+        bytes.clear();
+        veyra::log::error("gfx-util", std::format("short read for shader {} ({}/{})", name, read, size));
+    }
+    return complete;
+}
 
 // Compute pass helper (8 constants + SRV table + UAV table; single heap).
 struct ComputePass {
@@ -108,20 +175,7 @@ struct ComputePass {
 
     bool loadShader(const char* name, std::vector<uint8_t>& bytes) const
     {
-        const std::string path = (runtime::shaderDirectory() / name).string();
-        HANDLE f = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (f == INVALID_HANDLE_VALUE) {
-            veyra::log::error("gfx-util", std::format("shader missing: {}", path));
-            return false;
-        }
-        LARGE_INTEGER sz{};
-        GetFileSizeEx(f, &sz);
-        bytes.resize(static_cast<size_t>(sz.QuadPart));
-        DWORD read = 0;
-        ReadFile(f, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr);
-        CloseHandle(f);
-        return !bytes.empty();
+        return loadShaderBytes(name, bytes);
     }
 
     // extraSrvCount adds a second SRV table at a fixed register base (8): the
@@ -221,24 +275,39 @@ struct ComputePass {
             list->SetComputeRootDescriptorTable(3, extra);
         }
     }
+
+    void bindPipelineAndTables(ID3D12GraphicsCommandList* list,
+                               uint64_t srvGpu, uint64_t uavGpu, uint64_t extraSrvGpu = 0) const
+    {
+        ID3D12DescriptorHeap* heaps[] = { heap.Get() };
+        list->SetDescriptorHeaps(1, heaps);
+        list->SetComputeRootSignature(rootSig.Get());
+        list->SetPipelineState(pso.Get());
+        list->SetComputeRootDescriptorTable(1, D3D12_GPU_DESCRIPTOR_HANDLE{ srvGpu });
+        list->SetComputeRootDescriptorTable(2, D3D12_GPU_DESCRIPTOR_HANDLE{ uavGpu });
+        if (hasExtraSrv) {
+            list->SetComputeRootDescriptorTable(3, D3D12_GPU_DESCRIPTOR_HANDLE{ extraSrvGpu });
+        }
+    }
+
+    void setConstants(ID3D12GraphicsCommandList* list, const float* constants) const
+    {
+        list->SetComputeRoot32BitConstants(0, constantCount, constants, 0);
+    }
 };
 
-inline bool loadShaderBytes(const char* name, std::vector<uint8_t>& bytes)
+inline bool supportsTypedUavLoad(ID3D12Device* device, DXGI_FORMAT format)
 {
-    const std::string path = (runtime::shaderDirectory() / name).string();
-    HANDLE f = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) {
-        veyra::log::error("gfx-util", std::format("shader missing: {}", path));
+    if (!device || format == DXGI_FORMAT_UNKNOWN) return false;
+    D3D12_FEATURE_DATA_D3D12_OPTIONS opts{};
+    if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &opts, sizeof(opts))) ||
+        !opts.TypedUAVLoadAdditionalFormats) {
         return false;
     }
-    LARGE_INTEGER sz{};
-    GetFileSizeEx(f, &sz);
-    bytes.resize(static_cast<size_t>(sz.QuadPart));
-    DWORD read = 0;
-    ReadFile(f, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr);
-    CloseHandle(f);
-    return !bytes.empty();
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT fmt{format};
+    return SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &fmt, sizeof(fmt))) &&
+        (fmt.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD) &&
+        (fmt.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE);
 }
 
 inline void makeSrv(ID3D12Device* device, ID3D12Resource* resource, DXGI_FORMAT fmt,
@@ -360,6 +429,21 @@ struct GraphicsPass {
         if (FAILED(D3D12SerializeVersionedRootSignature(&rd, &sig, &err))) return false;
         if (FAILED(device->CreateRootSignature(0, sig->GetBufferPointer(),
                 sig->GetBufferSize(), IID_PPV_ARGS(&rootSig)))) return false;
+        if (!createPipelineState(device, vs, ps, outputFormat, pso)) return false;
+        D3D12_DESCRIPTOR_HEAP_DESC hd{};
+        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        hd.NumDescriptors = heapSlots;
+        hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        if (FAILED(device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&heap)))) return false;
+        increment = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        return true;
+    }
+
+    // Additional shaders may use the same root signature and descriptors.
+    bool createPipelineState(ID3D12Device* device, const std::vector<uint8_t>& vs,
+                             const std::vector<uint8_t>& ps, DXGI_FORMAT outputFormat,
+                             ComPtr<ID3D12PipelineState>& state) const
+    {
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
         pd.pRootSignature = rootSig.Get();
         pd.VS.pShaderBytecode = vs.data();
@@ -374,14 +458,7 @@ struct GraphicsPass {
         pd.NumRenderTargets = 1;
         pd.RTVFormats[0] = outputFormat;
         pd.SampleDesc.Count = 1;
-        if (FAILED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&pso)))) return false;
-        D3D12_DESCRIPTOR_HEAP_DESC hd{};
-        hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        hd.NumDescriptors = heapSlots;
-        hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        if (FAILED(device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&heap)))) return false;
-        increment = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        return true;
+        return SUCCEEDED(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(state.ReleaseAndGetAddressOf())));
     }
 };
 
