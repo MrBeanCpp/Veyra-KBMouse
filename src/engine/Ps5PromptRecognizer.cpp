@@ -367,14 +367,14 @@ Rect bounds(int x0, int y0, int x1, int y1, int w, int h) {
     y1 = std::clamp(y1, y0, h);
     return {x0, y0, x1 - x0, y1 - y0};
 }
-// World actions normally print a label or a status icon to the right of the face.
-bool hasRightLabel(GrayRegion image, Box box) {
+enum class LabelSide { Right, Left };
+bool hasAdjacentLabel(GrayRegion image, Box box, LabelSide side = LabelSide::Right) {
     const int step = std::max(1, box.h / 12);
-    const int from = box.x + box.w + step;
-    const int to = std::min(image.rect.width, from + box.w * 2);
+    const int from = side == LabelSide::Right ? box.x + box.w + step : box.x - step - 2*box.w;
+    const int to = std::min(image.rect.width, from + 2*box.w);
     unsigned edges = 0;
     for (int y = box.y + box.h/4; y < box.y + 3*box.h/4; y += step) {
-        for (int x = from + step; x < to; x += step) {
+        for (int x = std::max(0,from) + step; x < to; x += step) {
             if (at(image,x,y) > 170 && at(image,x,y) - at(image,x-step,y) > 85 && ++edges >= 5) return true;
         }
     }
@@ -415,7 +415,7 @@ bool matchesPromptColor(GrayRegion image, const Hint& hint, int w, int h) {
                     4*std::min({p[0],p[1],p[2]}) >= 3*std::max({p[0],p[1],p[2]});
     }
     const int d = std::lround(diameter);
-    return matching >= 3 && hasRightLabel(image,{cx-d/2,cy-d/2,d,d});
+    return matching >= 3 && hasAdjacentLabel(image,{cx-d/2,cy-d/2,d,d});
 }
 
 bool onTutorialPanel(GrayRegion image, int x, int y, int d) {
@@ -503,7 +503,7 @@ Rect fixedRegion(int w, int h, const Hints &previous, bool tutorial) {
         b = std::max(b, y + verticalPad);
     }
     if (l < r) return bounds(l, t, r, b, w, h);
-    if (tutorial) return bounds(int(.013*w), int(.13*h), int(.30*w), int(.53*h), w, h);
+    if (tutorial) return bounds(int(.013*w), int(.02*h), int(.30*w), int(.68*h), w, h);
     return bounds(int(.74 * w), int(.43 * h), w, h, w, h);
 }
 
@@ -520,7 +520,8 @@ Rect worldRegion(int w, int h, const Hints &previous) {
         b = std::max(b, y + pad);
     }
     if (l < r) return bounds(l, t, r, b, w, h);
-    return bounds(int(.10 * w), int(.20 * h), int(.94 * w), h, w, h);
+    // Object prompts can rise into the compass band as the camera tilts.
+    return bounds(int(.10 * w), 0, int(.94 * w), h, w, h);
 }
 
 ScanPlan ScanScheduler::next(Time now, int w, int h, const Hints &previous) {
@@ -607,7 +608,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
             }
         }
         bool fittedBumper = false;
-        if (!world && !tutorial && !pair && box.h < .93f*box.w && step > 1 &&
+        if (!world && !pair && box.h < .93f*box.w && step > 1 &&
             box.x >= step && box.y >= step && box.x+box.w+step <= image.rect.width &&
             box.y+box.h+step <= image.rect.height) {
             const Box plate = bumperPlate(image,box,step);
@@ -623,8 +624,13 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                    !(world && !pair && outlinedAction(image, box, button))) return;
         // Unsupported glyphs still compete while classifying similar buttons.
         if (world && worldFace(button) == WorldFace::Unsupported) return;
-        if (tutorial && (!roundAction(button) || !onTutorialPanel(image,cx,cy,box.w) ||
-                         !hasRightLabel(image,box))) return;
+        if (world && y < .20f && !hasAdjacentLabel(image,box)) return;
+        if (tutorial) {
+            const bool shoulder = button == Button::L1 || button == Button::R1 ||
+                                  button == Button::L2 || button == Button::R2;
+            if ((!roundAction(button) && !shoulder) || !onTutorialPanel(image,cx,cy,box.w)) return;
+            if (!hasAdjacentLabel(image,box) && !hasAdjacentLabel(image,box,LabelSide::Left)) return;
+        }
         Hint hint{button, x, y, float(std::max(box.w, box.h)) / h, world};
         if (!pair && !(fromInterior && !world)) {
             hint.x = (image.rect.x + faceCenter(image, box, true, step)) / w;
@@ -638,7 +644,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
             if (!samePosition(hint, existing)) continue;
             // A tracked object may enter the menu search strip during a camera pan.
             if (world && !existing.floating && !tutorialHint(existing) && ((tracked && *tracked == button) ||
-                (y < .93f && x < .95f && hasRightLabel(image,box)))) existing = hint;
+                (y < .93f && x < .95f && hasAdjacentLabel(image,box)))) existing = hint;
             return;
         }
         result.items[result.count++] = hint;
