@@ -123,6 +123,7 @@ bool Ps5WorldPromptPass::draw(ID3D12Device* device, ID3D12GraphicsCommandList* l
         const auto& t=targets[i];
         std::array<uint32_t,16> params{t.x,t.y,t.d,t.radius};
         std::copy(t.hint->signature.begin(),t.hint->signature.end(),params.begin()+4);
+        params[11]=t.hint->button==ps5prompts::Button::Triangle;
         params[12]=i; params[13]=unsigned(desc.Width); params[14]=desc.Height;
         params[15]=uint32_t(t.face);
         search.bind(list,reinterpret_cast<const float*>(params.data()),pipeline::gpuHandleOf(search,1+commandSlot).ptr,

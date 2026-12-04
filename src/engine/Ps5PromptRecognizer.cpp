@@ -27,22 +27,6 @@ bool roundAction(Button button) {
            button == Button::Cross || button == Button::Circle;
 }
 
-// Sample the unprinted face on both sides of each quadrant. Disabled and
-// partly shaded buttons retain neutral paint, even when the scene is colored.
-bool neutralFace(GrayRegion image, const Hint& hint, int w, int h) {
-    if (!image.color || directions(hint.button)) return true;
-    const int cx = std::lround(hint.x*w) - image.rect.x, cy = std::lround(hint.y*h) - image.rect.y;
-    const int outer = std::lround(.34f*hint.diameter*h), inner = std::lround(.14f*hint.diameter*h);
-    if (cx < outer || cy < outer || cx+outer >= image.rect.width || cy+outer >= image.rect.height) return false;
-    int neutral = 0;
-    for (auto [dx,dy] : {std::pair{outer,inner}, {inner,outer}})
-        for (int sx : {-1,1}) for (int sy : {-1,1}) {
-            const auto* p = image.color + (cy+sy*dy)*image.colorPitch + 4*(cx+sx*dx);
-            neutral += std::max({p[0],p[1],p[2]}) - std::min({p[0],p[1],p[2]}) <= 12;
-        }
-    return neutral >= 3;
-}
-
 // The shop POI encloses its basket with turquoise arcs. Compare each arc to
 // both sides of its rim so a button against a uniformly tinted wall still passes.
 bool hasShopRing(GrayRegion image, int x, int y, int d) {
@@ -384,7 +368,6 @@ Rect bounds(int x0, int y0, int x1, int y1, int w, int h) {
     return {x0, y0, x1 - x0, y1 - y0};
 }
 // World actions normally print a label or a status icon to the right of the face.
-// Only consult this heuristic in the overlap with the fixed menu search strip.
 bool hasRightLabel(GrayRegion image, Box box) {
     const int step = std::max(1, box.h / 12);
     const int from = box.x + box.w + step;
@@ -397,6 +380,44 @@ bool hasRightLabel(GrayRegion image, Box box) {
     }
     return false;
 }
+
+bool matchesPromptColor(GrayRegion image, const Hint& hint, int w, int h) {
+    if (!image.color || directions(hint.button)) return true;
+    const int cx = std::lround(hint.x*w) - image.rect.x, cy = std::lround(hint.y*h) - image.rect.y;
+    const float diameter = hint.diameter*h;
+    const int outer = std::lround(.34f*diameter), inner = std::lround(.14f*diameter);
+    if (cx < outer || cy < outer || cx+outer >= image.rect.width || cy+outer >= image.rect.height) return false;
+    const auto pixel = [&](int x, int y) { return image.color + y*image.colorPitch + 4*x; };
+    std::array<const uint8_t*,8> paper;
+    unsigned count = 0, neutral = 0;
+    for (auto [dx,dy] : {std::pair{outer,inner}, {inner,outer}})
+        for (int sx : {-1,1}) for (int sy : {-1,1}) {
+            const auto* p = pixel(cx+sx*dx,cy+sy*dy);
+            paper[count++] = p;
+            neutral += std::max({p[0],p[1],p[2]}) - std::min({p[0],p[1],p[2]}) <= 12;
+        }
+    if (neutral >= 3) return true;
+    if (!hint.floating || hint.button != Button::Triangle) return false;
+
+    // Translucent white paper and black ink pick up the same background tint.
+    // Compare them on the verified triangle, at the middle of its bottom stroke.
+    // Keep this fallback in sync with the display-frame check in Ps5WorldTrack.
+    int inkY = cy + std::lround(.16f*diameter);
+    for (float offset : {.20f,.24f,.28f,.32f}) {
+        const int y = cy + std::lround(offset*diameter);
+        if (at(image,cx,y) < at(image,cx,inkY)) inkY = y;
+    }
+    const auto* ink = pixel(cx,inkY);
+    unsigned matching = 0;
+    for (const auto* p : paper) {
+        const auto [low,high] = std::minmax({p[0]-ink[0],p[1]-ink[1],p[2]-ink[2]});
+        matching += low >= 64 && 3*(high-low) <= low &&
+                    4*std::min({p[0],p[1],p[2]}) >= 3*std::max({p[0],p[1],p[2]});
+    }
+    const int d = std::lround(diameter);
+    return matching >= 3 && hasRightLabel(image,{cx-d/2,cy-d/2,d,d});
+}
+
 bool onTutorialPanel(GrayRegion image, int x, int y, int d) {
     const int gap = std::lround(d*.60f);
     if (x < gap || y < gap || x+gap >= image.rect.width || y+gap >= image.rect.height) return false;
@@ -611,7 +632,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
         }
         if ((roundAction(button) || (world && button == Button::R3)) &&
             !verifyRoundFace(image,hint,w,h,fromInterior && !world && unit <= 24 ? unit : 0)) return;
-        if (!neutralFace(image,hint,w,h)) return;
+        if (!matchesPromptColor(image,hint,w,h)) return;
         for (unsigned i = 0; i < result.count; ++i) {
             auto &existing = result.items[i];
             if (!samePosition(hint, existing)) continue;
@@ -897,7 +918,7 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h, GrayRe
                 std::lround(hint.y*h)-region.rect.y, std::lround(hint.diameter*h))) continue;
         if ((roundAction(hint.button) || (hint.floating && hint.button == Button::R3)) &&
             !verifyRoundFace(region,hint,w,h)) continue;
-        if (!neutralFace(region,hint,w,h)) continue;
+        if (!matchesPromptColor(region,hint,w,h)) continue;
         if (std::any_of(result.items.begin(), result.items.begin() + result.count,
                         [&](const Hint &other) { return samePosition(other, hint); }))
             continue;

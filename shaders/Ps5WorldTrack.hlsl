@@ -3,7 +3,7 @@ Texture2D<float4> frame : register(t0);
 RWTexture2D<float4> matches : register(u0);
 cbuffer Search : register(b0) {
     uint2 seed; uint diameter; uint radius;
-    uint4 rowsA; uint4 rowsB; // 7x7 normalized face signature, one nibble per sample
+    uint4 rowsA; uint3 rowsB; uint isTriangle; // seven packed signature rows, then the button flag
     uint index; uint2 extent; uint shoulder;
 };
 groupshared uint scores[256];
@@ -14,15 +14,49 @@ groupshared uint runnerScore;
 groupshared int2 winner;
 groupshared uint winnerScore;
 float luma(int2 p) { return dot(frame.Load(int3(p,0)).rgb, float3(.299,.587,.114)); }
-bool neutralFace(int2 c, int d) {
+// Same label evidence as the CPU recognizer. Only needed on a tinted triangle.
+bool hasRightLabel(int2 c, int d) {
+    int step=max(1,d/12);
+    int2 topLeft=c-d/2;
+    int from=topLeft.x+d+step, to=min(int(extent.x),from+2*d);
+    uint edges=0;
+    [loop] for(int y=topLeft.y+d/4;y<topLeft.y+3*d/4;y+=step) {
+        [loop] for(int x=from+step;x<to;x+=step) {
+            float light=luma(int2(x,y));
+            if(light>170./255. && light-luma(int2(x-step,y))>85./255.) {
+                if(++edges>=5) return true;
+            }
+        }
+    }
+    return false;
+}
+bool matchesPromptColor(int2 c, int d) {
     int a=(int)round(.34*d), b=(int)round(.14*d);
+    float3 paper[8];
     uint neutral=0;
     [unroll] for (uint i=0;i<8;++i) {
         int2 off=(i&4 ? int2(a,b) : int2(b,a))*int2(i&1 ? 1 : -1,i&2 ? 1 : -1);
         float3 rgb=frame.Load(int3(c+off,0)).rgb;
+        paper[i]=rgb;
         neutral+=max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b))<=12.01/255.;
     }
-    return neutral>=3;
+    if(neutral>=3) return true;
+    if(!isTriangle) return false;
+    // Compare paper to the printed base of this triangle on the current frame.
+    float3 ink=frame.Load(int3(c+int2(0,round(.16*d)),0)).rgb;
+    [unroll] for(uint j=1;j<=4;++j) {
+        float3 rgb=frame.Load(int3(c+int2(0,round((.16+.04*j)*d)),0)).rgb;
+        if(dot(rgb-ink,float3(.299,.587,.114))<0) ink=rgb;
+    }
+    uint matching=0;
+    [unroll] for(uint k=0;k<8;++k) {
+        float3 rgb=paper[k], delta=rgb-ink;
+        float low=min(delta.r,min(delta.g,delta.b)), high=max(delta.r,max(delta.g,delta.b));
+        matching+=low>=64./255. && 3*(high-low)<=low &&
+                  4*min(rgb.r,min(rgb.g,rgb.b))>=3*max(rgb.r,max(rgb.g,rgb.b));
+    }
+    if(matching<3) return false;
+    return hasRightLabel(c,d);
 }
 float shopChroma(int2 c, int2 axis, int d, float radiusFraction) {
     float3 rgb=frame.Load(int3(c+axis*(int)round(d*radiusFraction),0)).rgb;
@@ -329,7 +363,7 @@ void main(uint3 tid:SV_GroupThreadID,uint lane:SV_GroupIndex) {
             if(locateFace(center,diameter,face)) {
                 int2 fitted=int2(floor(face.xy));
                 int size=(int)round(face.z);
-                if ((verified || matchAt(fitted,size)<8800./65535.) && neutralFace(fitted,size) &&
+                if ((verified || matchAt(fitted,size)<8800./65535.) && matchesPromptColor(fitted,size) &&
                     (shoulder || !hasShopRing(fitted,size))) {
                     found=float4(face,1);
                     storeAppearance(fitted,size);
