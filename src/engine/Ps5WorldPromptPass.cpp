@@ -72,7 +72,9 @@ static bool drawableWorldHint(const ps5prompts::Hint& hint, Ps5PromptCapture::Ma
         && ps5prompts::keyFor(hint.button,mode) != Key::None && worldFace(hint.button) != WorldFace::Unsupported;
 }
 
-bool Ps5WorldPromptPass::hasContent(unsigned width, unsigned height) const {
+bool Ps5WorldPromptPass::prepareFrame(ID3D12Device* device, DXGI_FORMAT format, unsigned slots,
+                                     unsigned width, unsigned height) {
+    if (!prompts_.enabled() || !warmUp(device,format,slots)) return false;
     const auto hints = prompts_.latest();
     if (hints.width != int(width) || hints.height != int(height)) return false;
     const auto mode = prompts_.mapping();
@@ -83,7 +85,7 @@ bool Ps5WorldPromptPass::hasContent(unsigned width, unsigned height) const {
 bool Ps5WorldPromptPass::drawFrame(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* source,
                                    D3D12_CPU_DESCRIPTOR_HANDLE target, unsigned commandSlot, unsigned slots,
                                    const View& view) {
-    if (!prompts_.enabled() || !warmUp(device,source->GetDesc().Format,slots)) return false;
+    if (!prompts_.enabled()) return false;
     if (draw(device,list,source,target,commandSlot,slots,view,prompts_.latest(),prompts_.mapping()) && firstSubmission_) {
         firstSubmission_=false;
         return true;

@@ -257,7 +257,8 @@ private:
         bool operator==(const RetainedFrame&)const=default;
     };
     std::optional<RetainedFrame> retainedFrame_;
-    bool hasPreviewOverlay(const pipeline::EnhanceGraph& graph, int comparison, const PreviewView& view) const;
+    bool preparePreviewOverlay(ID3D12Device* device, unsigned slots, const pipeline::EnhanceGraph& graph,
+                               int comparison, const PreviewView& view);
     // P1: one frame whose blit is already submitted into backBuffer, waiting to flip.
     struct PreparedFrame {
         bool valid=false;

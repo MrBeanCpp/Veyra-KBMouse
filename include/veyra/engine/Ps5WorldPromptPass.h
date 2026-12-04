@@ -12,7 +12,8 @@ class Ps5WorldPromptPass final : public PreviewOverlay {
 public:
     explicit Ps5WorldPromptPass(const Ps5PromptCapture& prompts) : prompts_(prompts) {}
     void reset() override;
-    bool hasContent(unsigned width, unsigned height) const override;
+    bool prepareFrame(ID3D12Device* device, DXGI_FORMAT format, unsigned slots,
+                      unsigned width, unsigned height) override;
     bool drawFrame(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*, D3D12_CPU_DESCRIPTOR_HANDLE,
                    unsigned commandSlot, unsigned slots, const View&) override;
     bool warmUp(ID3D12Device* device, DXGI_FORMAT format, unsigned slots);

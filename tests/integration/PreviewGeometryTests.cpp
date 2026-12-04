@@ -13,9 +13,16 @@ using namespace veyra;
 namespace {
 struct OverlayProbe final : engine::PreviewOverlay {
     bool active{};
+    bool ready{};
+    unsigned preparations{};
     unsigned draws{};
     void reset() override {}
-    bool hasContent(unsigned, unsigned) const override { return active; }
+    bool prepareFrame(ID3D12Device* device, DXGI_FORMAT format, unsigned slots,
+                      unsigned width, unsigned height) override {
+        if (!device || format==DXGI_FORMAT_UNKNOWN || !slots || width!=64 || height!=32) return false;
+        ++preparations;
+        return ready && active;
+    }
     bool drawFrame(ID3D12Device*,ID3D12GraphicsCommandList*,ID3D12Resource*,D3D12_CPU_DESCRIPTOR_HANDLE,
                    unsigned,unsigned,const View&) override { ++draws; return false; }
 };
@@ -130,11 +137,17 @@ int wmain(int argc,wchar_t** argv){
         auto overlay=std::make_unique<OverlayProbe>();
         auto& probe=*overlay;
         presenter.setPreviewOverlay(std::move(overlay));
-        for(bool active : {false,true,false}){
+        auto presentNative=[&]{return presenter.present(ctx,ring,graph,out.videoSlot,false,false,0,false,.5f,{});};
+        for(unsigned i=0;i<8 && ok;++i) ok=presentNative();
+        ok=ok && probe.preparations==8 && probe.draws==0;
+        probe.active=true;
+        ok=ok && presentNative() && probe.draws==0;
+        std::cout<<"PREVIEW_GEOMETRY native-copy-overlay-prewarm pass="<<ok<<std::endl;
+        probe.ready=true;
+        for(bool active : {true,false,true}){
             probe.active=active;
             const auto before=probe.draws;
-            ok=ok && presenter.present(ctx,ring,graph,out.videoSlot,false,false,0,false,.5f,{})
-                && probe.draws-before==unsigned(active);
+            ok=ok && presentNative() && probe.draws-before==unsigned(active);
         }
         std::cout<<"PREVIEW_GEOMETRY native-copy-overlay-toggle pass="<<ok<<std::endl;
     }
