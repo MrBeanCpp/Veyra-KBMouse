@@ -127,29 +127,19 @@ struct MouseLookDelta {
                                                         double releaseGain = 1.0) {
         const double speed = std::hypot(vx, vy);
         if (!speed || releaseGain <= 0.0) return {};
-        const double input = speed / 1800.0;
-        constexpr double startStick = .23;
-        constexpr double linearFrom = .55;
-        const double t = std::min(input / linearFrom, 1.0);
-        const double lift = startStick * (1.0 - t) * (1.0 - t) * (1.0 + 2.0 * t);
-        double demand = input + lift;
-        // A single count every 12–24 ms is fine map placement. Keep a
-        // starting push, but give timing variations little leverage here.
-        // Rejoin the travel response with matching slopes at both ends.
-        constexpr double precisionEnd = 90.0, travelStart = 300.0; // counts/s
-        if (speed < travelStart) {
-            const double blend = std::max(0.0, (speed - precisionEnd) / (travelStart - precisionEnd));
-            const double fine = .195 + .40 * input;
-            demand = std::lerp(fine, demand, blend * blend * (3.0 - 2.0 * blend));
-        }
-        // Blend into the saved walking response using a map-specific speed
-        // range (counts/s). Do not interpret camera degrees as map distance.
-        constexpr double fineEnd = 125.0, blendEnd = 500.0, fullSpeed = 1100.0;
+        // Sparse counts are usually deliberate nudges. Keep their stick floor
+        // separate from the calibrated response used to travel across the map.
+        constexpr double fineEnd = 100.0, blendEnd = 625.0, fullSpeed = 1100.0; // counts/s
+        const double fine = .162 + .00022 * speed;
+        double demand = fine;
         if (speed > fineEnd) {
+            const double input = speed / 1800.0;
+            const double t = std::min(input / .55, 1.0);
+            const double base = input + .23 * (1.0 - t) * (1.0 - t) * (1.0 + 2.0 * t);
             const double ratio = speed / fullSpeed;
             const double travel = ratio >= 1.0 ? ratio : look.deflection(ratio * look.rates.back(), 0.0);
             const double mix = std::min((speed - fineEnd) / (blendEnd - fineEnd), 1.0);
-            demand = std::lerp(demand, std::max(demand, travel), mix * mix * (3.0 - 2.0 * mix));
+            demand = std::lerp(fine, std::max(base, travel), mix * mix * (3.0 - 2.0 * mix));
         }
         // Apply release before clamping so an above-cap swipe stays at full
         // stick while the mouse is still fast, without adding a trailing tick.

@@ -386,7 +386,7 @@ static void timestampedWalkAndMap() {
         }
         const double speed=1000.0/16.0;
         const double walkStick=mouse.lookCurve.deflection(.06*speed,0);
-        if (map) require(low >= .205*32767 && high <= .215*32767, "slow map drag exceeded fine placement range");
+        if (map) require(low >= .174*32767 && high <= .178*32767, "slow map drag exceeded fine placement range");
         else require(std::abs(low-32767*walkStick)<2, "steady walking response lost calibration");
         require(high-low<=1, "steady fine movement varied with the send clock");
         mouse.mouseMove(-1,0,start+380*ms);
@@ -423,7 +423,7 @@ static void timestampedWalkAndMap() {
         mouse.mouseMove(direction,0);
         const auto pad=mouse.sample(.024);
         const double stick=direction*pad.leftX/32767.0;
-        require(stick>.20 && stick<.21 && !pad.leftY && !pad.rightX,"fine map pan outside precision range");
+        require(stick>.17 && stick<.175 && !pad.leftY && !pad.rightX,"fine map pan outside precision range");
         require(!mouse.sample(.024).leftX,"stationary map retained its starting push");
     }
     const auto& look=ui::Ps5MouseDefaults::lookCurve;
@@ -431,6 +431,8 @@ static void timestampedWalkAndMap() {
     for (int speed=1;speed<=3600;++speed) {
         const auto [x,y]=MouseLookDelta::mapPan(look,speed,0);
         require(x>=previous && y==0,"map response fell while hand speed increased");
+        if (speed>1 && speed<=625)
+            require(x-previous<=.0017*32767,"map pan gain jumped between adjacent hand speeds");
         previous=x;
         if (speed>=1100) {
             for (double gain : {1.0,.75,.25,0.0}) {
