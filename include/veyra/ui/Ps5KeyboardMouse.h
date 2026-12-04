@@ -102,7 +102,10 @@ public:
         held_.set(vk, down);
     }
 
-    void beginRawMouse() { rawMouse_ = std::make_shared<remoteplay::MouseAim>(); }
+    void beginRawMouse() {
+        rawMouse_ = std::make_shared<remoteplay::MouseAim>();
+        unpolledLook_ = std::make_shared<remoteplay::PendingLookReports>();
+    }
 
     void mouseMove(int dx, int dy, remoteplay::HostTime time = 0) {
         if (mapStep_ == MapStep::Menu) {
@@ -132,6 +135,8 @@ public:
         if (dy_ * dy < 0 && std::abs(dy_) >= tickCapacity) dy_ = 0;
         dx_ += dx;
         dy_ += dy;
+        if (time && timestampedMouse() && freeLook() && (dx || dy))
+            unpolledLook_->publish({dx_, dy_, dx, dy, time});
     }
 
     void mouseButton(int button, bool down) {
@@ -199,6 +204,7 @@ public:
     void reset() {
         clearRawMouse();
         auto rawMouse = std::move(rawMouse_);
+        auto unpolled = std::move(unpolledLook_);
         const int lookSpeed = lookSpeedPercent_;
         const int aimSpeed = aimSpeedPercent_;
         const bool smoothing = smoothPrecision_;
@@ -209,6 +215,7 @@ public:
         const bool driving = driving_;
         *this = {};
         rawMouse_ = std::move(rawMouse);
+        unpolledLook_ = std::move(unpolled);
         lookSpeedPercent_ = lookSpeed;
         aimSpeedPercent_ = aimSpeed;
         smoothPrecision_ = smoothing;
@@ -403,6 +410,11 @@ public:
         const auto mode = driving_ ? Mode::Vehicle : (useFreeLook ? Mode::OnFoot : Mode::Aim);
         const double perCount = useFreeLook ? degreesPerCount() : 1.0 / aimCountsPerSecond();
         remoteplay::MouseLookDelta delta{rawX * perCount, rawY * perCount, lookCurve, startDeflection_, mode, seconds, smoothPrecision_};
+        if (time && timestampedMouse() && useFreeLook) {
+            unpolledLook_->publish({});
+            delta.unpolledLook = unpolledLook_;
+            delta.ratePerCount = perCount;
+        }
         if (time && timestampedOnFoot()) {
             delta.rawMouse = rawMouse_;
             delta.ratePerCount = perCount;
@@ -445,6 +457,7 @@ private:
         // reports as input for that mode before the UI sends the transition.
         if (rawMouse_) {
             rawMouse_->clear();
+            unpolledLook_->publish({});
             beginRawMouse();
         }
     }
@@ -636,6 +649,7 @@ private:
     std::bitset<256> held_, pressed_;
     EntryInput pendingEntryInput_ = EntryInput::OnFoot;
     std::shared_ptr<remoteplay::MouseAim> rawMouse_;
+    std::shared_ptr<remoteplay::PendingLookReports> unpolledLook_;
     std::uint32_t dialogueHeld_ = 0, dialoguePressed_ = 0;
     MapStep mapStep_ = MapStep::Idle;
     double mapStepTimeLeft_ = 0.0;

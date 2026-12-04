@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <utility>
 
@@ -93,6 +94,24 @@ private:
 
 enum class MouseLookMode { OnFoot, Vehicle, Aim, Map };
 
+// Window-thread view of counts still waiting for the next controller poll.
+// The sender may read it during a gap, but never polls the UI mapper itself.
+class PendingLookReports {
+public:
+    struct Batch { double x{}, y{}; int lastX{}, lastY{}; HostTime time{}; };
+    void publish(Batch batch) {
+        std::lock_guard lock(mutex_);
+        batch_ = batch;
+    }
+    Batch latest() const {
+        std::lock_guard lock(mutex_);
+        return batch_;
+    }
+private:
+    mutable std::mutex mutex_;
+    Batch batch_;
+};
+
 struct MouseLookDelta {
     // Travel in model degrees for free look and full-stick seconds for aim.
     double xTravel = 0, yTravel = 0;
@@ -103,6 +122,7 @@ struct MouseLookDelta {
     bool smoothPrecision = true;
     std::shared_ptr<const MouseAim> rawMouse;
     double ratePerCount = 0.0;
+    std::shared_ptr<const PendingLookReports> unpolledLook;
     static std::pair<std::int16_t, std::int16_t> mapPan(const MouseLookCurve& look, double vx, double vy,
                                                         double releaseGain = 1.0) {
         const double speed = std::hypot(vx, vy);
@@ -190,6 +210,7 @@ public:
 
     void add(const MouseLookDelta& input, HostTime now) {
         if (input.mode != pending_.mode || input.rawMouse != pending_.rawMouse
+            || input.unpolledLook != pending_.unpolledLook
             || (lastInput_ && now - lastInput_ > 1'000'000))
             *this = {};
         if (input.rawMouse && input.mode != MouseLookMode::OnFoot) {
@@ -199,6 +220,9 @@ public:
         pending_.curve = input.curve;
         pending_.rawMouse = input.rawMouse;
         pending_.ratePerCount = input.ratePerCount;
+        pending_.inputSeconds = input.inputSeconds;
+        pending_.unpolledLook = input.unpolledLook;
+        lastPoll_ = now;
         pending_.startDeflection = input.startDeflection;
         pending_.mode = input.mode;
         pending_.smoothPrecision = input.smoothPrecision && input.startDeflection == 0.0;
@@ -283,6 +307,7 @@ private:
         // ticks. Predict that offset only while consecutive ticks agree.
         constexpr HostTime phaseTolerance = 2'500; // 0.25 ms
         const HostTime interval = now - std::exchange(lastSample_, now);
+        advance_.account(interval);
         const HostTime phase = std::abs(interval - tick) <= phaseTolerance ? now % tick : 0;
         if (now >= releaseAt_) {
             const double elapsed = std::exchange(producerSeconds_, 0.0);
@@ -309,7 +334,12 @@ private:
             requestedX_ = requestedY_ = 0;
             const double length = std::hypot(pending_.xTravel, pending_.yTravel);
             pendingSince_ = 0;
-            if (length < 1e-10) { unitX_ = unitY_ = rate_ = 0; return out; }
+            if (length < 1e-10) {
+                auto gap = advanceDuringGap(now, interval);
+                gap.requestedTravel = out.requestedTravel;
+                unitX_ = unitY_ = rate_ = 0;
+                return gap;
+            }
             unitX_ = pending_.xTravel / length;
             unitY_ = pending_.yTravel / length;
             pending_.xTravel = pending_.yTravel = 0;
@@ -318,6 +348,9 @@ private:
             releaseAt_ = (now / tick + (finalHalf ? 1 : 2)) * tick;
             remaining_ = length;
             const double windowCapacity = pending_.maxRate() * double(releaseAt_ + phase - now) / 1e7;
+            // Discount the matching batch at output. Changing its input would also
+            // change the smoothing history and move the original release deadline.
+            advance_.setWindow(std::min(length, windowCapacity), unitX_, unitY_, lastInput_, now);
             const double tailCapacity = pending_.maxRate() * (2 * tick / 1e7);
             overflow_ = pending_.mode == MouseLookMode::Aim ? 0.0 : std::clamp(length - windowCapacity, 0.0, tailCapacity);
         } else {
@@ -328,13 +361,70 @@ private:
         const double seconds = double(releaseAt_ + phase - now) / 1e7;
         rate_ = std::min(remaining_ / seconds, pending_.maxRate());
         lastSend_ = now;
-        const double radius = 32767 * pending_.stickForRate(rate_);
+        const double outputRate = rate_ * advance_.windowScale;
+        advance_.correctionRate = outputRate - rate_;
+        const double radius = 32767 * pending_.stickForRate(outputRate);
         out.x = static_cast<std::int16_t>(std::lround(radius * unitX_));
         out.y = static_cast<std::int16_t>(std::lround(radius * unitY_));
-        out.rate = rate_;
+        out.rate = outputRate;
         return out;
     }
 private:
+    struct Advance {
+        double balance{}, correctionRate{}, x{}, y{};
+        double windowScale = 1.0;
+        HostTime poll{};
+
+        void account(HostTime interval) {
+            // A delayed send holds the preceding command longer. Settle actual
+            // time before choosing how much of the next batch is still owed.
+            balance += correctionRate * (double(interval) / 1e7);
+            correctionRate = 0;
+            // If a discounted command was held too long, end the adjustment.
+            // A later command must never accelerate to refund that late tick.
+            if (balance < 1e-9) {
+                balance = 0;
+                windowScale = 1.0;
+            }
+        }
+        void setWindow(double budget, double unitX, double unitY, HostTime input, HostTime now) {
+            windowScale = 1.0;
+            if (!balance || input <= poll) return;
+            if (unitX*x + unitY*y < .97 || now-poll > 8*tick || budget <= 0) {
+                balance = 0;
+                return;
+            }
+            // Preserve the sign and duration even when this window is short.
+            windowScale -= std::min(balance / budget, .5);
+        }
+    } advance_;
+
+    Output advanceDuringGap(HostTime now, HostTime interval) {
+        // Only bridge a missing poll in an established moderate-speed swipe.
+        // Both the accumulated counts and the latest report must agree with it.
+        if (!pending_.unpolledLook || std::abs(pending_.inputSeconds - .004) > .0015 ||
+            interval < 3*tick/4 || interval > 5*tick/4 ||
+            now-lastPoll_ <= tick || now-lastPoll_ > 4*tick || advance_.balance != 0 ||
+            rate_ < .17*pending_.maxRate() || rate_ > .80*pending_.maxRate()) return {};
+        const auto raw = pending_.unpolledLook->latest();
+        if (raw.time <= lastPoll_ || raw.time > now || now-raw.time >= tick/4) return {};
+        const double along = raw.x*unitX_ + raw.y*unitY_;
+        if (along <= 0 || along < .98*std::hypot(raw.x,raw.y) ||
+            raw.lastX*unitX_ + raw.lastY*unitY_ <= 0) return {};
+        const double travel = along * pending_.ratePerCount;
+        const double measuredRate = travel * 1e7 / double(raw.time - lastPoll_);
+        if (measuredRate < .20 * pending_.maxRate() || measuredRate > .65 * pending_.maxRate() ||
+            measuredRate < .80 * rate_ || measuredRate > 1.20 * rate_) return {};
+        // A coalesced report after a UI stall cannot establish continuous motion.
+        if (std::hypot(raw.lastX, raw.lastY) * pending_.ratePerCount > .002 * measuredRate) return {};
+        const double rate = std::min(rate_, .5 * travel * (1e7/tick));
+        advance_.correctionRate = rate;
+        advance_.x = unitX_;
+        advance_.y = unitY_;
+        advance_.poll = lastPoll_;
+        const double radius = 32767 * pending_.stickForRate(rate);
+        return {std::int16_t(std::lround(radius*unitX_)), std::int16_t(std::lround(radius*unitY_)), 0, rate};
+    }
     struct PrecisionTravel {
         struct Delta { double x = 0.0, y = 0.0; };
         Delta next, following, previous;
@@ -440,6 +530,7 @@ private:
     MouseLookDelta pending_;
     HostTime releaseAt_ = 0, lastSample_ = 0, lastSend_ = 0, lastInput_ = 0, pendingSince_ = 0;
     double remaining_ = 0, rate_ = 0, unitX_ = 0, unitY_ = 0;
+    HostTime lastPoll_ = 0;
     double requestedX_ = 0, requestedY_ = 0, overflow_ = 0;
 };
 

@@ -550,6 +550,57 @@ static void mapDirectionChanges() {
     std::cout << "MAP_TURNS cardinal/diagonal reversal and shallow bend passed\n";
 }
 
+static void mouseLookLatePoll(bool driving, bool delayReports) {
+    using Sender = remoteplay::MouseLookSender;
+    ui::Ps5KeyboardMouse mapper;
+    mapper.beginRawMouse();
+    mapper.setLookSpeedPercent(300);
+    mapper.setMouseStartPercent(0);
+    mapper.lookCurve = ui::Ps5MouseDefaults::lookCurve;
+    mapper.restoreDrivingMode(driving);
+    Sender current, polledOnly;
+    int nextPoll = 0, previousPoll = -4, queued = 0, bridged = 0;
+    int lastMotion = 0, baselineLastMotion = 0, firstReverse = -1, baselineReverse = -1;
+    double travel = 0, originalTravel = 0;
+    for (int ms = 0; ms < 690; ++ms) {
+        const auto now = 10'000'000LL + ms*10'000LL;
+        const auto inStall = [](int t) { return t%64 >= 24 && t%64 < 34; };
+        if (ms >= 67 && ms < 584) queued += ms < 322 ? 2 : -2;
+        if (queued && !(delayReports && inStall(ms))) {
+            mapper.mouseMove(queued,0,now);
+            queued = 0;
+        }
+        if (ms == nextPoll) {
+            ui::Ps5KeyboardMouse::MouseMotion motion;
+            mapper.sample((ms-previousPoll)*.001,&motion,now);
+            auto batch = motion.lookDelta.value();
+            current.add(batch,now);
+            batch.unpolledLook.reset();
+            polledOnly.add(batch,now);
+            previousPoll = ms;
+            nextPoll += 4;
+            if (inStall(nextPoll)) nextPoll += 34-nextPoll%64;
+        }
+        if (ms%4) continue;
+        const auto a = current.sample(now), b = polledOnly.sample(now);
+        if (ms >= 147 && ms < 312 && !b.x) {
+            if (!delayReports && a.x <= 0) throw std::runtime_error("dense swipe went neutral during a late poll");
+            if (a.x > 0) ++bridged;
+        }
+        if (delayReports && (a.x != b.x || a.y != b.y))
+            throw std::runtime_error("missing raw reports must not extend a swipe");
+        if (a.x) lastMotion = ms;
+        if (b.x) baselineLastMotion = ms;
+        if (firstReverse < 0 && a.x < 0) firstReverse = ms;
+        if (baselineReverse < 0 && b.x < 0) baselineReverse = ms;
+        travel += a.rate*.004;
+        originalTravel += b.rate*.004;
+    }
+    if ((!delayReports && !bridged) || std::abs(travel-originalTravel) > 1e-7 ||
+        firstReverse != baselineReverse || lastMotion != baselineLastMotion)
+        throw std::runtime_error("late poll changed the turn budget, reversal, or final release");
+}
+
 static void mouseLookDispatch() {
     using Sender = remoteplay::MouseLookSender;
     using Pad = remoteplay::ControllerState;
@@ -562,6 +613,8 @@ static void mouseLookDispatch() {
     // Real 1 kHz mouse reports, 4 ms producer polls and a separate 4 ms sender.
     // The reversal leaves the final moving poll halfway through a playback window.
     for (bool driving : {false, true}) {
+        mouseLookLatePoll(driving,false);
+        mouseLookLatePoll(driving,true);
         ui::Ps5KeyboardMouse mapper;
         mapper.beginRawMouse();
         mapper.setMouseStartPercent(0);
