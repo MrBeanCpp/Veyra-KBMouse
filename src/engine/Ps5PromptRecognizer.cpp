@@ -418,14 +418,38 @@ bool matchesPromptColor(GrayRegion image, const Hint& hint, int w, int h) {
     return matching >= 3 && hasAdjacentLabel(image,{cx-d/2,cy-d/2,d,d});
 }
 
-bool onTutorialPanel(GrayRegion image, int x, int y, int d) {
+// A world selection row can carry a dark badge with three bright dots
+// immediately after the button. Text strokes lack the two dark separators.
+int choiceBadgeOffset(int unit) { return std::lround(unit*1.43f); }
+
+bool hasChoiceDots(GrayRegion image, int x, int y, int unit) {
+    const int spacing = std::max(2, int(std::lround(unit * .30f)));
+    const int flank = std::max(2, int(std::lround(unit * .19f)));
+    if (x < flank || y < spacing || x+flank >= image.rect.width || y+spacing >= image.rect.height)
+        return false;
+    const int gap = std::max(at(image,x,y-spacing/2), at(image,x,y+spacing/2));
+    for (int dy : {0, -spacing, spacing}) {
+        const int surround = std::max({gap, at(image,x-flank,y+dy), at(image,x+flank,y+dy)});
+        if (at(image,x,y+dy) < surround+60) return false;
+    }
+    return true;
+}
+
+bool onTutorialPanel(GrayRegion image, int x, int y, int d, int frameHeight) {
     const int gap = std::lround(d*.60f);
     if (x < gap || y < gap || x+gap >= image.rect.width || y+gap >= image.rect.height) return false;
     int dark = 0;
     for (int dy : {-gap, gap})
         for (int dx : {-gap, 0, gap})
             dark += at(image,x+dx,y+dy) < 69;
-    return dark >= 5;
+    if (dark < 5) return false;
+    const int unit = std::max(10, int(std::lround(frameHeight*.025f)));
+    const int badgeX = x + choiceBadgeOffset(unit);
+    const int tolerance = std::max(1, unit/18);
+    for (int dx : {0, -tolerance, tolerance})
+        for (int dy : {0, -tolerance, tolerance})
+            if (hasChoiceDots(image,badgeX+dx,y+dy,unit)) return false;
+    return true;
 }
 bool samePosition(const Hint &a, const Hint &b) {
     const float tolerance = a.diameter * .52f;
@@ -526,10 +550,11 @@ Rect worldRegion(int w, int h, const Hints &previous) {
 
 ScanPlan ScanScheduler::next(Time now, int w, int h, const Hints &previous) {
     using namespace std::chrono_literals;
-    if (!previous.count && now < nextIdle_ && now < nextDiscovery_) return {};
-    nextIdle_ = now + 55ms;
+    const bool idleProbe = now >= nextIdle_;
+    if (!previous.count && !idleProbe && now < nextDiscovery_) return {};
     const bool discover = now >= nextDiscovery_;
     if (discover) nextDiscovery_ = now + 120ms;
+    if (discover || idleProbe) nextIdle_ = now + 55ms;
     bool menu = false, world = false, tutorial = false;
     for (unsigned i = 0; i < previous.count; ++i) {
         if (previous.items[i].floating)
@@ -541,6 +566,10 @@ ScanPlan ScanScheduler::next(Time now, int w, int h, const Hints &previous) {
     }
     const auto &search = discover ? Hints{} : previous;
     auto objectArea = discover || world ? worldRegion(w,h,search) : Rect{};
+    // Between wide surveys, look where a new crosshair interaction is most
+    // likely. Once acquired, use the normal per-frame tracking region.
+    if (!discover && !world && idleProbe)
+        objectArea = bounds(int(.35*w),int(.35*h),int(.65*w),int(.72*h),w,h);
     if (discover && world) {
         const auto tracked = worldRegion(w,h,previous);
         objectArea = bounds(std::min(objectArea.x,tracked.x), std::min(objectArea.y,tracked.y),
@@ -628,7 +657,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
         if (tutorial) {
             const bool shoulder = button == Button::L1 || button == Button::R1 ||
                                   button == Button::L2 || button == Button::R2;
-            if ((!roundAction(button) && !shoulder) || !onTutorialPanel(image,cx,cy,box.w)) return;
+            if ((!roundAction(button) && !shoulder) || !onTutorialPanel(image,cx,cy,box.w,h)) return;
             if (!hasAdjacentLabel(image,box) && !hasAdjacentLabel(image,box,LabelSide::Left)) return;
         }
         Hint hint{button, x, y, float(std::max(box.w, box.h)) / h, world};
@@ -695,6 +724,21 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                     std::min((r - l + 1) * step, image.rect.width - (l - 1) * step),
                     std::min((b - t + 1) * step, image.rect.height - (t - 1) * step)};
             if (l == 1 || t == 1 || r == nx || b == ny || std::max(box.w, box.h) > unit * 1.8f) continue;
+            // The middle dot can survive a fade or a split exposure before
+            // the button paper forms a connected component. It proposes a
+            // position only; the neighbouring button still has to classify.
+            if (world && !dimCutoff && band == 2 && std::min(box.w,box.h) >= unit*.10f &&
+                std::max(box.w,box.h) <= unit*.26f && std::abs(box.w-box.h) <= step+1) {
+                const int x = box.x+box.w/2, y = box.y+box.h/2;
+                if (hasChoiceDots(image,x,y,unit)) {
+                    // Measure from the middle sampled pixel. The dots sit
+                    // slightly below the optical center of the button.
+                    const int cx = x - step/2 - choiceBadgeOffset(unit);
+                    const int cy = y - step/2 - std::lround(unit*.025f);
+                    if (cx > unit && cy > unit && cx+unit < image.rect.width && cy+unit < image.rect.height)
+                        append({cx-unit/2,cy-unit/2,unit,unit},false);
+                }
+            }
             if (!world && !dimCutoff && band==2 &&
                 (box.w < unit*.73f || box.h < unit*.58f || box.h >= .90f*box.w)) continue;
             // The enclosed paper proposes a center. Check its glyph and the
@@ -921,7 +965,7 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h, GrayRe
         const auto &region = hint.floating ? world : tutorialHint(hint) ? tutorial : menu;
         if (!region.pixels || !region.rect.width || !follow(i, region, w, h, hint)) continue;
         if (tutorialHint(hint) && !onTutorialPanel(region, std::lround(hint.x*w)-region.rect.x,
-                std::lround(hint.y*h)-region.rect.y, std::lround(hint.diameter*h))) continue;
+                std::lround(hint.y*h)-region.rect.y, std::lround(hint.diameter*h),h)) continue;
         if ((roundAction(hint.button) || (hint.floating && hint.button == Button::R3)) &&
             !verifyRoundFace(region,hint,w,h)) continue;
         if (!matchesPromptColor(region,hint,w,h)) continue;
