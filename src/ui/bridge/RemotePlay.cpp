@@ -263,7 +263,7 @@ QVariantList QmlPlayerBridge::ps5PromptLabels(qreal width, qreal height) const {
     const auto dialogueRows = impl_->ps5DialogueLabels.update(hints, mode, i.ps5KeyboardMouse.focusHeld());
     const auto bindings = engine::ps5prompts::dialogueMapping(mode,hints,dialogueRows != 0);
     impl_->engine.ps5Prompts().setMapping(bindings);
-    if (!hints.count) return labels;
+    if (!hints.count || !i.engine.ps5Prompts().replacementsVisible()) return labels;
     const auto& size = i.snapshot.metrics.resolution.output;
     auto view = i.engine.previewView();
     if (view.quarterTurns() != 0) return labels;
@@ -539,6 +539,10 @@ bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
         });
         connect(i.ps5InputCapture.get(), &Ps5InputCapture::helpRequested,
                 this, &QmlPlayerBridge::ps5KeyboardMouseHelpRequested);
+        connect(i.ps5InputCapture.get(), &Ps5InputCapture::nativePromptPreviewChanged, this, [this](bool active) {
+            impl_->engine.ps5Prompts().setNativePromptPreview(active);
+            emit ps5KeyboardMouseChanged(); // Refresh fixed labels immediately, including on a paused menu.
+        });
         connect(i.ps5InputCapture.get(), &Ps5InputCapture::calibrationRequested, this, [this](Ps5CalibrationKey key) {
             if (key == Ps5CalibrationKey::TurnRate) markPs5LookCalibration();
             else markPs5LowLookCalibration(key == Ps5CalibrationKey::Stationary);

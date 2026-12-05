@@ -54,7 +54,12 @@ bool registerTouchpadThread(bool enable) {
 Ps5InputCapture::Ps5InputCapture(Ps5KeyboardMouse& keyboardMouse, std::function<bool(Ps5CalibrationKey)> canCalibrate,
                                  std::function<bool(unsigned)> dialogueShortcut)
     : StreamInputCapture(moonlight::InputRouter::Hotkeys::Disabled, "remoteplay-input"),
-      keyboardMouse_(keyboardMouse), canCalibrate_(std::move(canCalibrate)), dialogueShortcut_(std::move(dialogueShortcut)) {}
+      keyboardMouse_(keyboardMouse), canCalibrate_(std::move(canCalibrate)), dialogueShortcut_(std::move(dialogueShortcut)) {
+    nativePromptPreview_.setSingleShot(true);
+    nativePromptPreview_.setTimerType(Qt::PreciseTimer);
+    nativePromptPreview_.setInterval(3000);
+    connect(&nativePromptPreview_, &QTimer::timeout, this, [this] { emit nativePromptPreviewChanged(false); });
+}
 
 Ps5InputCapture::~Ps5InputCapture() { capture(false); }
 
@@ -98,6 +103,10 @@ void Ps5InputCapture::captureStarted() {
 }
 
 void Ps5InputCapture::captureEnded() {
+    if (nativePromptPreview_.isActive()) {
+        nativePromptPreview_.stop();
+        emit nativePromptPreviewChanged(false);
+    }
     keys_.fill(KeyRoute::Unclaimed);
     if (touchpadRegistered_) {
         registerTouchpadThread(false);
@@ -196,6 +205,13 @@ bool Ps5InputCapture::filterKey(const MSG& msg, qintptr* result) {
             || ((vk == VK_RETURN || vk == VK_TAB) && mods == Qt::AltModifier)) {
             route = KeyRoute::Forward;
             return false;  // Let Qt handle fullscreen or Windows handle Alt+Tab.
+        }
+        if (vk == '0' && mods == Qt::NoModifier) {
+            route = KeyRoute::Consume;
+            const bool alreadyActive = nativePromptPreview_.isActive();
+            nativePromptPreview_.start();
+            if (!alreadyActive) emit nativePromptPreviewChanged(true);
+            return consume();
         }
         if (vk == VK_F1 && mods == Qt::NoModifier) {
             route = KeyRoute::Help;
