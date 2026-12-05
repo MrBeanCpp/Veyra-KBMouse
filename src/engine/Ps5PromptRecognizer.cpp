@@ -435,21 +435,73 @@ bool hasChoiceDots(GrayRegion image, int x, int y, int unit) {
     return true;
 }
 
-bool onTutorialPanel(GrayRegion image, int x, int y, int d, int frameHeight) {
-    const int gap = std::lround(d*.60f);
-    if (x < gap || y < gap || x+gap >= image.rect.width || y+gap >= image.rect.height) return false;
-    int dark = 0;
-    for (int dy : {-gap, gap})
-        for (int dx : {-gap, 0, gap})
-            dark += at(image,x+dx,y+dy) < 69;
-    if (dark < 5) return false;
-    const int unit = std::max(10, int(std::lround(frameHeight*.025f)));
-    const int badgeX = x + choiceBadgeOffset(unit);
-    const int tolerance = std::max(1, unit/18);
-    for (int dx : {0, -tolerance, tolerance})
-        for (int dy : {0, -tolerance, tolerance})
-            if (hasChoiceDots(image,badgeX+dx,y+dy,unit)) return false;
-    return true;
+// The tutorial has a thin rectangular rim. Its translucent interior can be
+// brighter on one side, and the world outside can be darker than the rim.
+bool panelEdge(GrayRegion im, int x, int y, int dx, int dy, int across, int shade, int inside) {
+    int line = 0, contrast = 0, darkInterior = 0;
+    const int ax = dy ? across : 0, ay = dx ? across : 0;
+    for (int k = 0; k < 7; ++k) {
+        const int px = x + dx*k/6, py = y + dy*k/6;
+        const int rim = at(im,px,py), a = at(im,px-ax,py-ay), b = at(im,px+ax,py+ay);
+        if (std::abs(rim-shade) > 9) continue;
+        ++line;
+        contrast += std::max(std::abs(rim-a),std::abs(rim-b)) >= 8;
+        darkInterior += (inside > 0 ? b : a) < 100;
+    }
+    return line >= 6 && contrast >= 4 && darkInterior >= 5;
+}
+
+bool onTutorialPanel(GrayRegion im, int x, int y, int d, int frameWidth, Rect &panel) {
+    const int px = im.rect.x+x, py = im.rect.y+y, radius = d/2;
+    if (panel.width && px-radius >= panel.x && px+radius < panel.x+panel.width &&
+        py-radius >= panel.y && py+radius < panel.y+panel.height) return true;
+    const int cross = std::max(2,d/10), reach = std::max(1,3*d/4);
+    if (x-reach < cross || x+reach >= im.rect.width-cross || y-radius < cross ||
+        y+radius >= im.rect.height-cross) return false;
+    const auto edgeRows = [&](int direction) {
+        std::array<int,4> rows{-1,-1,-1,-1};
+        unsigned count = 0;
+        for (int row = y+direction*radius; row >= cross && row < im.rect.height-cross &&
+             std::abs(row-y) <= 12*d; row += direction) {
+            const int shade = at(im,x,row);
+            if (shade <= 90 && panelEdge(im,x-reach,row,2*reach,0,cross,shade,-direction)) {
+                rows[count++] = row;
+                if (count == rows.size()) break;
+                row += direction*cross;
+            }
+        }
+        return rows;
+    };
+    const auto topRows = edgeRows(-1);
+    if (topRows.front() < 0) return false;
+    const auto bottomRows = edgeRows(1);
+    for (int top : topRows) {
+        if (top < 0) break;
+        const int shade = at(im,x,top);
+        for (int bottom : bottomRows) {
+            if (bottom < 0) break;
+            if (std::abs(at(im,x,bottom)-shade) > 9) continue;
+            // Find both upright sides and verify the horizontal rim all the
+            // way between them. A dark shelf or a single rule has no such box.
+            const auto side = [&](int dir) {
+                for (int col = x+dir*radius; col >= cross && col < im.rect.width-cross; col += dir) {
+                    if (std::abs(at(im,col,top)-shade) <= 9 && std::abs(at(im,col,bottom)-shade) <= 9 &&
+                        panelEdge(im,col,top+cross,0,bottom-top-2*cross,cross,shade,-dir)) return col;
+                }
+                return -1;
+            };
+            const int left = side(-1);
+            // Tutorial cards start at the left HUD margin, including with
+            // a reduced safe area. A shelf elsewhere can also be rectangular.
+            if (left < 0 || left+im.rect.x > frameWidth/12) continue;
+            const int right = side(1);
+            if (right-left < 2*d || !panelEdge(im,left+cross,top,right-left-2*cross,0,cross,shade,1) ||
+                !panelEdge(im,left+cross,bottom,right-left-2*cross,0,cross,shade,-1)) continue;
+            panel = {im.rect.x+left,im.rect.y+top,right-left+1,bottom-top+1};
+            return true;
+        }
+    }
+    return false;
 }
 bool samePosition(const Hint &a, const Hint &b) {
     const float tolerance = a.diameter * .52f;
@@ -513,6 +565,18 @@ bool Hints::sameFixedLabels(const Hints &other) const {
 }
 
 Rect fixedRegion(int w, int h, const Hints &previous, bool tutorial) {
+    if (tutorial && previous.tutorialPanel.width) {
+        const auto &p = previous.tutorialPanel;
+        for (unsigned i = 0; i < previous.count; ++i) {
+            const auto &hint = previous.items[i];
+            if (!tutorialHint(hint)) continue;
+            const float x = hint.x*w, y = hint.y*h;
+            if (x < p.x || x >= p.x+p.width || y < p.y || y >= p.y+p.height)
+                return fixedRegion(w,h,{},true);
+        }
+        const int pad = std::max(4,h/70);
+        return bounds(p.x-pad,p.y-pad,p.x+p.width+pad,p.y+p.height+pad,w,h);
+    }
     int l = w, t = h, r = 0, b = 0;
     for (unsigned i = 0; i < previous.count; ++i) {
         const auto &hint = previous.items[i];
@@ -657,7 +721,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
         if (tutorial) {
             const bool shoulder = button == Button::L1 || button == Button::R1 ||
                                   button == Button::L2 || button == Button::R2;
-            if ((!roundAction(button) && !shoulder) || !onTutorialPanel(image,cx,cy,box.w,h)) return;
+            if ((!roundAction(button) && !shoulder) || !onTutorialPanel(image,cx,cy,box.w,w,result.tutorialPanel)) return;
             if (!hasAdjacentLabel(image,box) && !hasAdjacentLabel(image,box,LabelSide::Left)) return;
         }
         Hint hint{button, x, y, float(std::max(box.w, box.h)) / h, world};
@@ -680,123 +744,87 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
     };
     std::array<Box, 64> tips{};
     unsigned tipCount = 0;
-    for (int row = 1; row <= ny; ++row)
-        for (int col = 1; col <= nx; ++col) {
-            const int seed = row * pitch + col;
-            const auto band = mask_[seed];
-            if (!band) continue;
-            stack_.clear();
-            mask_[seed] = 0;
-            stack_.push_back(seed);
-            int l = col, r = col, t = row, b = row, area = 0;
-            while (!stack_.empty()) {
-                const int point = stack_.back();
-                stack_.pop_back();
-                // Consume the horizontal run in one pass, including pixels already queued by siblings.
-                int x0 = point, x1 = point;
-                while (mask_[x0 - 1] == band)
-                    mask_[--x0] = 0;
-                while (mask_[x1 + 1] == band)
-                    mask_[++x1] = 0;
-                const int y = point / pitch;
-                l = std::min(l, x0 - y * pitch);
-                r = std::max(r, x1 - y * pitch);
-                t = std::min(t, y);
-                b = std::max(b, y);
-                area += x1 - x0 + 1;
-                for (const int dy : {-pitch, pitch}) {
-                    bool within = false;
-                    for (int x = x0; x <= x1; ++x) {
-                        const int n = x + dy;
-                        if (mask_[n] != band) {
-                            within = false;
-                            continue;
-                        }
-                        if (!within) {
-                            mask_[n] = 0;
-                            stack_.push_back(n);
-                        }
-                        within = true;
-                    }
-                }
+    const auto &blobs = components_.collect(mask_.data(),nx,ny,pitch);
+    for (int id = 0; id < int(blobs.size()); ++id) {
+        const auto &[l,r,t,b,area,parent,band] = blobs[id];
+        if (parent != id) continue;
+        Box box{(l - 1) * step, (t - 1) * step,
+                std::min((r - l + 1) * step, image.rect.width - (l - 1) * step),
+                std::min((b - t + 1) * step, image.rect.height - (t - 1) * step)};
+        if (l == 1 || t == 1 || r == nx || b == ny || std::max(box.w, box.h) > unit * 1.8f) continue;
+        // The middle dot can survive a fade or a split exposure before
+        // the button paper forms a connected component. It proposes a
+        // position only; the neighbouring button still has to classify.
+        if (world && !dimCutoff && band == 2 && std::min(box.w,box.h) >= unit*.10f &&
+            std::max(box.w,box.h) <= unit*.26f && std::abs(box.w-box.h) <= step+1) {
+            const int x = box.x+box.w/2, y = box.y+box.h/2;
+            if (hasChoiceDots(image,x,y,unit)) {
+                // Measure from the middle sampled pixel. The dots sit
+                // slightly below the optical center of the button.
+                const int cx = x - step/2 - choiceBadgeOffset(unit);
+                const int cy = y - step/2 - std::lround(unit*.025f);
+                if (cx > unit && cy > unit && cx+unit < image.rect.width && cy+unit < image.rect.height)
+                    append({cx-unit/2,cy-unit/2,unit,unit},false);
             }
-            Box box{(l - 1) * step, (t - 1) * step,
-                    std::min((r - l + 1) * step, image.rect.width - (l - 1) * step),
-                    std::min((b - t + 1) * step, image.rect.height - (t - 1) * step)};
-            if (l == 1 || t == 1 || r == nx || b == ny || std::max(box.w, box.h) > unit * 1.8f) continue;
-            // The middle dot can survive a fade or a split exposure before
-            // the button paper forms a connected component. It proposes a
-            // position only; the neighbouring button still has to classify.
-            if (world && !dimCutoff && band == 2 && std::min(box.w,box.h) >= unit*.10f &&
-                std::max(box.w,box.h) <= unit*.26f && std::abs(box.w-box.h) <= step+1) {
-                const int x = box.x+box.w/2, y = box.y+box.h/2;
-                if (hasChoiceDots(image,x,y,unit)) {
-                    // Measure from the middle sampled pixel. The dots sit
-                    // slightly below the optical center of the button.
-                    const int cx = x - step/2 - choiceBadgeOffset(unit);
-                    const int cy = y - step/2 - std::lround(unit*.025f);
-                    if (cx > unit && cy > unit && cx+unit < image.rect.width && cy+unit < image.rect.height)
-                        append({cx-unit/2,cy-unit/2,unit,unit},false);
-                }
-            }
-            if (!world && !dimCutoff && band==2 &&
-                (box.w < unit*.73f || box.h < unit*.58f || box.h >= .90f*box.w)) continue;
-            // The enclosed paper proposes a center. Check its glyph and the
-            // surrounding disk before accepting it as a button.
-            if (((world && !dimCutoff) || (!world && dimCutoff)) && band == 1 &&
-                std::min(box.w,box.h) >= unit*.32f && std::max(box.w,box.h) <= unit*(world ? .52f : .60f) &&
-                std::abs(box.w-box.h) <= 2*step && area*step*step >= box.w*box.h*(world ? .76f : .65f)) {
-                const int d = std::lround(unit*1.08f);
-                // Fixed rows sample at integer pixel centers. A half-pixel
-                // rounding bias can put a small disabled badge on its keyline.
-                const float offset = world ? 0.f : .5f;
-                const int cx = std::lround(faceCenter(image,box,true,step) - offset);
-                const int cy = std::lround(faceCenter(image,box,false,step) - offset);
-                append({cx-d/2,cy-d/2,d,d}, false, true);
-            }
-            // Downscaling can join a hold ring and the button face into one island.
-            if (box.w > unit * 1.33f && box.h > unit * 1.33f && std::abs(box.w - box.h) <= unit * .14f) {
-                const int insetX = std::lround(box.w * .22f), insetY = std::lround(box.h * .22f);
-                append({box.x + insetX, box.y + insetY, box.w - 2 * insetX, box.h - 2 * insetY}, false);
-                continue;
-            }
-            if (std::max(box.w, box.h) > unit * 1.44f) continue;
-            if (!world && std::min(box.w, box.h) >= unit * .17f && std::max(box.w, box.h) <= unit * .43f &&
-                tipCount < tips.size()) {
-                // A highlighted D-pad axis has two disconnected tips separated by a dark hub.
-                for (unsigned i = 0; i < tipCount; ++i) {
-                    const auto &tip = tips[i];
-                    const int dx = std::abs(tip.x - box.x), dy = std::abs(tip.y - box.y);
-                    if (std::min(dx, dy) > step + 1 || std::max(dx, dy) < unit * .53f ||
-                        std::max(dx, dy) > unit * .81f)
-                        continue;
-                    const int x = std::min(tip.x, box.x), y = std::min(tip.y, box.y);
-                    const int bw = std::max(tip.x + tip.w, box.x + box.w) - x,
-                              bh = std::max(tip.y + tip.h, box.y + box.h) - y;
-                    const int size = std::max(bw, bh), left = x + (bw - size) / 2, top = y + (bh - size) / 2;
-                    if (left < 0 || top < 0 || left + size >= image.rect.width ||
-                        top + size >= image.rect.height)
-                        continue;
-                    // Unlit arms still have a gray interior with black edging; page dots lack both arms.
-                    const int cx = left + size / 2, cy = top + size / 2, arm = size * 3 / 8,
-                              edge = std::max(2, size / 5);
-                    int arms = 0;
-                    for (int sign : {-1, 1}) {
-                        const bool vertical = bh > bw;
-                        const int px = cx + (vertical ? sign * arm : 0), py = cy + (vertical ? 0 : sign * arm);
-                        const int inside = at(image, px, py);
-                        const int side = at(image, px + (vertical ? 0 : edge), py + (vertical ? edge : 0));
-                        if (inside > side + 10 && inside < 150) ++arms;
-                    }
-                    if (arms == 2) append({left, top, size, size}, true);
-                }
-                tips[tipCount++] = box;
-            }
-            if (box.w < unit * .73f || box.h < unit * .58f || box.h > box.w * 1.16f || box.w > box.h * 1.43f)
-                continue;
-            const float fill = float(area * step * step) / (box.w * box.h);
-            if (fill > .30f && fill < 1.01f) append(box, false);
         }
+        if (!world && !dimCutoff && band==2 &&
+            (box.w < unit*.73f || box.h < unit*.58f || box.h >= .90f*box.w)) continue;
+        // The enclosed paper proposes a center. Check its glyph and the
+        // surrounding disk before accepting it as a button.
+        if (((world && !dimCutoff) || (!world && dimCutoff)) && band == 1 &&
+            std::min(box.w,box.h) >= unit*.32f && std::max(box.w,box.h) <= unit*(world ? .52f : .60f) &&
+            std::abs(box.w-box.h) <= 2*step && area*step*step >= box.w*box.h*(world ? .76f : .65f)) {
+            const int d = std::lround(unit*1.08f);
+            // Fixed rows sample at integer pixel centers. A half-pixel
+            // rounding bias can put a small disabled badge on its keyline.
+            const float offset = world ? 0.f : .5f;
+            const int cx = std::lround(faceCenter(image,box,true,step) - offset);
+            const int cy = std::lround(faceCenter(image,box,false,step) - offset);
+            append({cx-d/2,cy-d/2,d,d}, false, true);
+        }
+        // Downscaling can join a hold ring and the button face into one island.
+        if (box.w > unit * 1.33f && box.h > unit * 1.33f && std::abs(box.w - box.h) <= unit * .14f) {
+            const int insetX = std::lround(box.w * .22f), insetY = std::lround(box.h * .22f);
+            append({box.x + insetX, box.y + insetY, box.w - 2 * insetX, box.h - 2 * insetY}, false);
+            continue;
+        }
+        if (std::max(box.w, box.h) > unit * 1.44f) continue;
+        if (!world && std::min(box.w, box.h) >= unit * .17f && std::max(box.w, box.h) <= unit * .43f &&
+            tipCount < tips.size()) {
+            // A highlighted D-pad axis has two disconnected tips separated by a dark hub.
+            for (unsigned i = 0; i < tipCount; ++i) {
+                const auto &tip = tips[i];
+                const int dx = std::abs(tip.x - box.x), dy = std::abs(tip.y - box.y);
+                if (std::min(dx, dy) > step + 1 || std::max(dx, dy) < unit * .53f ||
+                    std::max(dx, dy) > unit * .81f)
+                    continue;
+                const int x = std::min(tip.x, box.x), y = std::min(tip.y, box.y);
+                const int bw = std::max(tip.x + tip.w, box.x + box.w) - x,
+                          bh = std::max(tip.y + tip.h, box.y + box.h) - y;
+                const int size = std::max(bw, bh), left = x + (bw - size) / 2, top = y + (bh - size) / 2;
+                if (left < 0 || top < 0 || left + size >= image.rect.width ||
+                    top + size >= image.rect.height)
+                    continue;
+                // Unlit arms still have a gray interior with black edging; page dots lack both arms.
+                const int cx = left + size / 2, cy = top + size / 2, arm = size * 3 / 8,
+                          edge = std::max(2, size / 5);
+                int arms = 0;
+                for (int sign : {-1, 1}) {
+                    const bool vertical = bh > bw;
+                    const int px = cx + (vertical ? sign * arm : 0), py = cy + (vertical ? 0 : sign * arm);
+                    const int inside = at(image, px, py);
+                    const int side = at(image, px + (vertical ? 0 : edge), py + (vertical ? edge : 0));
+                    if (inside > side + 10 && inside < 150) ++arms;
+                }
+                if (arms == 2) append({left, top, size, size}, true);
+            }
+            tips[tipCount++] = box;
+        }
+        if (box.w < unit * .73f || box.h < unit * .58f || box.h > box.w * 1.16f || box.w > box.h * 1.43f)
+            continue;
+        const float fill = float(area * step * step) / (box.w * box.h);
+        if (fill > .30f && fill < 1.01f) append(box, false);
+    }
 }
 
 bool Recognizer::sampleFace(GrayRegion image, int x, int y, int diameter, Face &out) {
@@ -965,7 +993,7 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h, GrayRe
         const auto &region = hint.floating ? world : tutorialHint(hint) ? tutorial : menu;
         if (!region.pixels || !region.rect.width || !follow(i, region, w, h, hint)) continue;
         if (tutorialHint(hint) && !onTutorialPanel(region, std::lround(hint.x*w)-region.rect.x,
-                std::lround(hint.y*h)-region.rect.y, std::lround(hint.diameter*h),h)) continue;
+                std::lround(hint.y*h)-region.rect.y, std::lround(hint.diameter*h),w,result.tutorialPanel)) continue;
         if ((roundAction(hint.button) || (hint.floating && hint.button == Button::R3)) &&
             !verifyRoundFace(region,hint,w,h)) continue;
         if (!matchesPromptColor(region,hint,w,h)) continue;

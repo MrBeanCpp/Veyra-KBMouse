@@ -10,9 +10,10 @@ namespace {
 using Rgb = std::array<uint8_t, 3>;
 constexpr int width = 160, height = 96, center = 48;
 enum class Location { World, UpperWorld, Tutorial, LeftWorld };
+enum class Panel { Closed, Open, None };
 enum class Text { None, Left, Right };
 
-bool detectsPrompt(Rgb paper, Rgb ink, Text label, Location location) {
+bool detectsPrompt(Rgb paper, Rgb ink, Text label, Location location, Panel panel) {
     const bool tutorial = location == Location::Tutorial;
     const bool leftWorld = location == Location::LeftWorld;
     std::vector<uint8_t> rgba(width * height * 4, 255), gray(width * height);
@@ -20,6 +21,14 @@ bool detectsPrompt(Rgb paper, Rgb ink, Text label, Location location) {
         const int dx = x - center, dy = y - center;
         const int r2 = dx*dx + dy*dy;
         Rgb color{65,48,34};
+        if (tutorial && panel != Panel::None) {
+            constexpr int left = 5, right = 147, top = 8, bottom = 88;
+            if (x >= left && (x <= right || panel == Panel::Open) && y >= top && y <= bottom) {
+                color = {18,19,24};
+                if (y == top || y == bottom || x == left || (panel == Panel::Closed && x == right))
+                    color = {44,45,48};
+            }
+        }
         if (r2 <= 21*21) color = {15,15,15};
         if (r2 <= 19*19) color = paper;
         const bool outer = dy >= -12 && dy <= 10 && std::abs(dx) <= (dy+12)*.58;
@@ -28,7 +37,7 @@ bool detectsPrompt(Rgb paper, Rgb ink, Text label, Location location) {
                            std::abs(std::abs(dx)-std::abs(dy)) <= 2;
         if (tutorial ? cross : (outer && !inner)) color = ink;
         const bool beside = (label == Text::Right && x > 75 && x < 112) ||
-                            (label == Text::Left && x < 23);
+                            (label == Text::Left && x > 10 && x < 23);
         if (beside && x%9 < 4 && std::abs(dy) < 13)
             color = {245,245,245};
         if (leftWorld && (dx-51)*(dx-51)+dy*dy <= 19*19) {
@@ -56,6 +65,25 @@ bool detectsPrompt(Rgb paper, Rgb ink, Text label, Location location) {
     });
 }
 
+// Two runs of band 1 merge on the next row. Band 2 only touches
+// diagonally and stays separate. The long run crosses an eight-byte boundary.
+bool componentsPreserveBandsAndOrder() {
+    constexpr int w = 24, h = 4, pitch = w + 2;
+    std::array<uint8_t,(h+2)*pitch> mask{};
+    const std::array<const char*,h> rows{"100000011110000000020000","111111111110000000002000",
+                                         "010000000010000000002000","000000000000000000000000"};
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) mask[(y+1)*pitch+x+1] = rows[y][x]-'0';
+    detail::PromptComponents scanner;
+    const auto &blobs = scanner.collect(mask.data(),w,h,pitch);
+    std::vector<std::array<int,6>> actual;
+    for (int id = 0; id < int(blobs.size()); ++id) {
+        const auto &b = blobs[id];
+        if (b.parent == id) actual.push_back({b.left,b.right,b.top,b.bottom,b.area,b.band});
+    }
+    return actual == std::vector<std::array<int,6>>{{1,11,1,3,18,1},{20,20,1,1,1,2},{21,21,2,3,2,2}};
+}
+
 bool centerProbeFollowsWideSurvey(Hints previous) {
     using namespace std::chrono_literals;
     ScanScheduler scans;
@@ -73,7 +101,7 @@ bool centerProbeFollowsWideSurvey(Hints previous) {
 
 int main() {
     constexpr Rgb tintedPaper{209,191,170}, tintedInk{74,56,35};
-    struct Case { const char* name; Rgb paper, ink; Text label; bool expected; Location location = Location::World; };
+    struct Case { const char* name; Rgb paper, ink; Text label; bool expected; Location location = Location::World; Panel panel = Panel::Closed; };
     for (const auto& test : {
              Case{"neutral", {242,242,242}, {14,14,14}, Text::None, true},
              Case{"translucent over warm background", tintedPaper, tintedInk, Text::Right, true},
@@ -84,11 +112,17 @@ int main() {
              Case{"tutorial ending with button", {242,242,242}, {14,14,14}, Text::Left, true, Location::Tutorial},
              Case{"world selection inside tutorial search area", {242,242,242}, {14,14,14}, Text::Right, true, Location::LeftWorld},
              Case{"choice dots beside a colored marker", {54,174,187}, {14,14,14}, Text::Right, false, Location::LeftWorld},
+             Case{"button and words on an unframed dark shelf", {242,242,242}, {14,14,14}, Text::Left, false, Location::Tutorial, Panel::None},
+             Case{"missing right panel edge", {242,242,242}, {14,14,14}, Text::Left, false, Location::Tutorial, Panel::Open},
              Case{"isolated disk on panel", {242,242,242}, {14,14,14}, Text::None, false, Location::Tutorial}}) {
-        if (detectsPrompt(test.paper, test.ink, test.label, test.location) != test.expected) {
+        if (detectsPrompt(test.paper, test.ink, test.label, test.location, test.panel) != test.expected) {
             std::cerr << test.name << '\n';
             return 1;
         }
+    }
+    if (!componentsPreserveBandsAndOrder()) {
+        std::cerr << "component connectivity or first-seen order\n";
+        return 1;
     }
     Hints fixed;
     fixed.items[fixed.count++] = {Button::Circle,.97f,.9f,.025f,false};

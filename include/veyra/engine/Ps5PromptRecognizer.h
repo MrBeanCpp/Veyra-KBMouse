@@ -1,5 +1,7 @@
 #pragma once
 
+#include "veyra/engine/detail/Ps5PromptComponents.h"
+
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -43,6 +45,7 @@ struct Hints {
     std::array<Hint, 16> items{};
     unsigned count{};
     int width{}, height{};
+    Rect tutorialPanel{}; // Verified on this frame, in full-frame coordinates.
     bool interactionAboveChoice(const Hint& action, const Hint& choice) const;
     bool dialogueChoice(const Hint &hint, bool driving = false) const;
     bool hasDialogueChoices(bool driving = false) const;
@@ -76,7 +79,7 @@ class Recognizer {
   private:
     void scan(GrayRegion image, bool floating, int width, int height, Hints &result, int dimCutoff = 0);
     std::vector<uint8_t> mask_;
-    std::vector<int> stack_;
+    detail::PromptComponents components_;
     Hints previous_;
     using Face = std::array<uint8_t, 49>;
     static bool sampleFace(GrayRegion image, int x, int y, int diameter, Face &out);
