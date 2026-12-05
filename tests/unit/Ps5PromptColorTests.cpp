@@ -13,7 +13,7 @@ enum class Location { World, UpperWorld, Tutorial, LeftWorld };
 enum class Panel { Closed, Open, None };
 enum class Text { None, Left, Right };
 
-bool detectsPrompt(Rgb paper, Rgb ink, Text label, Location location, Panel panel) {
+bool detectsPrompt(Rgb paper, Rgb ink, Text label, Location location, Panel panel, Button action = Button::Triangle) {
     const bool tutorial = location == Location::Tutorial;
     const bool leftWorld = location == Location::LeftWorld;
     std::vector<uint8_t> rgba(width * height * 4, 255), gray(width * height);
@@ -35,7 +35,9 @@ bool detectsPrompt(Rgb paper, Rgb ink, Text label, Location location, Panel pane
         const bool inner = dy >= -6 && dy <= 6 && std::abs(dx) <= (dy+6)*.58;
         const bool cross = std::max(std::abs(dx),std::abs(dy)) <= 10 &&
                            std::abs(std::abs(dx)-std::abs(dy)) <= 2;
-        if (tutorial ? cross : (outer && !inner)) color = ink;
+        const bool ring = r2 >= 9*9 && r2 <= 13*13;
+        const bool printed = action == Button::Circle ? ring : (outer && !inner);
+        if (tutorial ? cross : printed) color = ink;
         const bool beside = (label == Text::Right && x > 75 && x < 112) ||
                             (label == Text::Left && x > 10 && x < 23);
         if (beside && x%9 < 4 && std::abs(dy) < 13)
@@ -60,7 +62,7 @@ bool detectsPrompt(Rgb paper, Rgb ink, Text label, Location location, Panel pane
     const auto hints = recognizer.update({}, tutorial ? GrayRegion{} : sample, 2560,1440,
                                          tutorial || leftWorld ? sample : GrayRegion{});
     return std::any_of(hints.items.begin(), hints.items.begin()+hints.count, [&](const Hint& h) {
-        return h.floating == !tutorial && h.button == (tutorial ? Button::Cross : Button::Triangle) &&
+        return h.floating == !tutorial && h.button == (tutorial ? Button::Cross : action) &&
                std::hypot(h.x*2560-rect.x-center, h.y*1440-rect.y-center) < 6;
     });
 }
@@ -119,6 +121,12 @@ int main() {
             std::cerr << test.name << '\n';
             return 1;
         }
+    }
+    if (!detectsPrompt({239,239,239},{198,198,198},Text::Right,Location::World,Panel::None) ||
+        !detectsPrompt(tintedPaper,tintedInk,Text::Right,Location::World,Panel::None,Button::Circle) ||
+        detectsPrompt(tintedPaper,tintedInk,Text::None,Location::World,Panel::None,Button::Circle)) {
+        std::cerr << "faded triangle or translucent circle\\n";
+        return 1;
     }
     if (!componentsPreserveBandsAndOrder()) {
         std::cerr << "component connectivity or first-seen order\n";

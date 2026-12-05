@@ -3,7 +3,7 @@ Texture2D<float4> frame : register(t0);
 RWTexture2D<float4> matches : register(u0);
 cbuffer Search : register(b0) {
     uint2 seed; uint diameter; uint radius;
-    uint4 rowsA; uint3 rowsB; uint isTriangle; // seven packed signature rows, then the button flag
+    uint4 rowsA; uint3 rowsB; uint hasBottomStroke; // seven packed signature rows, then the button flag
     uint index; uint2 extent; uint shoulder;
 };
 groupshared uint scores[256];
@@ -14,11 +14,12 @@ groupshared uint runnerScore;
 groupshared int2 winner;
 groupshared uint winnerScore;
 float luma(int2 p) { return dot(frame.Load(int3(p,0)).rgb, float3(.299,.587,.114)); }
-// Same label evidence as the CPU recognizer. Only needed on a tinted triangle.
+// Same label evidence as the CPU recognizer. Only needed on a tinted action.
 bool hasRightLabel(int2 c, int d) {
-    int step=max(1,d/12);
+    // A status badge may sit between the button and the text.
+    int step=max(1,d/16);
     int2 topLeft=c-d/2;
-    int from=topLeft.x+d+step, to=min(int(extent.x),from+2*d);
+    int from=topLeft.x+d+step, to=min(int(extent.x),from+3*d);
     uint edges=0;
     [loop] for(int y=topLeft.y+d/4;y<topLeft.y+3*d/4;y+=step) {
         [loop] for(int x=from+step;x<to;x+=step) {
@@ -41,8 +42,8 @@ bool matchesPromptColor(int2 c, int d) {
         neutral+=max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b))<=12.01/255.;
     }
     if(neutral>=3) return true;
-    if(!isTriangle) return false;
-    // Compare paper to the printed base of this triangle on the current frame.
+    if(!hasBottomStroke) return false;
+    // Compare paper to the lower stroke of this action on the current frame.
     float3 ink=frame.Load(int3(c+int2(0,round(.16*d)),0)).rgb;
     [unroll] for(uint j=1;j<=4;++j) {
         float3 rgb=frame.Load(int3(c+int2(0,round((.16+.04*j)*d)),0)).rgb;

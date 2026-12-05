@@ -368,10 +368,10 @@ Rect bounds(int x0, int y0, int x1, int y1, int w, int h) {
     return {x0, y0, x1 - x0, y1 - y0};
 }
 enum class LabelSide { Right, Left };
-bool hasAdjacentLabel(GrayRegion image, Box box, LabelSide side = LabelSide::Right) {
-    const int step = std::max(1, box.h / 12);
+bool hasAdjacentLabel(GrayRegion image, Box box, LabelSide side = LabelSide::Right, bool allowBadge = false) {
+    const int step = std::max(1, box.h / (allowBadge ? 16 : 12));
     const int from = side == LabelSide::Right ? box.x + box.w + step : box.x - step - 2*box.w;
-    const int to = std::min(image.rect.width, from + 2*box.w);
+    const int to = std::min(image.rect.width, from + (allowBadge ? 3 : 2)*box.w);
     unsigned edges = 0;
     for (int y = box.y + box.h/4; y < box.y + 3*box.h/4; y += step) {
         for (int x = std::max(0,from) + step; x < to; x += step) {
@@ -379,6 +379,97 @@ bool hasAdjacentLabel(GrayRegion image, Box box, LabelSide side = LabelSide::Rig
         }
     }
     return false;
+}
+
+constexpr int brightWorldCutoff = 209;
+
+// Sum and sum of squares over the common printed area of the three competing glyphs.
+struct PrintedShape {
+    Button button;
+    std::array<int, 144> levels{};
+    int sum{}, energy{};
+};
+
+constexpr auto printedShapes() {
+    std::array<PrintedShape,3> shapes{{{Button::Triangle},{Button::Circle},{Button::Square}}};
+    for (auto &shape : shapes) {
+        for (const auto &glyph : glyphs) {
+            if (glyph.button != shape.button) continue;
+            for (int i=0; i<144; ++i) {
+                const int x=2*(i%12)-11, y=2*(i/12)-11;
+                if (x*x+y*y > 110) continue;
+                const char c = glyph.levels[i];
+                const int value = c<='9' ? c-'0' : c-'a'+10;
+                shape.levels[i]=value;
+                shape.sum+=value;
+                shape.energy+=value*value;
+            }
+            break;
+        }
+    }
+    return shapes;
+}
+
+// Match only the printed interior. The ink can fade towards the paper while
+// the outer disk remains opaque, so use correlation independent of exposure.
+bool fadedGlyph(GrayRegion image, int x, int y, int size, Button &button) {
+    static constexpr auto shapes = printedShapes();
+    std::array<float,3> scores{};
+    for (int d : {size, size*9/10}) {
+        std::array<int,12> offsets;
+        for (int i=0; i<12; ++i)
+            offsets[i]=std::lround((2*i-11)*d*(.43f/12));
+        for (int dy : {0,-1,1,-2,2}) for (int dx : {0,-1,1,-2,2}) {
+            int sum=0, energy=0, n=0;
+            std::array<int,3> dot{};
+            for (int j=0; j<12; ++j) for (int i=0; i<12; ++i) {
+                const int u=2*i-11, v=2*j-11;
+                if (u*u+v*v>110) continue;
+                const int value=at(image,x+dx+offsets[i],y+dy+offsets[j]);
+                sum+=value; energy+=value*value; ++n;
+                for (unsigned s=0; s<shapes.size(); ++s) dot[s]+=value*shapes[s].levels[j*12+i];
+            }
+            const int variance=n*energy-sum*sum;
+            if (variance<n*n*8*8) continue;
+            for (unsigned s=0; s<shapes.size(); ++s) {
+                const auto &shape=shapes[s];
+                const float covariance=float(n*dot[s]-sum*shape.sum);
+                const float denom=float(variance)*(n*shape.energy-shape.sum*shape.sum);
+                if (covariance>0) scores[s]=std::max(scores[s],covariance*covariance/denom);
+            }
+        }
+    }
+    const int best=scores[1]>scores[0] ? 1 : 0;
+    if (scores[best]<.84f*.84f || scores[best]-std::max(scores[1-best],scores[2])<.12f) return false;
+    button=shapes[best].button;
+    return true;
+}
+
+// Fit the disk before reading its ink. During a fade the white face, printed
+// symbol and outer edge change contrast independently; a thresholded island
+// can be several pixels smaller than the visible disk.
+bool fadedAction(GrayRegion image, Box proposal, Box &face, Button &button) {
+    const int d = (proposal.w + proposal.h)/2;
+    const int cx = proposal.x + proposal.w/2, cy = proposal.y + proposal.h/2;
+    const int limit = std::lround(.66f*d);
+    if (std::abs(proposal.w-proposal.h) > d/5 || cx <= limit || cy <= limit ||
+        cx+limit+1 >= image.rect.width || cy+limit+1 >= image.rect.height) return false;
+    const auto edge = [&](int dx, int dy) {
+        int best = 0, peak = 20;
+        for (int r = std::lround(.37f*d); r <= limit; ++r) {
+            const int grad = at(image,cx+(r-1)*dx,cy+(r-1)*dy) - at(image,cx+(r+1)*dx,cy+(r+1)*dy);
+            if (grad > peak) { peak = grad; best = r; }
+        }
+        return best;
+    };
+    const int left=edge(-1,0), right=edge(1,0), top=edge(0,-1), bottom=edge(0,1);
+    if (!left || !right || !top || !bottom || std::abs(left+right-top-bottom)>d/5+1) return false;
+    const int x = cx+int(std::lround(.5f*(right-left))), y = cy+int(std::lround(.5f*(bottom-top)));
+    const int size = (left+right+top+bottom+1)/2;
+    if (!hasButtonFace(image,x,y,size)) return false;
+    face = {x-size/2,y-size/2,size,size};
+
+    return fadedGlyph(image,x,y,size,button);
 }
 
 bool matchesPromptColor(GrayRegion image, const Hint& hint, int w, int h) {
@@ -397,10 +488,10 @@ bool matchesPromptColor(GrayRegion image, const Hint& hint, int w, int h) {
             neutral += std::max({p[0],p[1],p[2]}) - std::min({p[0],p[1],p[2]}) <= 12;
         }
     if (neutral >= 3) return true;
-    if (!hint.floating || hint.button != Button::Triangle) return false;
+    if (!hint.floating || (hint.button != Button::Triangle && hint.button != Button::Circle)) return false;
 
     // Translucent white paper and black ink pick up the same background tint.
-    // Compare them on the verified triangle, at the middle of its bottom stroke.
+    // Both the triangle and circle have ink on the lower vertical radius.
     // Keep this fallback in sync with the display-frame check in Ps5WorldTrack.
     int inkY = cy + std::lround(.16f*diameter);
     for (float offset : {.20f,.24f,.28f,.32f}) {
@@ -415,7 +506,7 @@ bool matchesPromptColor(GrayRegion image, const Hint& hint, int w, int h) {
                     4*std::min({p[0],p[1],p[2]}) >= 3*std::max({p[0],p[1],p[2]});
     }
     const int d = std::lround(diameter);
-    return matching >= 3 && hasAdjacentLabel(image,{cx-d/2,cy-d/2,d,d});
+    return matching >= 3 && hasAdjacentLabel(image,{cx-d/2,cy-d/2,d,d},LabelSide::Right,true);
 }
 
 // A world selection row can carry a dark badge with three bright dots
@@ -646,6 +737,7 @@ ScanPlan ScanScheduler::next(Time now, int w, int h, const Hints &previous) {
 
 void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result, int dimCutoff) {
     if (!image.pixels || image.rect.width < 8 || image.rect.height < 8) return;
+    const bool brightWorld = world && dimCutoff == brightWorldCutoff;
     const int step = std::max(1, h / 700);
     const bool tutorial = !world && image.rect.x + image.rect.width < w/2;
     // A zero border allows four-neighbour walks without a bounds check for each pixel.
@@ -660,7 +752,15 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                               : 0;
         // Separate face exposures in one component pass. A single low cutoff
         // would join a bright trigger plate to its darker progress ring.
-        if (dimCutoff) {
+        if (brightWorld && image.color) {
+            const auto *rgb=image.color+y*step*image.colorPitch;
+            for (int x=0; x<nx; ++x) {
+                const int light=src[x*step];
+                const auto *p=rgb+4*x*step;
+                dst[x]=light>=brightWorldCutoff ? 1 : 2*(light>=155 &&
+                    std::max({p[0],p[1],p[2]})-std::min({p[0],p[1],p[2]})<=32);
+            }
+        } else if (dimCutoff) {
             // Keep disabled gray faces separate from the map underneath without another scan.
             const int low = !world && dimCutoff == 112 ? 85 : dimCutoff;
             for (int x = first; x < nx; ++x) {
@@ -689,6 +789,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
         if (result.count >= result.items.size()) return;
         const int cx = box.x + box.w / 2, cy = box.y + box.h / 2;
         const float x = float(cx + image.rect.x) / w, y = float(cy + image.rect.y) / h;
+        if (brightWorld && (pair || std::abs(box.w-box.h)>box.w/5)) return;
         if (dimCutoff && std::any_of(result.items.begin(), result.items.begin() + result.count,
                 [&](const Hint& item) { return std::abs(item.x-x)*w < box.w*.45f &&
                                                std::abs(item.y-y)*h < box.h*.45f; })) return;
@@ -709,14 +810,28 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
                            (button == Button::R1 || button == Button::L1);
             if (fittedBumper) box = plate;
         }
+        bool fittedAction = false;
         if (fromInterior) {
             if (world) {
                 if (!outlinedAction(image, box, button) || button != Button::Square) return;
             } else if (!enclosedMenuAction(image,box,dimCutoff,button)) return;
-        } else if (!fittedBumper && !classify(image, box, pair, world, tracked, button) &&
-                   !(world && !pair && outlinedAction(image, box, button))) return;
+        } else if (!fittedBumper) {
+            const bool known = classify(image,box,pair,world,tracked,button) ||
+                               (world && !pair && outlinedAction(image,box,button));
+            if (world && !pair && (!known || button==Button::Square)) {
+                Box face;
+                Button recovered;
+                if (fadedAction(image,box,face,recovered)) {
+                    fittedAction=true;
+                    box=face;
+                    button=recovered;
+                }
+            }
+            if (!known && !fittedAction) return;
+        }
         // Unsupported glyphs still compete while classifying similar buttons.
         if (world && worldFace(button) == WorldFace::Unsupported) return;
+        if (brightWorld && button!=Button::Triangle && button!=Button::Circle) return;
         if (world && y < .20f && !hasAdjacentLabel(image,box)) return;
         if (tutorial) {
             const bool shoulder = button == Button::L1 || button == Button::R1 ||
@@ -724,8 +839,9 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
             if ((!roundAction(button) && !shoulder) || !onTutorialPanel(image,cx,cy,box.w,w,result.tutorialPanel)) return;
             if (!hasAdjacentLabel(image,box) && !hasAdjacentLabel(image,box,LabelSide::Left)) return;
         }
-        Hint hint{button, x, y, float(std::max(box.w, box.h)) / h, world};
-        if (!pair && !(fromInterior && !world)) {
+        Hint hint{button, float(box.x+box.w/2+image.rect.x)/w, float(box.y+box.h/2+image.rect.y)/h,
+                  float(std::max(box.w, box.h))/h, world};
+        if (!fittedAction && !pair && !(fromInterior && !world)) {
             hint.x = (image.rect.x + faceCenter(image, box, true, step)) / w;
             hint.y = (image.rect.y + faceCenter(image, box, false, step)) / h;
         }
@@ -938,8 +1054,25 @@ Hints Recognizer::update(GrayRegion menu, GrayRegion world, int w, int h, GrayRe
     }
     scan(tutorial, false, w, h, result);
     scan(world, true, w, h, result);
+    // Re-expose just the interaction area. Very light ink and scenery can
+    // become one island at the ordinary world thresholds.
+    if (world.pixels) {
+        auto bright = world;
+        if (int64_t(world.rect.width)*world.rect.height > int64_t(h)*h/8) {
+            const int x=std::max(world.rect.x,int(.30f*w)), y=std::max(world.rect.y,int(.32f*h));
+            const int right=std::min(world.rect.x+world.rect.width,int(.72f*w));
+            const int bottom=std::min(world.rect.y+world.rect.height,int(.82f*h));
+            if (right>x && bottom>y) {
+                const int dx=x-world.rect.x, dy=y-world.rect.y;
+                bright.pixels+=dy*bright.stride+dx;
+                if (bright.color) bright.color+=dy*bright.colorPitch+4*dx;
+                bright.rect={x,y,right-x,bottom-y};
+            } else bright={};
+        }
+        scan(bright,true,w,h,result,brightWorldCutoff);
+    }
     // A silhouette can split one disk into two exposure bands. Rejoin them
-    // inside the tracked area only; broad discovery stays a single pass.
+    // inside the tracked area only.
     if (world.pixels && int64_t(world.rect.width) * world.rect.height <= int64_t(h) * h / 8)
         scan(world, true, w, h, result, 100);
     std::array<Face, 16> nextReference{};
