@@ -42,11 +42,13 @@ bool matchesPromptColor(int2 c, int d) {
         neutral+=max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b))<=12.01/255.;
     }
     if(neutral>=3) return true;
-    if(!hasBottomStroke) return false;
-    // Compare paper to the lower stroke of this action on the current frame.
-    float3 ink=frame.Load(int3(c+int2(0,round(.16*d)),0)).rgb;
+    bool bumper=shoulder==1;
+    if(!hasBottomStroke && !bumper) return false;
+    // A bumper has a vertical letter stem to the left of the center.
+    int2 stroke=bumper ? int2(-1,0) : int2(0,1);
+    float3 ink=frame.Load(int3(c+stroke*(int)round(.16*d),0)).rgb;
     [unroll] for(uint j=1;j<=4;++j) {
-        float3 rgb=frame.Load(int3(c+int2(0,round((.16+.04*j)*d)),0)).rgb;
+        float3 rgb=frame.Load(int3(c+stroke*(int)round((.16+.04*j)*d),0)).rgb;
         if(dot(rgb-ink,float3(.299,.587,.114))<0) ink=rgb;
     }
     uint matching=0;

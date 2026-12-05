@@ -488,17 +488,26 @@ bool matchesPromptColor(GrayRegion image, const Hint& hint, int w, int h) {
             neutral += std::max({p[0],p[1],p[2]}) - std::min({p[0],p[1],p[2]}) <= 12;
         }
     if (neutral >= 3) return true;
-    if (!hint.floating || (hint.button != Button::Triangle && hint.button != Button::Circle)) return false;
+    const bool bumper = worldFace(hint.button) == WorldFace::Bumper;
+    if (!hint.floating || (!bumper && hint.button != Button::Triangle && hint.button != Button::Circle)) return false;
 
     // Translucent white paper and black ink pick up the same background tint.
-    // Both the triangle and circle have ink on the lower vertical radius.
-    // Keep this fallback in sync with the display-frame check in Ps5WorldTrack.
-    int inkY = cy + std::lround(.16f*diameter);
-    for (float offset : {.20f,.24f,.28f,.32f}) {
-        const int y = cy + std::lround(offset*diameter);
-        if (at(image,cx,y) < at(image,cx,inkY)) inkY = y;
+    // Probe the lower stroke of a face button or the vertical stem of the L
+    // on a bumper. The tinted fallback still requires a matching action label.
+    // Keep these samples in sync with the display shader.
+    int inkX = cx, inkY = cy, darkest = 256;
+    for (float offset : {.16f,.20f,.24f,.28f,.32f}) {
+        const int distance = std::lround(offset*diameter);
+        const int x = bumper ? cx-distance : cx;
+        const int y = bumper ? cy : cy+distance;
+        const int level = at(image,x,y);
+        if (level < darkest) {
+            darkest = level;
+            inkX = x;
+            inkY = y;
+        }
     }
-    const auto* ink = pixel(cx,inkY);
+    const auto* ink = pixel(inkX,inkY);
     unsigned matching = 0;
     for (const auto* p : paper) {
         const auto [low,high] = std::minmax({p[0]-ink[0],p[1]-ink[1],p[2]-ink[2]});
@@ -789,7 +798,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
         if (result.count >= result.items.size()) return;
         const int cx = box.x + box.w / 2, cy = box.y + box.h / 2;
         const float x = float(cx + image.rect.x) / w, y = float(cy + image.rect.y) / h;
-        if (brightWorld && (pair || std::abs(box.w-box.h)>box.w/5)) return;
+        if (brightWorld && (pair || box.h < .62f*box.w || box.h > 1.20f*box.w)) return;
         if (dimCutoff && std::any_of(result.items.begin(), result.items.begin() + result.count,
                 [&](const Hint& item) { return std::abs(item.x-x)*w < box.w*.45f &&
                                                std::abs(item.y-y)*h < box.h*.45f; })) return;
@@ -802,11 +811,11 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
             }
         }
         bool fittedBumper = false;
-        if (!world && !pair && box.h < .93f*box.w && step > 1 &&
+        if (!pair && box.h < .93f*box.w && step > 1 &&
             box.x >= step && box.y >= step && box.x+box.w+step <= image.rect.width &&
             box.y+box.h+step <= image.rect.height) {
             const Box plate = bumperPlate(image,box,step);
-            fittedBumper = classify(image,plate,false,false,tracked,button) &&
+            fittedBumper = classify(image,plate,false,world,tracked,button) &&
                            (button == Button::R1 || button == Button::L1);
             if (fittedBumper) box = plate;
         }
@@ -831,7 +840,7 @@ void Recognizer::scan(GrayRegion image, bool world, int w, int h, Hints &result,
         }
         // Unsupported glyphs still compete while classifying similar buttons.
         if (world && worldFace(button) == WorldFace::Unsupported) return;
-        if (brightWorld && button!=Button::Triangle && button!=Button::Circle) return;
+        if (brightWorld && button!=Button::Triangle && button!=Button::Circle && button!=Button::L1) return;
         if (world && y < .20f && !hasAdjacentLabel(image,box)) return;
         if (tutorial) {
             const bool shoulder = button == Button::L1 || button == Button::R1 ||

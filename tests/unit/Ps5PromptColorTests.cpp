@@ -13,6 +13,20 @@ enum class Location { World, UpperWorld, Tutorial, LeftWorld };
 enum class Panel { Closed, Open, None };
 enum class Text { None, Left, Right };
 
+// Flat top and rounded lower corners of the L1 shoulder prompt.
+Rgb shoulderPixel(int x, int y, Rgb paper, Rgb ink, Rgb background) {
+    const int cornerX = std::max(0, std::abs(x)-8);
+    const int cornerY = std::max(0, y-4);
+    if (std::abs(x)>20 || y < -16 || cornerX*cornerX+cornerY*cornerY>12*12)
+        return background;
+    if (std::abs(x)>18 || y < -14 || cornerX*cornerX+cornerY*cornerY>10*10)
+        return {15,15,15};
+    const bool letter = x>=-9 && x<=2 && y>=-9 && y<=9 && (x<=-5 || y>=6);
+    const bool digit = y>=-9 && y<=9 &&
+        ((x>=5 && x<=9) || (y<=-2 && x>=1 && x<5 && x+y>=-5));
+    return letter || digit ? ink : paper;
+}
+
 bool detectsPrompt(Rgb paper, Rgb ink, Text label, Location location, Panel panel, Button action = Button::Triangle) {
     const bool tutorial = location == Location::Tutorial;
     const bool leftWorld = location == Location::LeftWorld;
@@ -38,6 +52,8 @@ bool detectsPrompt(Rgb paper, Rgb ink, Text label, Location location, Panel pane
         const bool ring = r2 >= 9*9 && r2 <= 13*13;
         const bool printed = action == Button::Circle ? ring : (outer && !inner);
         if (tutorial ? cross : printed) color = ink;
+        if (action == Button::L1)
+            color = shoulderPixel(dx,dy,paper,ink,{65,48,34});
         const bool beside = (label == Text::Right && x > 75 && x < 112) ||
                             (label == Text::Left && x > 10 && x < 23);
         if (beside && x%9 < 4 && std::abs(dy) < 13)
@@ -126,6 +142,13 @@ int main() {
         !detectsPrompt(tintedPaper,tintedInk,Text::Right,Location::World,Panel::None,Button::Circle) ||
         detectsPrompt(tintedPaper,tintedInk,Text::None,Location::World,Panel::None,Button::Circle)) {
         std::cerr << "faded triangle or translucent circle\\n";
+        return 1;
+    }
+    constexpr Rgb shoulderPaper{215,206,177}, shoulderInk{63,59,45};
+    if (!detectsPrompt(shoulderPaper,shoulderInk,Text::Right,Location::World,Panel::None,Button::L1) ||
+        detectsPrompt(shoulderPaper,shoulderInk,Text::None,Location::World,Panel::None,Button::L1) ||
+        detectsPrompt({60,160,200},{20,20,20},Text::Right,Location::World,Panel::None,Button::L1)) {
+        std::cerr << "translucent L1 shoulder prompt\n";
         return 1;
     }
     if (!componentsPreserveBandsAndOrder()) {
