@@ -149,7 +149,6 @@ struct Ps5PromptCapture::Impl {
     Clock::time_point nextCardScan{};
     std::optional<Sample> prepared;
     std::atomic_bool enabled{false}, busy{false};
-    std::atomic_bool nativePromptPreview{false};
     std::atomic_uint64_t revision{0};
     std::atomic<int64_t> cardRequest{0}, confirmedCard{0}, appearedCard{0};
     std::atomic<Mapping> mapping{Mapping::OnFoot};
@@ -266,8 +265,6 @@ struct Ps5PromptCapture::Impl {
 Ps5PromptCapture::Ps5PromptCapture() : impl_(std::make_unique<Impl>()) {}
 Ps5PromptCapture::~Ps5PromptCapture() = default;
 bool Ps5PromptCapture::enabled() const { return impl_->enabled.load(); }
-void Ps5PromptCapture::setNativePromptPreview(bool active) { impl_->nativePromptPreview.store(active); }
-bool Ps5PromptCapture::replacementsVisible() const { return enabled() && !impl_->nativePromptPreview.load(); }
 
 void Ps5PromptCapture::setVehicleCardRequest(int64_t window) {
     // UI thread. Reuse the bounded readback worker even with prompt icons off.
