@@ -52,9 +52,10 @@ bool registerTouchpadThread(bool enable) {
 }
 
 Ps5InputCapture::Ps5InputCapture(Ps5KeyboardMouse& keyboardMouse, std::function<bool(Ps5CalibrationKey)> canCalibrate,
-                                 std::function<bool(unsigned)> dialogueShortcut)
+                                 std::function<bool(unsigned)> dialogueShortcut, std::function<bool()> tryToggleMicMute)
     : StreamInputCapture(moonlight::InputRouter::Hotkeys::Disabled, "remoteplay-input"),
-      keyboardMouse_(keyboardMouse), canCalibrate_(std::move(canCalibrate)), dialogueShortcut_(std::move(dialogueShortcut)) {}
+      keyboardMouse_(keyboardMouse), canCalibrate_(std::move(canCalibrate)), dialogueShortcut_(std::move(dialogueShortcut)),
+      tryToggleMicMute_(std::move(tryToggleMicMute)) {}
 
 Ps5InputCapture::~Ps5InputCapture() { capture(false); }
 
@@ -172,6 +173,11 @@ bool Ps5InputCapture::filterKey(const MSG& msg, qintptr* result) {
         if (vk == 'Z' && mods == (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier)) {
             capture(false);
             emit releaseRequested();
+            return consume();
+        }
+        if (vk == 'M' && mods == (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier)
+            && tryToggleMicMute_ && tryToggleMicMute_()) {
+            route = KeyRoute::Consume;
             return consume();
         }
         // F6 is reserved for the manual driving toggle. Veyra's configured

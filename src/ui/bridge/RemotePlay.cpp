@@ -539,7 +539,7 @@ bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
             using namespace engine::ps5prompts;
             return dialogueShortcut(vk,impl_->ps5KeyboardMouse.driving() ? Mapping::Driving : Mapping::OnFoot,
                                     impl_->engine.ps5Prompts().latest());
-        });
+        }, [this] { return ps5ToggleMicMute(); });
         connect(this, &QmlPlayerBridge::mediaOpenRequested, i.ps5InputCapture.get(),
                 [this] {
                     ps5KeyboardMouseCapture(false);
@@ -1506,14 +1506,17 @@ bool QmlPlayerBridge::ps5EndStream(bool standby) {
     return false;
 #endif
 }
-void QmlPlayerBridge::ps5ToggleMicMute() {
+bool QmlPlayerBridge::ps5ToggleMicMute() {
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     auto& i = *impl_;
-    if (!i.ps5Form.value("mic").toBool() || !i.snapshot.remotePlay) return;
+    if (!i.ps5Form.value("mic").toBool() || !ps5VideoActive()) return false;
     i.ps5MicMuted = !i.ps5MicMuted;
     i.engine.remotePlayMicrophoneMuted(i.ps5MicMuted);
     emit notice(i.ps5MicMuted ? tr("PS5 麦克风已静音") : tr("PS5 麦克风已开启"), false);
     emit ps5Changed();
+    return true;
+#else
+    return false;
 #endif
 }
 void QmlPlayerBridge::ps5Cancel() {

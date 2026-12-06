@@ -1029,7 +1029,7 @@ public:
     Q_INVOKABLE bool ps5SubmitLoginPin(const QString& pin,const QString& requestId);
     Q_INVOKABLE bool ps5CancelLoginPin(const QString& requestId);
     Q_INVOKABLE bool ps5EndStream(bool standby);
-    Q_INVOKABLE void ps5ToggleMicMute();
+    Q_INVOKABLE bool ps5ToggleMicMute();
     Q_INVOKABLE void ps5Cancel();
     Q_INVOKABLE void ps5Calibrate();
     // key: enabled | background (saved preferences ps5CaptureControl / ps5ControlBackground).
