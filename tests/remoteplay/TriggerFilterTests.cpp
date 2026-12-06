@@ -1,9 +1,13 @@
-// Standalone checks for the Remote Play L2/R2 filter. No SDL, console or Chiaki.
+#include "veyra/remoteplay/Types.h"
 #include "veyra/remoteplay/TriggerFilter.h"
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <utility>
 
+using veyra::remoteplay::ControllerFeedback;
+using veyra::remoteplay::ControllerState;
 using veyra::remoteplay::HostTime;
 using veyra::remoteplay::TriggerFilter;
 
@@ -47,6 +51,22 @@ bool consoleSeesL2Release(Source source) {
             for (const auto& e : window) if (e.trigger == 0) consoleL2 = e.value;
     }
     return consoleL2 == 0;
+}
+
+void testFeedbackMerge() {
+    // ControllerFeedback::merge preserves PS5 triggerIntensity state.
+    {
+        ControllerFeedback merged, intensity, rumble;
+        intensity.hasTriggerIntensity = true;
+        intensity.triggerIntensity = 2; // Medium
+        rumble.rumble = true;
+        rumble.left = 120;
+        merged.merge(intensity);
+        merged.merge(rumble);
+        check(merged.hasTriggerIntensity && merged.triggerIntensity == 2 &&
+              merged.rumble && merged.left == 120,
+              "ControllerFeedback::merge preserves hasTriggerIntensity and triggerIntensity");
+    }
 }
 } // namespace
 
@@ -107,6 +127,7 @@ int main() {
         check(!consoleSeesL2Release(rawSource), "model reproduces the stuck L2 without the filter");
         check(consoleSeesL2Release(filtered), "with the filter the console sees the L2 release");
     }
+    testFeedbackMerge();
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -147,6 +147,8 @@ Start with effects off, check picture/sound, then enable effects individually. H
 
 ## Using Veyra
 
+For recorded radio shows and podcasts, Veyra can match [prepared subtitles against local audio fingerprints](docs/RADIO_PODCAST_SUBTITLES.md).
+
 ### Sources and pages
 
 Home offers files, capture card, PS5, PC, Xbox and screen capture. Files/images can also be dropped into the window. Move to the bottom edge to reveal navigation between Home, Cinema, Professional, Colour, Export and Settings.
@@ -182,6 +184,8 @@ Select Nodes at the top of Professional. This is an executable chain editor:
 **Node mode does not support offline export or List mode's global NR protection region.** Switch to List and verify its effects before exporting; graphs are not silently converted.
 
 ### Capture and streaming
+
+PS5 / PS4 Remote Play also supports **PSN remote streaming** (browser sign-in and first connection without LAN pairing); see [docs/PSN_REMOTE_STREAMING.md](docs/PSN_REMOTE_STREAMING.md).
 
 | Source | Setup |
 |---|---|

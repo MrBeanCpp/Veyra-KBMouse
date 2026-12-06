@@ -32,6 +32,7 @@ Item {
                 property string pinRequestId: ""
                 property string pairedCode: ""
                 property int ps5RestartCalls: 0
+                property int xboxResyncCalls: 0
                 signal ps5PairSaved()
 
                 property QtObject xbox: QtObject {
@@ -78,6 +79,10 @@ Item {
                     changes[key] = value
                     if (key === "enabled") changes.state = value ? "starting" : "off"
                     xboxControl = Object.assign({}, xboxControl, changes)
+                }
+                function resyncXboxGamepad() {
+                    xboxResyncCalls++
+                    return true
                 }
             }
 
@@ -260,6 +265,10 @@ Item {
             compare(bridge.xboxControl.host, "xboxOne")
             bridge.xboxControl = {available: true, enabled: true, state: "connected", host: "xboxOne"}
             tryCompare(connection, "phase", "connected")
+            const resyncBtn = find(panel, "controller-panel-xbox-resync")
+            verify(resyncBtn.visible)
+            click(panel, "controller-panel-xbox-resync")
+            compare(bridge.xboxResyncCalls, 1)
         }
 
     }

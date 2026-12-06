@@ -18,7 +18,8 @@ class RemotePlaySessionSource final : public IFrameSource {
 public:
     explicit RemotePlaySessionSource(bool wakeOnFrame = false);
     ~RemotePlaySessionSource() override { close(); }
-    bool connect(RemotePlayConnectDesc desc);
+    // cancelFlag belongs to the caller and is observed only while connect waits.
+    bool connect(RemotePlayConnectDesc desc,std::stop_token stop={},const std::atomic<bool>* cancelFlag=nullptr);
     // True while the owner loop, including its reconnect retries, still runs.
     bool alive() const { return alive_.load(); }
     bool failed() const { std::lock_guard lock(mutex_); return failed_; }
@@ -30,6 +31,15 @@ public:
     void close() noexcept override;
     void controller(remoteplay::ControllerState state);
     bool loginPin(uint64_t requestId,std::string_view pin);
+    // Any thread; the session owner mutes or unmutes the console microphone on its next pass.
+    void microphoneMuted(bool muted) noexcept { microphoneMuted_.store(muted); }
+    struct StopStatus {
+        bool requested=false,finished=false,standby=false,commandSent=false,disconnected=false;
+        int error=0;unsigned attempt=0;
+    };
+    // Enqueue a user choice. Standby failure leaves the connection alive.
+    bool stopStreaming(bool standby);
+    StopStatus stopStatus()const {std::lock_guard lock(mutex_);return stopStatus_;}
     remoteplay::ControllerFeedback takeFeedback();
     remoteplay::SessionInbox::Snapshot sessionSnapshot() const;
     uint64_t skipped() const;
@@ -48,6 +58,7 @@ private:
     friend struct RemotePlaySessionSourceTestAccess;
     void publishDecoded(const AVFrame*,pipeline::FramePacket,const SourceInfo&);
     void run(std::stop_token, RemotePlayConnectDesc);
+    bool processStopRequest(RemotePlaySource&,std::stop_token);
     remoteplay::ControllerState takeControllerLocked(remoteplay::HostTime now);
     struct Frame { std::shared_ptr<AVFrame> frame; pipeline::FramePacket packet; SourceInfo info; };
     struct ControllerUpdate {
@@ -59,6 +70,7 @@ private:
     std::unique_ptr<void, decltype(&CloseHandle)> frameEvent_{nullptr, &CloseHandle};
     std::jthread owner_;
     std::atomic<bool> alive_{false};
+    std::atomic<bool> microphoneMuted_{false};
     bool initialized_=false, started_=false, failed_=false;
     std::optional<Frame> latest_;
     std::shared_ptr<AVFrame> view_;
@@ -71,6 +83,7 @@ private:
     uint64_t skipped_=0;
     Rates rates_;
     RecoveryStatus recovery_;
+    StopStatus stopStatus_;
     uint64_t publishedSequence_=0;
     remoteplay::ControllerFeedback feedback_;
     sink::CaptureAudioSession audio_;
