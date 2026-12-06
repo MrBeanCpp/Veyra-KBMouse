@@ -2,6 +2,7 @@
   "layout": "app",
   "protectRootRuntimeDlls": true,
   "forkPayload": [
+    "qml/Veyra/InputGuideSettings.qml",
     "qml/Veyra/Ps5InputGuide.qml",
     "qml/Veyra/Ps5InputSettingsDialog.qml",
     "qml/Veyra/Ps5LookCurvePlot.qml",

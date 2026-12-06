@@ -12308,7 +12308,7 @@
     },
     {
       "zh": "仅在切换时显示",
-      "src": "qml/Veyra/SettingsPage.qml",
+      "src": "qml/Veyra/InputGuideSettings.qml",
       "zh-TW": "僅在切換時顯示",
       "en": "Show on changes",
       "ja": "切り替え時のみ",
@@ -29977,7 +29977,7 @@
     },
     {
       "zh": "恢复默认位置",
-      "src": "qml/Veyra/SettingsPage.qml",
+      "src": "qml/Veyra/InputGuideSettings.qml",
       "zh-TW": "恢復預設位置",
       "en": "Reset position",
       "ja": "位置をリセット",
@@ -31713,7 +31713,7 @@
     },
     {
       "zh": "按 F10 释放鼠标，拖动提示条即可保存位置。",
-      "src": "qml/Veyra/SettingsPage.qml",
+      "src": "qml/Veyra/InputGuideSettings.qml",
       "zh-TW": "按 F10 釋放滑鼠，拖曳提示條即可儲存位置。",
       "en": "Press F10 to release the mouse, then drag the indicator. Its position is saved when you release it.",
       "ja": "F10でマウスを解放し、モード表示をドラッグします。指を離すと位置が保存されます。",
@@ -32091,7 +32091,7 @@
     },
     {
       "zh": "接管、切换模式或换挡时显示约 2 秒。F1 随时查看键位。",
-      "src": "qml/Veyra/SettingsPage.qml",
+      "src": "qml/Veyra/InputGuideSettings.qml",
       "zh-TW": "接管、切換模式或換檔時顯示約 2 秒。隨時按 F1 查看按鍵配置。",
       "en": "Shows for about 2 seconds when you take control, switch modes, or change gear. Press F1 anytime to see the controls.",
       "ja": "操作を開始したとき、モードやギアを切り替えたときに約2秒間表示します。F1でいつでもキー配置を確認できます。",
@@ -59461,7 +59461,7 @@
     },
     {
       "zh": "键鼠提示位置",
-      "src": "qml/Veyra/SettingsPage.qml",
+      "src": "qml/Veyra/InputGuideSettings.qml",
       "zh-TW": "鍵鼠提示位置",
       "en": "Indicator position",
       "ja": "モード表示の位置",
@@ -59475,7 +59475,7 @@
     },
     {
       "zh": "键鼠模式提示",
-      "src": "qml/Veyra/SettingsPage.qml",
+      "src": "qml/Veyra/InputGuideSettings.qml",
       "zh-TW": "鍵鼠模式提示",
       "en": "Keyboard and mouse mode indicator",
       "ja": "キーボード・マウスのモード表示",

@@ -44,4 +44,5 @@ DialogGroup {
             }
         }
     }
+    InputGuideSettings { visible: group.mappingEnabled; bridge: group.bridge }
 }

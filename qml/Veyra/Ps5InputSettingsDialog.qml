@@ -87,6 +87,9 @@ DialogLayer {
             }
         }
     }
+    DialogGroup {
+        InputGuideSettings { bridge: veyra }
+    }
     DialogSection { text: qsTr("环顾曲线") }
     DialogGroup {
         Ps5LookCurvePlot {

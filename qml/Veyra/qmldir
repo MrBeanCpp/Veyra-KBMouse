@@ -100,6 +100,7 @@ OnboardingGuide 1.0 OnboardingGuide.qml
 DynamicHudRow 1.0 DynamicHudRow.qml
 Ps5SourceDialog 1.0 Ps5SourceDialog.qml
 Ps5InputSettingsDialog 1.0 Ps5InputSettingsDialog.qml
+InputGuideSettings 1.0 InputGuideSettings.qml
 Ps5PromptIconsRow 1.0 Ps5PromptIconsRow.qml
 XboxMappingGroup 1.0 XboxMappingGroup.qml
 Ps5LookCurvePlot 1.0 Ps5LookCurvePlot.qml
