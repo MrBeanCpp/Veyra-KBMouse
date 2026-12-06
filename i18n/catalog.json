@@ -16046,6 +16046,20 @@
       "tr": "Ayrık hızları ve sürücü sınırları içindeki adayları listeler; cihaz FPS'si 0 bu seçimi kullanır, bağlantıda doğrulanır"
     },
     {
+      "zh": "列表",
+      "src": "qml/Veyra/ProPage.qml",
+      "zh-TW": "列表",
+      "en": "List",
+      "ja": "リスト",
+      "ko": "목록",
+      "es": "Lista",
+      "fr": "Liste",
+      "de": "Liste",
+      "pt-BR": "Lista",
+      "ru": "Список",
+      "tr": "Liste"
+    },
+    {
       "zh": "列表循环",
       "src": "qml/PlaylistWindow.qml",
       "zh-TW": "清單循環",
@@ -27216,6 +27230,20 @@
       "pt-BR": "Ativar anticintilação",
       "ru": "Включить антимерцание",
       "tr": "Titreşim Önlemeyi Etkinleştir"
+    },
+    {
+      "zh": "开始",
+      "src": "qml/Veyra/HomePage.qml",
+      "zh-TW": "開始",
+      "en": "Start",
+      "ja": "開始",
+      "ko": "시작",
+      "es": "Iniciar",
+      "fr": "Démarrer",
+      "de": "Starten",
+      "pt-BR": "Iniciar",
+      "ru": "Старт",
+      "tr": "Başlat"
     },
     {
       "zh": "开始 / 停止录制",
@@ -42464,6 +42492,20 @@
       "tr": "Bekleyenleri temizle"
     },
     {
+      "zh": "清除",
+      "src": "qml/Veyra/ExportPage.qml",
+      "zh-TW": "清除",
+      "en": "Clear",
+      "ja": "消去",
+      "ko": "지우기",
+      "es": "Borrar",
+      "fr": "Effacer",
+      "de": "Leeren",
+      "pt-BR": "Limpar",
+      "ru": "Очистить",
+      "tr": "Temizle"
+    },
+    {
       "zh": "清除 %1 台显示设备的曲线记忆？",
       "src": "qml/ProDisplayPanel.qml",
       "zh-TW": "清除 %1 台顯示裝置的曲線記憶？",
@@ -45542,6 +45584,20 @@
       "pt-BR": "O formato de saída do decodificador de hardware não pode ser importado, e o retorno do software falhou",
       "ru": "Формат вывода аппаратного декодера не может быть импортирован, а резервное программное обеспечение вышло из строя.",
       "tr": "Donanım çözücüsünün çıkış formatı içe aktarılamıyor ve yazılıma geri dönüş başarısız oldu"
+    },
+    {
+      "zh": "确定",
+      "src": "qml/Veyra/VConfirm.qml",
+      "zh-TW": "確定",
+      "en": "OK",
+      "ja": "OK",
+      "ko": "확인",
+      "es": "Aceptar",
+      "fr": "OK",
+      "de": "OK",
+      "pt-BR": "OK",
+      "ru": "ОК",
+      "tr": "Tamam"
     },
     {
       "zh": "确认删除",
@@ -59306,6 +59362,20 @@
       "tr": "Hata 112"
     },
     {
+      "zh": "键位",
+      "src": "qml/Veyra/Ps5InputGuide.qml",
+      "zh-TW": "按鍵配置",
+      "en": "Bindings",
+      "ja": "割り当て",
+      "ko": "키 설정",
+      "es": "Asignaciones",
+      "fr": "Attributions",
+      "de": "Belegung",
+      "pt-BR": "Atalhos",
+      "ru": "Назначения",
+      "tr": "Atamalar"
+    },
+    {
       "zh": "键盘鼠标已交给主机 · Ctrl+Alt+Shift+Z 释放 · +Q 断开",
       "src": "qml/StreamHud.qml",
       "zh-TW": "鍵盤滑鼠已交給主機 · Ctrl+Alt+Shift+Z 釋放 · +Q 斷開",
@@ -62582,6 +62652,20 @@
       "tr": "Sürücü varsayılanı (geçersiz kılma yok)"
     },
     {
+      "zh": "驾驶",
+      "src": "qml/Veyra/Ps5InputGuide.qml",
+      "zh-TW": "駕駛",
+      "en": "Driving",
+      "ja": "運転",
+      "ko": "운전",
+      "es": "Conducción",
+      "fr": "Conduite",
+      "de": "Fahren",
+      "pt-BR": "Direção",
+      "ru": "Вождение",
+      "tr": "Sürüş"
+    },
+    {
       "zh": "验证新版启动",
       "src": "qml/UpdateDialog.qml",
       "zh-TW": "驗證新版啟動",
@@ -63140,6 +63224,20 @@
       "pt-BR": "Pretos",
       "ru": "Чёрные",
       "tr": "Siyahlar"
+    },
+    {
+      "zh": "默认",
+      "src": "src/ui/bridge/Chain.cpp",
+      "zh-TW": "預設",
+      "en": "Default",
+      "ja": "既定",
+      "ko": "기본값",
+      "es": "Predeterminado",
+      "fr": "Par défaut",
+      "de": "Standard",
+      "pt-BR": "Padrão",
+      "ru": "По умолчанию",
+      "tr": "Varsayılan"
     },
     {
       "zh": "默认 150 Mbps；有线千兆可以拉到 300–500，无线卡顿时调低。主机画面简单时实际码率会低于这里的上限",

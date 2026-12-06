@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 UPSTREAM_ONLY = (
     "KeyboardMousePad", "MappedController", "ConsoleAimReadback", "ConsoleAimLuma",
     "ControllerBindingsPage", "ControllerFeelPage", "ControllerMethodPage",
-    "ConsoleKeymapOverlay", "ps5-keyboard-map.v1.json",
+    "ConsoleKeymapOverlay", "ps5-keyboard-map.v1.json", "autoDrivingTrigger",
+    "resolveWebGamepadState",
     "ps5CaptureKeyboard", "xboxCaptureKeyboard", "xboxNativeKey", "xboxNativeMouse",
 )
 
