@@ -411,7 +411,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    // 设置 → 外观 → 启动动画 / 启动音乐 / 剔除遮罩（2.1.9）
                                    "introAnimation", "introMusic", "exclusionOverlay", "fullscreenFrameStats",
                                    "ps5KeyboardMouseEnabled", "ps5PrecisionSmoothing", "ps5PromptIcons", "ps5KeyboardMouseLastDriving",
-                                   "xboxKeyboardMouseEnabled",
+                                   "xboxKeyboardMouseEnabled", "inputGuideAutoHide",
                                    "sourcePresetMemory", "playlistPinned", "fgBorderGuard", "fgAntiFlicker", "amdFlowPyramid", "amdFlowObject",
                                    "vfgPerfOptimized", "fsr4Win10Unlock", "autoWindowsHdr", "proMetersCollapsed"};
     QVariant stored;
@@ -427,6 +427,17 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         if (!ok || n < low || n > high) return false;
         if (key == QLatin1String("liveSubtitleSize") && n != 0 && n < 16) return false;
         stored = n;
+    } else if (key == QLatin1String("inputGuidePosition")) {
+        const auto pos = value.toList();
+        if (pos.size() != 2) return false;
+        QVariantList coordinates;
+        for (const auto& coordinate : pos) {
+            bool ok = false;
+            const double n = coordinate.toDouble(&ok);
+            if (!ok || !(n >= 0 && n <= 1)) return false;
+            coordinates.append(n);
+        }
+        stored = coordinates;
     } else if (flags.contains(key)) {
         stored = value.toBool();
     } else if (key == QLatin1String("liveSubtitleColor")) {

@@ -861,6 +861,14 @@ Window {
     property bool ps5CaptureAfterReconnect: false
     readonly property bool ps5PictureAction: ps5KeyboardMouseArmed || ps5ReconnectOnClick || ps5CaptureAfterReconnect
     readonly property bool mappingPictureAction: ps5PictureAction || xboxMouseArmed
+    function takeMappingControl() {
+        if (root.xboxMouseArmed) {
+            root.contentItem.forceActiveFocus()
+            veyra.beginXboxMapping()
+        } else if (root.ps5PictureAction) {
+            root.requestPs5KeyboardMouse()
+        }
+    }
     readonly property bool ps5ReacquireReady: ps5CaptureAfterReconnect && ps5KeyboardMouseArmed && ps5CaptureControlState === "connected"
 
     function requestPs5KeyboardMouse() {
@@ -991,12 +999,8 @@ Window {
             if (root.page !== "min" && root.page !== "pro" && root.page !== "node") return
             if (p.x < videoHost.x || p.y < videoHost.y || p.x > videoHost.x + videoHost.width
                 || p.y > videoHost.y + videoHost.height) return
-            if (root.xboxMouseArmed) {
-                root.contentItem.forceActiveFocus()
-                veyra.beginXboxMapping()
-            } else if (root.ps5PictureAction) {
-                root.requestPs5KeyboardMouse()
-            } else {
+            if (root.mappingPictureAction) root.takeMappingControl()
+            else {
                 veyra.moonlightCapture(true)
             }
         }
@@ -1073,10 +1077,11 @@ Window {
         mapMenu: xbox ? veyra.xboxMapping.mapMenu : veyra.ps5KeyboardMouseMapMenu
         throttleGear: xbox ? veyra.xboxMapping.throttleGear : veyra.ps5KeyboardMouseThrottleGear
         calibrationHint: veyra.ps5LookCalibrationHint
-        availableWidth: Math.max(0, videoHost.width - 32)
-        x: videoHost.x + videoHost.width - width - 16
-        y: expanded && !fullscreen ? Math.max(0, Math.min(videoHost.y + 16, parent.height - height - 16))
-                                    : videoHost.y + 16
+        viewport: Qt.rect(videoHost.x, videoHost.y, videoHost.width, videoHost.height)
+        position: veyra.preferences.inputGuidePosition ?? [1, 0]
+        autoHide: veyra.preferences.inputGuideAutoHide ?? true
+        onPositionSaved: (horizontal, vertical) => veyra.setPreference("inputGuidePosition", [horizontal, vertical])
+        onCaptureRequested: root.takeMappingControl()
         z: 90
         Connections {
             target: veyra

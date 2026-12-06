@@ -6,7 +6,7 @@ Rectangle {
     id: guide
     objectName: "ps5-input-mode-badge"
     readonly property bool videoCover: true
-    readonly property bool passiveVideoCover: (armed || connectionHint.length > 0) && !captured
+    readonly property bool passiveVideoCover: !armed && connectionHint.length > 0 && !captured
     readonly property real coverRadius: radius
     property bool fullscreen: false
     property bool xbox: false
@@ -18,31 +18,42 @@ Rectangle {
     property int throttleGear: 3
     property string calibrationHint: ""
     property bool expanded: false
-    property bool entryHintShown: false
     property bool trackingMode: false
-    readonly property bool eligible: captured && availableWidth > 0
+    property rect viewport: Qt.rect(0, 0, parent ? parent.width : 0, parent ? parent.height : 0)
+    property var position: [1, 0]
+    property bool autoHide: true
+    signal positionSaved(real horizontal, real vertical)
+    signal captureRequested()
+    readonly property bool eligible: captured && availableWidth > 0 && viewport.height > 0
     readonly property string modeLabel: mapMenu ? qsTr("地图") : driving ? qsTr("驾驶") : qsTr("徒步")
     readonly property color modeColor: driving && !mapMenu ? Theme.accent : Theme.ok
     readonly property int paddingY: expanded ? 10 : 7
-    property real availableWidth: parent ? Math.max(0, parent.width - 32) : Infinity
+    readonly property real availableWidth: Math.max(0, viewport.width - 32)
+    readonly property real travelX: Math.max(0, availableWidth - width * scale)
+    readonly property real travelY: Math.max(0, viewport.height - 32 - height * scale)
+    readonly property real leftEdge: viewport.x + 16
+    readonly property real topEdge: viewport.y + 16
+    readonly property bool waiting: !captured && (armed || connectionHint.length > 0)
 
-    visible: eligible || passiveVideoCover && availableWidth > 0
+    visible: (waiting || eligible) && availableWidth > 0 && viewport.height > 32 && opacity > 0
+    opacity: waiting || (eligible && (!autoHide || expanded || reveal.running)) ? 1 : 0
+    Behavior on opacity { NumberAnimation { duration: Theme.d(140) } }
+    x: leftEdge + (drag.moved ? drag.offsetX : position[0] * travelX)
+    y: topEdge + (drag.moved ? drag.offsetY : position[1] * travelY)
     width: Math.min(availableWidth, expanded ? (fullscreen && driving && !mapMenu ? 474 : 320) : Math.max(96, header.implicitWidth + 24))
     height: content.implicitHeight + paddingY * 2
+    transformOrigin: Item.TopLeft
+    scale: expanded ? Math.min(1, Math.max(1, viewport.height - 32) / Math.max(1, height)) : 1
     radius: expanded ? 11 : height / 2
     color: Theme.card
     border.width: 1
     border.color: Theme.stroke2
 
-    function showEntryHint() {
-        if (!eligible || entryHintShown) return
-        entryHintShown = true
-        entryHint.start()
-    }
     function toggleHelp() {
         if (!eligible) return
         entryHint.stop()
         expanded = !expanded
+        if (!expanded) reveal.restart()
     }
     function beginModeTracking() {
         // Capture and its restored mode can arrive in either binding order.
@@ -50,20 +61,30 @@ Rectangle {
     }
     function syncEligibility() {
         if (eligible) {
-            showEntryHint()
+            entryHint.restart()
+            reveal.restart()
             Qt.callLater(beginModeTracking)
         } else {
             trackingMode = false
             entryHint.stop()
+            reveal.stop()
             switchHint.stop()
             expanded = false
         }
     }
-    onCapturedChanged: if (!captured) entryHintShown = false
-    onDrivingChanged: if (eligible && trackingMode) switchHint.restart()
+    onDrivingChanged: if (eligible && trackingMode) {
+        reveal.restart()
+        if (!autoHide) switchHint.restart()
+    }
+    onMapMenuChanged: if (eligible && trackingMode) reveal.restart()
+    onThrottleGearChanged: if (eligible && trackingMode && driving && !mapMenu) reveal.restart()
     onEligibleChanged: syncEligibility()
     Component.onCompleted: syncEligibility()
 
+    Timer {
+        id: reveal
+        interval: 2000
+    }
     Timer {
         id: entryHint
         interval: 3000
@@ -77,10 +98,10 @@ Rectangle {
         objectName: "ps5-input-mode-toast"
         readonly property bool videoCover: true
         readonly property real coverRadius: radius
-        visible: switchHint.running
-        anchors.top: parent.bottom
-        anchors.right: parent.right
-        anchors.topMargin: 6
+        visible: switchHint.running && !guide.autoHide && !guide.expanded && !guide.mapMenu
+        x: Math.max(guide.leftEdge - guide.x, guide.width - width)
+        y: guide.y + guide.height + 6 + height <= guide.viewport.y + guide.viewport.height
+           ? guide.height + 6 : -height - 6
         width: Math.min(guide.availableWidth, switchText.implicitWidth + 22)
         height: switchText.implicitHeight + 12
         radius: height / 2
@@ -100,6 +121,44 @@ Rectangle {
             font.pixelSize: 12
             font.weight: Font.DemiBold
         }
+    }
+
+    MouseArea {
+        id: drag
+        anchors.fill: parent
+        z: 1
+        enabled: guide.armed && !guide.captured
+        preventStealing: true
+        cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        property point startPointer
+        property point startOffset
+        property real offsetX: 0
+        property real offsetY: 0
+        property bool moved: false
+        onPressed: mouse => {
+            startPointer = mapToItem(guide.parent, mouse.x, mouse.y)
+            startOffset = Qt.point(guide.x - guide.leftEdge, guide.y - guide.topEdge)
+            moved = false
+        }
+        onPositionChanged: mouse => {
+            if (!pressed) return
+            const pointer = mapToItem(guide.parent, mouse.x, mouse.y)
+            const dx = pointer.x - startPointer.x, dy = pointer.y - startPointer.y
+            if (!moved && Math.hypot(dx, dy) < Qt.styleHints.startDragDistance) return
+            offsetX = Math.max(0, Math.min(guide.travelX, startOffset.x + dx))
+            offsetY = Math.max(0, Math.min(guide.travelY, startOffset.y + dy))
+            moved = true
+        }
+        onReleased: {
+            if (moved) {
+                guide.positionSaved(guide.travelX > 0 ? offsetX / guide.travelX : guide.position[0],
+                                    guide.travelY > 0 ? offsetY / guide.travelY : guide.position[1])
+                moved = false
+            } else if (containsMouse) {
+                guide.captureRequested()
+            }
+        }
+        onCanceled: moved = false
     }
 
     component KeyGroup: Column {

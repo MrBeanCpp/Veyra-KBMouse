@@ -12307,6 +12307,20 @@
       "tr": "Yalnızca zorunlu SDR önizleme kapalıyken tam ekranda HDR kaynak oynatırken (veya RTX Video HDR açıkken) Windows HDR'ı otomatik etkinleştirir, tam ekrandan çıkıldığında veya kapatıldığında eski hâline döndürür"
     },
     {
+      "zh": "仅在切换时显示",
+      "src": "qml/Veyra/SettingsPage.qml",
+      "zh-TW": "僅在切換時顯示",
+      "en": "Show on changes",
+      "ja": "切り替え時のみ",
+      "ko": "전환 시에만 표시",
+      "es": "Solo al cambiar",
+      "fr": "Lors des changements",
+      "de": "Bei Änderungen",
+      "pt-BR": "Ao mudar",
+      "ru": "При изменениях",
+      "tr": "Değişikliklerde göster"
+    },
+    {
       "zh": "仅接受驱动尺寸范围与步进支持的值；连接时核对实际格式",
       "src": "qml/CaptureSourceDialog.qml",
       "zh-TW": "僅接受驅動尺寸範圍與步進支援的值；連線時核對實際格式",
@@ -29962,6 +29976,20 @@
       "tr": "Varsayılana sıfırla"
     },
     {
+      "zh": "恢复默认位置",
+      "src": "qml/Veyra/SettingsPage.qml",
+      "zh-TW": "恢復預設位置",
+      "en": "Reset position",
+      "ja": "位置をリセット",
+      "ko": "기본 위치 복원",
+      "es": "Restablecer posición",
+      "fr": "Rétablir la position",
+      "de": "Position zurücksetzen",
+      "pt-BR": "Restaurar posição",
+      "ru": "Сбросить положение",
+      "tr": "Konumu sıfırla"
+    },
+    {
       "zh": "想把 SDR 画面转换为 HDR，可以在支持的显卡和 HDR 显示器上试用 RTX Video HDR。",
       "src": "qml/OnboardingGuide.qml",
       "zh-TW": "若要將 SDR 畫面轉為 HDR，可以在支援的顯示卡和 HDR 顯示器上試用 RTX Video HDR。",
@@ -31684,6 +31712,20 @@
       "tr": "Sürekli kademe düşürüldü: Bu bilgisayar bu ayarı tam kapasiteyle çalıştıramıyor; erken sonlandırıldı"
     },
     {
+      "zh": "按 F10 释放鼠标，拖动提示条即可保存位置。",
+      "src": "qml/Veyra/SettingsPage.qml",
+      "zh-TW": "按 F10 釋放滑鼠，拖曳提示條即可儲存位置。",
+      "en": "Press F10 to release the mouse, then drag the indicator. Its position is saved when you release it.",
+      "ja": "F10でマウスを解放し、モード表示をドラッグします。指を離すと位置が保存されます。",
+      "ko": "F10을 눌러 마우스를 해제한 다음 표시줄을 드래그하세요. 놓으면 위치가 저장됩니다.",
+      "es": "Pulsa F10 para liberar el ratón y arrastra el indicador. La posición se guarda al soltarlo.",
+      "fr": "Appuyez sur F10 pour libérer la souris, puis faites glisser l’indicateur. Sa position est enregistrée lorsque vous le relâchez.",
+      "de": "Drücke F10, um die Maus freizugeben. Ziehe die Anzeige an die gewünschte Stelle. Beim Loslassen wird die Position gespeichert.",
+      "pt-BR": "Pressione F10 para liberar o mouse e arraste o indicador. A posição é salva ao soltá-lo.",
+      "ru": "Нажмите F10, чтобы освободить мышь, затем перетащите индикатор. Положение сохранится, когда вы отпустите кнопку.",
+      "tr": "Fareyi serbest bırakmak için F10’a basın ve göstergeyi sürükleyin. Bıraktığınızda konumu kaydedilir."
+    },
+    {
       "zh": "按下列结构放入文件，再点「下载模型」检查。",
       "src": "qml/LiveTranslationDialog.qml",
       "zh-TW": "請依下列結構放入檔案，再點選「下載模型」檢查。",
@@ -32046,6 +32088,20 @@
       "pt-BR": "Janela de recepção: %1 pacotes",
       "ru": "Окно приёма: %1 пакетов",
       "tr": "Alma penceresi: %1 paket"
+    },
+    {
+      "zh": "接管、切换模式或换挡时显示约 2 秒。F1 随时查看键位。",
+      "src": "qml/Veyra/SettingsPage.qml",
+      "zh-TW": "接管、切換模式或換檔時顯示約 2 秒。隨時按 F1 查看按鍵配置。",
+      "en": "Shows for about 2 seconds when you take control, switch modes, or change gear. Press F1 anytime to see the controls.",
+      "ja": "操作を開始したとき、モードやギアを切り替えたときに約2秒間表示します。F1でいつでもキー配置を確認できます。",
+      "ko": "조작을 시작하거나 모드 또는 기어를 바꿀 때 약 2초간 표시합니다. F1을 누르면 언제든지 키 배치를 확인할 수 있습니다.",
+      "es": "Se muestra unos 2 segundos al tomar el control, cambiar de modo o de marcha. Pulsa F1 para ver los controles.",
+      "fr": "S’affiche environ 2 secondes à la prise de contrôle, au changement de mode ou de vitesse. Appuyez sur F1 pour voir les commandes.",
+      "de": "Erscheint bei der Übernahme der Steuerung sowie beim Modus- oder Gangwechsel für etwa 2 Sekunden. F1 zeigt die Tastenbelegung.",
+      "pt-BR": "Aparece por cerca de 2 segundos ao assumir o controle, mudar de modo ou trocar de marcha. Pressione F1 para ver os controles.",
+      "ru": "Появляется примерно на 2 секунды при перехвате управления, смене режима или передачи. Нажмите F1, чтобы посмотреть назначение клавиш.",
+      "tr": "Kontrolü aldığınızda, modu veya vitesi değiştirdiğinizde yaklaşık 2 saniye görünür. Tuşları görmek için istediğiniz zaman F1’e basın."
     },
     {
       "zh": "控制 AI 增加色彩饱和的程度",
@@ -59402,6 +59458,34 @@
       "pt-BR": "Teclado e mouse não capturado · clique na imagem para capturar",
       "ru": "Клавиатура и мышь не захвачены · щелкните картинку для захвата",
       "tr": "Klavye ve fare yakalanmadı · yakalamak için görüntüye tıklayın"
+    },
+    {
+      "zh": "键鼠提示位置",
+      "src": "qml/Veyra/SettingsPage.qml",
+      "zh-TW": "鍵鼠提示位置",
+      "en": "Indicator position",
+      "ja": "モード表示の位置",
+      "ko": "모드 표시 위치",
+      "es": "Posición del indicador",
+      "fr": "Position de l’indicateur",
+      "de": "Position der Anzeige",
+      "pt-BR": "Posição do indicador",
+      "ru": "Положение индикатора",
+      "tr": "Gösterge konumu"
+    },
+    {
+      "zh": "键鼠模式提示",
+      "src": "qml/Veyra/SettingsPage.qml",
+      "zh-TW": "鍵鼠模式提示",
+      "en": "Keyboard and mouse mode indicator",
+      "ja": "キーボード・マウスのモード表示",
+      "ko": "키보드 및 마우스 모드 표시",
+      "es": "Indicador del modo de teclado y ratón",
+      "fr": "Indicateur du mode clavier et souris",
+      "de": "Modusanzeige für Tastatur und Maus",
+      "pt-BR": "Indicador do modo de teclado e mouse",
+      "ru": "Индикатор режима клавиатуры и мыши",
+      "tr": "Klavye ve fare modu göstergesi"
     },
     {
       "zh": "镜像失败时自动改用 GitHub 直连。",
