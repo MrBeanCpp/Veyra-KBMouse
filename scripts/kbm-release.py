@@ -18,7 +18,7 @@ SCRIPTS = Path(__file__).resolve().parent
 GPU = ("AMD", "NVIDIA")
 RELEASE_LOCKS = SCRIPTS / "kbm-releases"
 FORK = "MrBeanCpp/Veyra-KBMouse"
-EQUIPMENT = ("runtime/", "runtime_local/", "virtualcam/", "media/", "shaders/")
+EQUIPMENT = ("runtime/", "runtime_local/", "virtualcam/", "media/", "shaders/", "GameSub/")
 
 
 def require(ok, message):
@@ -41,6 +41,12 @@ def release_lock(version):
     require(all(re.fullmatch(r"[0-9a-f]{64}", value) for group in ("sources", "donors")
                 for value in lock[group].values()), "Invalid SHA-256 pin")
     return lock
+
+
+def payload_directory(version, lock):
+    layout = lock.get("layout", "versioned")
+    require(layout in ("app", "versioned"), "Unknown portable layout")
+    return "app/" if layout == "app" else f"versions/{version}/"
 
 
 def check_manifest(meta, official, gpu, version, commit, lock):
@@ -70,7 +76,8 @@ def upstream_manifest(args, gpu):
     path = args.upstream / f"Veyra-{args.version}-{gpu}-win64-portable.zip"
     require(file_hash(path) == args.lock["donors"][gpu], f"Unrecognized upstream ZIP: {path}")
     with ZipFile(path) as archive:
-        name, = [n for n in archive.namelist() if n.endswith("/package-manifest.json")]
+        name = path.stem + "/" + payload_directory(args.version, args.lock) + "package-manifest.json"
+        require(name in archive.namelist(), f"Upstream package layout differs from release lock: {path}")
         return json.loads(archive.read(name))
 
 
@@ -85,7 +92,7 @@ def build_pair(args, gpu, official, out, scratch):
     check_manifest(json.loads(manifest.read_bytes()), official, gpu, args.version, args.commit, args.lock)
     name = f"Veyra-{args.version}-kbm-{gpu}-win64-portable"
     with ZipFile(out / (name + ".zip"), "x", ZIP_DEFLATED, compresslevel=3) as archive:
-        prefix = f"{name}/versions/{args.version}/"
+        prefix = name + "/" + payload_directory(args.version, args.lock)
         for rel, path in payload.items():
             archive.write(path, prefix + rel)
         archive.write(manifest, prefix + manifest.name)
@@ -124,7 +131,7 @@ def smoke_player(player, scratch, gpu):
 
 def verify_pair(args, gpu, official, out, scratch):
     name = f"Veyra-{args.version}-kbm-{gpu}-win64-portable"
-    version_dir = f"versions/{args.version}/"
+    version_dir = payload_directory(args.version, args.lock)
     setup = out / (name.removesuffix("-portable") + "-setup.exe")
     dest = scratch / ("installed-" + gpu)
     subprocess.run([args.innounp, "-x", "-a", "-b", "-q", "-y", "-d" + str(dest),
@@ -219,7 +226,7 @@ def check_uploaded(args):
         stem = f"Veyra-{args.version}-kbm-{gpu}-win64"
         zipname = stem + "-portable.zip"
         with ZipFile(args.out / zipname) as archive:
-            path = zipname[:-4] + f"/versions/{args.version}/package-manifest.json"
+            path = zipname[:-4] + "/" + payload_directory(args.version, args.lock) + "package-manifest.json"
             sources = json.loads(archive.read(path))["correspondingSource"]
         required = source_assets(sources, args.version) | {zipname, stem + "-setup.exe"}
         require(required <= expected.keys(), f"Checksum entries missing: {sorted(required - expected.keys())}")

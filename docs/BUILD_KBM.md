@@ -1,6 +1,6 @@
 # Building Veyra KBMouse
 
-Use the upstream instructions for the exact tagged release. This branch integrates [Veyra 2.2.3](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.3). For older 2.2.1 builds see the [2.2.1 instructions](BUILD_2.2.1.md).
+Use the upstream instructions for the exact tagged release. This branch integrates [Veyra 2.2.4](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.4). For older 2.2.1 builds see the [2.2.1 instructions](BUILD_2.2.1.md).
 
 ## Release configuration
 
@@ -18,7 +18,7 @@ VEYRA_UPDATE_TEST_PORT=
 VEYRA_MANUAL_RELEASE_URL=https://github.com/MrBeanCpp/Veyra-KBMouse/releases
 ```
 
-Xbox video and audio need libdatachannel with WebSocket and SRTP support. With vcpkg, install `libdatachannel[ws,srtp]` and `nlohmann-json` with a static x64 triplet and the static MSVC runtime. For optional RIFE support, set `VEYRA_ORT_DML_ROOT` to the header directory described in [RIFE DirectML](RIFE_DIRECTML.md).
+Xbox V2 requires the WebView2 SDK at build time and the Microsoft Edge WebView2 Runtime on the target PC. Xbox V1 video and audio need libdatachannel with WebSocket and SRTP support. With vcpkg, install `libdatachannel[ws,srtp]` and `nlohmann-json` with a static x64 triplet and the static MSVC runtime. For optional RIFE support, set `VEYRA_ORT_DML_ROOT` to the header directory described in [RIFE DirectML](RIFE_DIRECTML.md).
 
 Build `veyra_qml_ui`, `veyra_portable_launcher` and `veyra_update_worker`. Deploy the QML files and shaders next to the player. Run `windeployqt` from the same Qt installation as the one used to build. See the package manifest for the shipped runtime inventory and corresponding source locations.
 
@@ -31,10 +31,12 @@ Run `scripts/kbm-release.py build` for a public AMD and NVIDIA release. The Wind
 - `--sources` contains the corresponding source ZIPs named by the staged manifests, including the KBMouse `git archive` from the exact application commit and the static dependencies used in that build. Unmodified pinned dependency archives can also be supplied in `--upstream`.
 - Use Python 3.11+ with Pillow, Inno Setup and the InnoUnp extractor. Choose a **new** output directory and a short scratch path on the same volume. Verification starts the root launcher from a fresh portable extraction with private preferences for each smoke test. It only extracts Setup with InnoUnp.
 
+For 2.2.4 the launcher loads the player from `app/`. Earlier releases use `versions/<version>/`. The release lock selects the layout used to verify the donor ZIP, build the portable package, and compare it with the extracted installer.
+
 From the repository root, with the paths and the full application commit set in PowerShell:
 
 ```powershell
-$version = "2.2.3"
+$version = "2.2.4"
 python -B scripts/kbm-release.py build --version $version --commit $commit --inputs $inputsDir --upstream $officialDir --sources $sourceDir --out $releaseDir --work $scratchDir --iscc $isccExe --innounp $innoUnpExe
 ```
 
