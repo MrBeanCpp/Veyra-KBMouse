@@ -24,6 +24,32 @@ Build `veyra_qml_ui`, `veyra_portable_launcher` and `veyra_update_worker`. Deplo
 
 ## Packaging a public release
 
+### Local 2.2.4-kbm build
+
+From the 2.2.4 integration worktree, reuse the existing Windows SDK cache in the adjacent
+`.veyra-build` directory. The first command checks inputs while feature development continues.
+Run the second after committing the feature selected for release.
+
+```powershell
+.\scripts\kbm-build-local.ps1 preflight
+.\scripts\kbm-build-local.ps1 build
+```
+
+The build takes a Git archive of the clean HEAD at invocation and compiles that snapshot in
+a separate directory. The developer CMake cache supplies SDK locations only. The release has
+its own compiler options, Qt deployment and manual-update URL. Each edition starts from its
+own pinned upstream portable ZIP. The fork supplies the player, analyzer, launcher, worker,
+QML, translations and additional shaders. The QML and translation files in both finished
+packages must match the application source archive byte for byte. Both virtual camera DLLs and their matching setup
+helper come from the same official archive. Their hashes are checked, and the driver stops if
+the fork changes the virtual camera sources. No installer runs during verification.
+
+Output is under `.veyra-build/releases/Veyra-2.2.4-kbm-<commit>`. The two portable ZIPs
+and two offline installers must pass the checks below before the output directory appears.
+This command only produces local files. GitHub draft creation and upload are separate steps.
+
+### Packaging from prepared inputs
+
 Run `scripts/kbm-release.py build` for a public AMD and NVIDIA release. The Windows CI artifact is a development build and omits proprietary GPU runtimes. Prepare these inputs on Windows:
 
 - `--upstream` contains the two original upstream portable ZIPs. For a new version, add `scripts/kbm-releases/<upstream-version>.json` with both portable ZIP digests from the official release and the matching dependency ZIP digests from its corresponding sources release. Review changes to the component inventory and embedded build features. List only the exact upstream keyboard mapping files intentionally removed by the fork under `removedUpstreamMapping`. Verification rejects their reappearance, missing upstream components, stale exclusions and changes to vendor runtimes. An unknown version requires a reviewed lock file.

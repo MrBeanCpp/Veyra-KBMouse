@@ -59,6 +59,8 @@ def check_manifest(meta, official, gpu, version, commit, lock):
     omitted = set(lock.get("removedUpstreamMapping", []))
     require(omitted <= {row["path"] for row in official["files"]}, "Stale upstream mapping exclusions")
     require(not omitted.intersection(rows), "Removed upstream key mapping is present in the fork")
+    missing = set(lock.get("forkPayload", ())) - rows.keys()
+    require(not missing, f"{gpu} missing KBMouse components: {sorted(missing)}")
     for row in official["files"]:
         name = row["path"]
         if name in omitted:
@@ -67,7 +69,9 @@ def check_manifest(meta, official, gpu, version, commit, lock):
             # The 2.2.1 donor names the Qt version in SBOM paths, not in its header.
             name = re.sub(r"(?<=-)\d+\.\d+\.\d+(?=\.)", meta["qtVersion"], name)
         require(name in rows, f"{gpu} missing upstream component: {name}")
-        if name.startswith(EQUIPMENT) or name == "release-runtime-manifest.json":
+        runtime_dll = (lock.get("protectRootRuntimeDlls", False) and "/" not in name
+                       and name.lower().endswith(".dll") and not name.startswith("Qt6"))
+        if name.startswith(EQUIPMENT) or name.endswith("-runtime-manifest.json") or runtime_dll:
             require(rows[name] == row["sha256"].lower(), f"{gpu} changed upstream component: {name}")
     return rows
 
@@ -79,6 +83,22 @@ def upstream_manifest(args, gpu):
         name = path.stem + "/" + payload_directory(args.version, args.lock) + "package-manifest.json"
         require(name in archive.namelist(), f"Upstream package layout differs from release lock: {path}")
         return json.loads(archive.read(name))
+
+
+def check_fork_resources(source_zip, commit, rows):
+    with ZipFile(source_zip) as archive:
+        require(archive.comment == commit.encode("ascii"), "Mismatched fork source archive")
+        main = "qml/Veyra/Main.qml"
+        prefixes = [n[:-len(main)] for n in archive.namelist() if n == main or n.endswith("/" + main)]
+        require(len(prefixes) == 1, "Expected one fork QML tree in source archive")
+        prefix = prefixes[0]
+        for info in archive.infolist():
+            rel = info.filename.removeprefix(prefix)
+            if info.is_dir() or not info.filename.startswith(prefix) or not rel.startswith(("qml/Veyra/", "i18n/")):
+                continue
+            with archive.open(info) as f:
+                digest = hashlib.file_digest(f, "sha256").hexdigest()
+            require(rows.get(rel) == digest, f"Missing or stale fork resource: {rel}")
 
 
 def build_pair(args, gpu, official, out, scratch):
@@ -147,6 +167,9 @@ def verify_pair(args, gpu, official, out, scratch):
         manifest = version_dir + "package-manifest.json"
         meta = json.loads(z.read(prefix + manifest))
         rows = check_manifest(meta, official, gpu, args.version, args.commit, args.lock)
+        if args.lock.get("forkPayload"):
+            source_dir = args.sources if args.action == "build" else out
+            check_fork_resources(source_dir / f"Veyra-{args.version}-kbm-source.zip", args.commit, rows)
         require(meta["exeSha256"].lower() == rows["veyra_qml_ui.exe"], "Player identity mismatch")
         shared = {version_dir + rel for rel in rows} | {
             manifest, version_dir + "veyra_update_worker.exe", "Veyra.exe",

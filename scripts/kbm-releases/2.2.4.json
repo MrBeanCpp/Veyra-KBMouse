@@ -1,5 +1,17 @@
 {
   "layout": "app",
+  "protectRootRuntimeDlls": true,
+  "forkPayload": [
+    "qml/Veyra/Ps5InputGuide.qml",
+    "qml/Veyra/Ps5InputSettingsDialog.qml",
+    "qml/Veyra/Ps5LookCurvePlot.qml",
+    "qml/Veyra/Ps5PromptIconsRow.qml",
+    "qml/Veyra/Ps5PromptOverlay.qml",
+    "qml/Veyra/XboxMappingGroup.qml",
+    "shaders/Ps5WorldLabel_ps.dxil",
+    "shaders/Ps5WorldLabel_vs.dxil",
+    "shaders/Ps5WorldTrack.dxil"
+  ],
   "donors": {
     "AMD": "3fda91cb73e539186c738b24f5d07480538318bb99488da22642abc051d7344f",
     "NVIDIA": "b3deaf80bcd6cdd060ed99a9a2acbb0b4ce1c0faa3fe1d0d8fd46c403afb9a6b"
