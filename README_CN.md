@@ -26,11 +26,11 @@
 <!-- veyra-creator-and-tutorials:end -->
 
 <!-- veyra-main-pr-integration -->
-**Veyra KBMouse · 2.2.3 集成分支** · [本分支下载和更新说明](https://github.com/MrBeanCpp/Veyra-KBMouse/releases) · [上游 Veyra 2.2.3](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.3)
+**Veyra KBMouse · 2.2.4 集成分支** · [本分支下载和更新说明](https://github.com/MrBeanCpp/Veyra-KBMouse/releases) · [上游 Veyra 2.2.4](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.4)
 
 ## PS5 键鼠模拟手柄
 
-本分支基于 Veyra 2.2.3，新增适配 GTA VI「经典 2/3」键位的实验性键鼠映射。可以直接用于 PS5 串流，也可以用采集卡接收 HDMI 画面、用 PS5 遥控连接回传键鼠操作。
+本分支基于 Veyra 2.2.4，新增适配 GTA VI「经典 2/3」键位的实验性键鼠映射。可以直接用于 PS5 串流，也可以用采集卡接收 HDMI 画面、用 PS5 遥控连接回传键鼠操作。
 
 1. 游戏内选择「经典 2/3」。串流时，在 PS5 来源设置打开「GTA6 键鼠模拟手柄（实验）」。用采集卡时，在采集来源的 PS5 控制区打开同一开关并连接主机。
 2. 点击画面接管键鼠，按 **F1** 看键位，按 **F10** 或切到其他窗口释放。

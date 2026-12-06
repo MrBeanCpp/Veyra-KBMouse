@@ -30,7 +30,7 @@
 <!-- veyra-creator-and-tutorials:end -->
 
 <!-- veyra-main-pr-integration -->
-**Veyra KBMouse · 2.2.3 integration** · [Fork releases](https://github.com/MrBeanCpp/Veyra-KBMouse/releases) · [Upstream Veyra 2.2.3](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.3)
+**Veyra KBMouse · 2.2.4 integration** · [Fork releases](https://github.com/MrBeanCpp/Veyra-KBMouse/releases) · [Upstream Veyra 2.2.4](https://github.com/Likely7/Veyra-NRVideo/releases/tag/v2.2.4)
 
 Experimental Xbox gamepad emulation is available for Xbox streaming and HDMI capture with an Xbox control connection. Enable gamepad input and PC key mapping, then click the picture. F1 shows the keys and F10 releases capture. Xbox saves its look and aim speeds separately. In-game prompt replacement is available on PS5.
 
@@ -165,6 +165,8 @@ Start with effects off, check picture/sound, then enable effects individually. H
 
 ## Using Veyra
 
+For recorded radio shows and podcasts, Veyra can match [prepared subtitles against local audio fingerprints](docs/RADIO_PODCAST_SUBTITLES.md).
+
 ### Sources and pages
 
 Home offers files, capture card, PS5, PC, Xbox and screen capture. Files/images can also be dropped into the window. Move to the bottom edge to reveal navigation between Home, Cinema, Professional, Colour, Export and Settings.
@@ -200,6 +202,8 @@ Select Nodes at the top of Professional. This is an executable chain editor:
 **Node mode does not support offline export or List mode's global NR protection region.** Switch to List and verify its effects before exporting; graphs are not silently converted.
 
 ### Capture and streaming
+
+PS5 / PS4 Remote Play also supports **PSN remote streaming** (browser sign-in and first connection without LAN pairing); see [docs/PSN_REMOTE_STREAMING.md](docs/PSN_REMOTE_STREAMING.md).
 
 | Source | Setup |
 |---|---|

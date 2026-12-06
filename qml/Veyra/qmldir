@@ -22,6 +22,8 @@ ClassicIntro 1.0 ClassicIntro.qml
 LightIntro 1.0 LightIntro.qml
 DuskIntro 1.0 DuskIntro.qml
 VButton 1.0 VButton.qml
+VFocusRing 1.0 VFocusRing.qml
+TabTrap 1.0 TabTrap.qml
 VCard 1.0 VCard.qml
 VDot 1.0 VDot.qml
 VEyebrow 1.0 VEyebrow.qml
@@ -103,6 +105,8 @@ XboxMappingGroup 1.0 XboxMappingGroup.qml
 Ps5LookCurvePlot 1.0 Ps5LookCurvePlot.qml
 Ps5LoginPinDialog 1.0 Ps5LoginPinDialog.qml
 Ps5LoginPinField 1.0 Ps5LoginPinField.qml
+Ps5StopDialog 1.0 Ps5StopDialog.qml
+Ps5StreamStopButton 1.0 Ps5StreamStopButton.qml
 ControllerPanelWindow 1.0 ControllerPanelWindow.qml
 ControllerPanelButton 1.0 ControllerPanelButton.qml
 ControllerConnectionPage 1.0 ControllerConnectionPage.qml

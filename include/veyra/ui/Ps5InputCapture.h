@@ -54,7 +54,7 @@ private:
     std::function<bool(Ps5CalibrationKey)> canCalibrate_;
     std::function<bool(unsigned)> dialogueShortcut_;
     QElapsedTimer sampleClock_;
-    Shortcut screenshot_, fullscreen_, recording_, replay_;
+    Shortcut screenshot_, fullscreen_, recording_, replay_, gameSub_, frameStats_;
     std::array<KeyRoute, 256> keys_{};
     bool touchpadRegistered_ = false;
     bool touchpadClickSeen_ = false;

@@ -2,6 +2,8 @@
 #include "../QmlPlayerBridge_p.h"
 #include "veyra/ui/InterfaceRenderer.h"
 #include "../LoginStartup.h"
+#include "../GameSubController.h"
+#include "../GameSubSubtitlePolicy.h"
 #include <QColor>
 #include <QWindow>
 #include "veyra/ngx/AnrProvider.h"
@@ -102,11 +104,11 @@ QVariantList QmlPlayerBridge::readComponentList() const {
         {"loaded",rifeInstalled},{"experimental",true}};
     const auto vfgDirectory=pipeline::VfgBackend::runtimeDirectory(runtime::localRuntimeDirectory().wstring());
     const bool vfgAvailable=pipeline::VfgBackend::runtimeAvailable(runtime::localRuntimeDirectory().wstring());
-    out<<QVariantMap{{"name",QStringLiteral("NVIDIA VFG")},{"detail",QString::fromStdWString(vfgDirectory)},
+    out<<QVariantMap{{"name",QStringLiteral("VFG (CUDA 原版)")},{"detail",QString::fromStdWString(vfgDirectory)},
         {"loaded",vfgAvailable},{"experimental",true}};
     const auto amdVfgDirectory=pipeline::VfgAmdDmlBackend::runtimeDirectory(runtime::localRuntimeDirectory().wstring());
     const bool amdVfgAvailable=pipeline::VfgAmdDmlBackend::runtimeAvailable(runtime::localRuntimeDirectory().wstring());
-    out<<QVariantMap{{"name",QStringLiteral("AMD VFG (DirectML)")},{"detail",QString::fromStdWString(amdVfgDirectory)},
+    out<<QVariantMap{{"name",QStringLiteral("VFG (性能优化版 · DirectML)")},{"detail",QString::fromStdWString(amdVfgDirectory)},
         {"loaded",amdVfgAvailable},{"experimental",true}};
     const auto manifest = runtime::localRuntimeDirectory() / L"release-runtime-manifest.json";
     QFile file(QString::fromWCharArray(manifest.c_str()));
@@ -206,13 +208,34 @@ QString QmlPlayerBridge::gpuPriorityStatus() const {
     if(status.state==gfx::GpuPriorityState::Pending)return automatic?tr("自动（窗口高 · 全屏实时），创建显卡会话后生效"):tr("创建显卡会话后生效");
     if(status.state==gfx::GpuPriorityState::Unavailable)return tr("系统不支持调整 GPU 优先级");
     if(status.state==gfx::GpuPriorityState::Rejected)return tr("系统未接受设置，当前：%1").arg(status.actual<0?tr("未知"):name(status.actual));
-    if(status.capped&&impl_->obsCompatCap)return tr("已生效：%1（直播 / OBS 兼容已限制实时优先级）").arg(name(status.actual));
-    if(status.overloadCapped&&status.actual>=0&&status.actual<5)return tr("已生效：%1（显卡满载或上屏等待变长，已从“实时”临时退回，恢复正常 10 秒后再用实时）").arg(name(status.actual));
-    if(status.capped)return tr("已生效：%1（抖音直播伴侣运行中，暂不使用实时）").arg(name(status.actual));
-    if(automatic&&impl_->presentation.fullscreen&&status.autoHeld)return tr("自动 · 当前全屏（%1，当前画面未满足实时条件）").arg(name(status.actual));
-    if(automatic&&impl_->presentation.fullscreen)return tr("自动 · 当前全屏（%1）").arg(name(status.actual));
-    if(automatic)return tr("自动 · 已生效：%1").arg(name(status.actual));
-    return tr("已生效：%1").arg(name(status.actual));
+    const QString actualText=status.actual<0?tr("未知"):name(status.actual);
+    if(status.computeCapped)return tr("已生效：%1（AMD 计算兼容）").arg(actualText);
+    if(status.coRunningCapped){
+        const auto obsRaw=impl_->prefString("obsCompat").toStdString();
+        const auto obsLegacy=impl_->prefs.value(QStringLiteral("obsGameCapture"));
+        const auto obsMode=obsCompatibilityMode(obsRaw,obsLegacy.isValid()?std::optional(obsLegacy.toBool()):std::nullopt);
+        const bool obsPriorityCapped=obsMode==ObsCompatibility::On||(obsCompatibilityEnabled(obsMode,impl_->obsRunning)&&automatic);
+        if(impl_->liveCompanionCap&&obsPriorityCapped)return tr("已生效：%1（OBS 兼容 · 抖音直播伴侣）").arg(actualText);
+        if(obsPriorityCapped)return tr("已生效：%1（OBS 兼容）").arg(actualText);
+        if(impl_->liveCompanionCap)return tr("已生效：%1（抖音直播伴侣）").arg(actualText);
+        return tr("已生效：%1（外部程序兼容限制）").arg(actualText);
+    }
+    if(status.overloadCapped&&status.actual>=0&&status.actual<5){
+        const QString reason=status.overloadReason==gfx::GpuPriorityHoldReason::ScanoutWait?tr("上屏等待偏高")
+            :status.overloadReason==gfx::GpuPriorityHoldReason::DwmComposition?tr("检测到系统合成")
+            :tr("显卡持续满载");
+        return tr("自动 · 当前全屏（%1，%2）").arg(actualText,reason);
+    }
+    if(automatic&&impl_->presentation.fullscreen&&status.autoHeld){
+        const QString reason=status.autoHoldReason==gfx::GpuPriorityHoldReason::DwmComposition?tr("检测到系统合成")
+            :status.autoHoldReason==gfx::GpuPriorityHoldReason::WindowOccluded?tr("窗口被遮挡")
+            :status.autoHoldReason==gfx::GpuPriorityHoldReason::ScanoutWait?tr("上屏等待偏高")
+            :tr("等待确认直出全屏");
+        return tr("自动 · 当前全屏（%1，%2）").arg(actualText,reason);
+    }
+    if(automatic&&impl_->presentation.fullscreen)return tr("自动 · 当前全屏（%1）").arg(actualText);
+    if(automatic)return tr("自动 · 当前窗口（%1，窗口模式）").arg(actualText);
+    return tr("已生效：%1").arg(actualText);
 }
 bool QmlPlayerBridge::enhancementPrewarmAvailable() const {
     // PreviewGpuSession::prepare refuses RTX 30/40 (patched FG sessions keep the
@@ -350,6 +373,8 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
     static const QHash<QString, std::pair<int, int>> ranges{
         {"subtitleSize", {16, 56}}, {"subtitleFont", {0, 5}}, {"subtitleOutline", {0, 3}},
         {"subtitleMargin", {0, 240}}, {"subtitleLines", {0, 8}},
+        {"gameSubOffsetMs", {-gameSubOffsetLimitMs, gameSubOffsetLimitMs}}, {"gameSubDisplayMode", {0, 2}},
+        {"gameSubSize", {0, 2}}, {"gameSubPosition", {0, 2}},
         {"liveSubtitlePosition", {0, 1}}, {"liveSubtitleX", {0, 100}}, {"liveSubtitleY", {0, 100}},
         {"liveSubtitleSize", {0, 56}}, {"liveSubtitleShadow", {-1, 8}}, {"liveSubtitleLines", {0, 3}},
         // 列表模式 parameter panel width (ProPage splitter); QML clamps it to the window.
@@ -387,7 +412,8 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
                                    "introAnimation", "introMusic", "exclusionOverlay", "fullscreenFrameStats",
                                    "ps5KeyboardMouseEnabled", "ps5PrecisionSmoothing", "ps5PromptIcons", "ps5KeyboardMouseLastDriving",
                                    "xboxKeyboardMouseEnabled",
-                                   "sourcePresetMemory", "playlistPinned", "fgBorderGuard", "fgAntiFlicker", "amdFlowPyramid", "amdFlowObject"};
+                                   "sourcePresetMemory", "playlistPinned", "fgBorderGuard", "fgAntiFlicker", "amdFlowPyramid", "amdFlowObject",
+                                   "vfgPerfOptimized", "fsr4Win10Unlock", "autoWindowsHdr", "proMetersCollapsed"};
     QVariant stored;
 #ifdef VEYRA_ENABLE_REMOTEPLAY
     if (key == QLatin1String("ps5LookRates")) {
@@ -416,6 +442,10 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         const QString dir = value.toString();
         if (!dir.isEmpty() && !QFileInfo(dir).isDir()) { emit notice(tr("截图目录不存在：%1").arg(dir), true); return false; }
         stored = dir;
+    } else if (key == QLatin1String("hdrScreenshotMode")) {
+        const QString mode = value.toString();
+        if (mode != QLatin1String("sdr") && mode != QLatin1String("both") && mode != QLatin1String("hdr")) return false;
+        stored = mode;
     } else if (key == QLatin1String("recordDir")) {
         const QString dir = value.toString();
         if (!dir.isEmpty() && !QFileInfo(dir).isDir()) { emit notice(tr("录制目录不存在：%1").arg(dir), true); return false; }
@@ -495,7 +525,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         stored = name;
     } else if (key == QLatin1String("language")) {
         const QString v = value.toString();
-        static const QStringList languages{"auto", "zh-CN", "zh-TW", "en", "ja", "ko", "es", "fr", "de", "pt-BR", "ru"};
+        static const QStringList languages{"auto", "zh-CN", "zh-TW", "en", "ja", "ko", "es", "fr", "de", "pt-BR", "ru", "tr"};
         if (!languages.contains(v)) return false;
         stored = v;
     } else if (key == QLatin1String("monitorGpu")) {
@@ -557,6 +587,16 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
             emit ps5KeyboardMouseChanged();
         return;
     }
+    if (key == QLatin1String("gameSubOffsetMs")) {
+        gameSub_->setOffsetMs(gameSubOffsetMs());
+        return;
+    }
+    const bool gameSubAppearanceChanged = key == QLatin1String("gameSubSize") || key == QLatin1String("gameSubPosition");
+    if (gameSubAppearanceChanged || key == QLatin1String("gameSubDisplayMode")) {
+        if (gameSubAppearanceChanged) gameSub_->setAppearance(impl_->gameSubAppearance());
+        if (gameSubEnabled()) drawSubtitleOverlay();
+        return;
+    }
     if (key == "audioDevice") sink::setPreferredRenderEndpoint(impl_->prefString("audioDevice").toStdWString());
     if (key == "audioForceStereo" || key == "audioDevice" || key == "captureAudioMonitor" || key == "captureHdmiPassthrough") {
         const bool downmix = impl_->prefBool("audioForceStereo", false);
@@ -608,6 +648,7 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
     if(key==QLatin1String("obsCompat"))applyCoRunningCap();
     if(key==QLatin1String("processAtDisplaySize"))impl_->engine.setDisplayProcessing(impl_->prefBool("processAtDisplaySize",false));
     if(key==QLatin1String("fullscreenMemoryProtection")){impl_->engine.setFullscreenMemoryProtection(impl_->prefBool("fullscreenMemoryProtection",false));emit mediaStateChanged();emit snapshotChanged();}
+    if(key==QLatin1String("autoWindowsHdr"))syncAutoWindowsHdr(true);
     if(key==QLatin1String("fullscreenFrameStats")||key==QLatin1String("fullscreenFrameStatsCorner")){
         const auto corner=impl_->prefs.value(QStringLiteral("fullscreenFrameStatsCorner"),1).toInt();
         impl_->engine.setFullscreenFrameStats(impl_->prefBool("fullscreenFrameStats",false)?std::clamp(corner,0,3):-1);
@@ -618,6 +659,9 @@ void QmlPlayerBridge::applyPreference(const QString& key) {
     else if (key == QLatin1String("language")) {
         const QString code = i18n::resolve(impl_->prefString("language"));
         if (!i18n::apply(code)) emit notice(tr("这个语言的翻译没有找到，界面保持简体中文"), true);
+        gameSub_->setTraditionalChinese(i18n::current() == QLatin1String("zh-TW"));
+        gameSub_->setSourceLabels(tr("电台:") + QChar(0x00a0), tr("播客:") + QChar(0x00a0));
+        if (gameSubEnabled()) drawSubtitleOverlay();
         if (impl_->qmlEngine) {
             impl_->qmlEngine->setUiLanguage(i18n::current());
             impl_->qmlEngine->retranslate();
@@ -765,7 +809,7 @@ const QVariantMap& shortcutDefaults() {
     static const QVariantMap d{
         {"playPause", "Space"}, {"fullscreen", "F"}, {"lock", "Ctrl+L"},
         {"hold", "V"}, {"screenshot", "F7"}, {"record", "F8"}, {"replay", "F9"},
-        {"fullscreenStats", "F10"}, {"playlist", "Ctrl+P"}, {"toggleMode", "Tab"},
+        {"fullscreenStats", "F10"}, {"toggleGameSub", "Shift+F7"}, {"playlist", "Ctrl+P"}, {"toggleMode", "Tab"},
         {"seekBack", "Left"}, {"seekForward", "Right"},
         {"volumeUp", "Up"}, {"volumeDown", "Down"}, {"mute", "M"},
         {"prevTrack", "PgUp"}, {"nextTrack", "PgDown"},
@@ -850,18 +894,21 @@ void QmlPlayerBridge::applyCoRunningCap() {
     const auto legacy = impl_->prefs.value(QStringLiteral("obsGameCapture"));
     const auto mode = obsCompatibilityMode(raw, legacy.isValid()?std::optional(legacy.toBool()):std::nullopt);
     const bool obs = obsCompatibilityEnabled(mode,impl_->obsRunning);
-    const bool cap = impl_->liveCompanionCap || obs;
-    if (cap != impl_->coRunningCapApplied) {
-        impl_->coRunningCapApplied = cap;
-        gfx::setGpuPriorityCap(cap ? gfx::GpuPriority::High : gfx::GpuPriority::Realtime);
-    }
+    // Explicit obsCompat == "on" and Douyin live companion are hard compat caps;
+    // obsCompat == "auto" only caps automatic GPU priority, never a manual Realtime override.
+    const bool hardCap = impl_->liveCompanionCap || mode == ObsCompatibility::On;
+    const bool autoObsCap = mode == ObsCompatibility::Automatic && obs;
+    impl_->coRunningCapApplied = hardCap || autoObsCap;
+    gfx::setGpuPriorityCap(hardCap ? gfx::GpuPriority::High : gfx::GpuPriority::Realtime);
+    gfx::setGpuPriorityAutoCap(autoObsCap ? gfx::GpuPriority::High : gfx::GpuPriority::Realtime);
     if(obs==impl_->obsCompatCap)return;
     impl_->obsCompatCap=obs;
     impl_->obsJudderSamples=0;
     impl_->obsJudderHintShown=false;
-    veyra::log::info("gpu-priority",std::format("OBS compatibility active={} mode={} obsRunning={} cap={}",
-        obs,int(mode),impl_->obsRunning,cap?"High":"none"));
-    if(obs&&gfx::gpuPriorityStatus().requested==gfx::GpuPriority::Realtime)
+    veyra::log::info("gpu-priority",std::format("OBS compatibility active={} mode={} obsRunning={} hardCap={} autoCap={}",
+        obs,int(mode),impl_->obsRunning,hardCap?"High":"none",autoObsCap?"High":"none"));
+    const auto status = gfx::gpuPriorityStatus();
+    if(obs&&status.requested==gfx::GpuPriority::Realtime&&(mode==ObsCompatibility::On||status.automatic))
         emit notice(tr("直播 / OBS 兼容：GPU 优先级最高用“高”，不用“实时”，避免 OBS 合成和编码掉帧"),false);
     emit preferencesChanged();
 }
@@ -885,7 +932,7 @@ void QmlPlayerBridge::updateLiveCompanionCompat() {
     const auto status = gfx::gpuPriorityStatus();
     veyra::log::warn("overlay-hooks", std::format("Douyin live companion {}: GPU priority cap={} requested={} actual={}",
         running ? "running" : "gone", running ? "high" : "none", int(status.requested), status.actual));
-    if (running && status.capped)
+    if (running && status.coRunningCapped)
         emit notice(tr("检测到抖音直播伴侣：GPU 优先级暂时从“实时”降为“高”，避免两个程序争用显卡时卡死；直播伴侣退出后自动恢复"), false);
     emit preferencesChanged();
 }
@@ -986,6 +1033,11 @@ QString QmlPlayerBridge::screenshotDirectory() const {
     if (!chosen.isEmpty()) return chosen;
     const QString pictures = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
     return QDir(pictures.isEmpty() ? QDir::homePath() : pictures).filePath(QStringLiteral("Veyra"));
+}
+QString QmlPlayerBridge::hdrScreenshotMode() const {
+    const QString mode = impl_->prefString("hdrScreenshotMode");
+    if (mode == QLatin1String("both") || mode == QLatin1String("hdr")) return mode;
+    return QStringLiteral("sdr");
 }
 QString QmlPlayerBridge::lastScreenshot() const { return impl_->lastScreenshot; }
 QString QmlPlayerBridge::dataDirectory() const { return QString::fromStdWString(impl_->dataDir.wstring()); }

@@ -80,6 +80,8 @@ void Ps5InputCapture::setLocalShortcuts(const QVariantMap& shortcuts) {
     fullscreen_ = Shortcut::fromSequence(QKeySequence(shortcuts.value("fullscreen").toString(), QKeySequence::PortableText));
     recording_ = Shortcut::fromSequence(QKeySequence(shortcuts.value("record").toString(), QKeySequence::PortableText));
     replay_ = Shortcut::fromSequence(QKeySequence(shortcuts.value("replay").toString(), QKeySequence::PortableText));
+    gameSub_ = Shortcut::fromSequence(QKeySequence(shortcuts.value("toggleGameSub").toString(), QKeySequence::PortableText));
+    frameStats_ = Shortcut::fromSequence(QKeySequence(shortcuts.value("fullscreenStats").toString(), QKeySequence::PortableText));
 }
 
 double Ps5InputCapture::secondsSinceSample() {
@@ -191,11 +193,12 @@ bool Ps5InputCapture::filterKey(const MSG& msg, qintptr* result) {
         }
         // The player's default F is also the game's interact/exit button.
         const bool gameInteract = vk == 'F' && mods == Qt::NoModifier;
-        if ((vk != VK_F6 && !gameInteract && fullscreen_.matches(vk, mods))
+        if ((vk != VK_F6 && !gameInteract && (fullscreen_.matches(vk, mods)
+            || gameSub_.matches(vk, mods) || frameStats_.matches(vk, mods)))
             || (vk == VK_F11 && mods == Qt::NoModifier)
             || ((vk == VK_RETURN || vk == VK_TAB) && mods == Qt::AltModifier)) {
             route = KeyRoute::Forward;
-            return false;  // Let Qt handle fullscreen or Windows handle Alt+Tab.
+            return false;  // Dispatch configured player shortcuts or let Windows handle Alt+Tab.
         }
         if (vk == VK_F1 && mods == Qt::NoModifier) {
             route = KeyRoute::Help;
