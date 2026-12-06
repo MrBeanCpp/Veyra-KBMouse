@@ -16,7 +16,8 @@ XboxKeyboardMouse::XboxKeyboardMouse(QmlPlayerBridge& bridge, engine::EngineCont
 }
 void XboxKeyboardMouse::createCapture() {
     capture_ = std::make_unique<Ps5InputCapture>(mapper_, [](Ps5CalibrationKey) { return false; },
-                                                 [](unsigned) { return false; });
+                                                 [](unsigned) { return false; }, std::function<bool()>{},
+                                                 [this] { return bridge_.fullscreenStatsShortcutEnabled(); });
     connect(capture_.get(), &StreamInputCapture::capturedChanged, this, [this](bool on) {
         if (!on) engine_.xboxGtaInput(target_, {}, nullptr);
         emit changed();

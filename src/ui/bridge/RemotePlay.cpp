@@ -539,7 +539,7 @@ bool QmlPlayerBridge::ps5KeyboardMouseCapture(bool on) {
             using namespace engine::ps5prompts;
             return dialogueShortcut(vk,impl_->ps5KeyboardMouse.driving() ? Mapping::Driving : Mapping::OnFoot,
                                     impl_->engine.ps5Prompts().latest());
-        }, [this] { return ps5ToggleMicMute(); });
+        }, [this] { return ps5ToggleMicMute(); }, [this] { return fullscreenStatsShortcutEnabled(); });
         connect(this, &QmlPlayerBridge::mediaOpenRequested, i.ps5InputCapture.get(),
                 [this] {
                     ps5KeyboardMouseCapture(false);

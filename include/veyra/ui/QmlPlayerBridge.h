@@ -314,6 +314,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QString dataDirectory READ dataDirectory CONSTANT)
     // Rebindable shortcuts: action -> key sequence text (defaults merged in).
     Q_PROPERTY(QVariantMap shortcuts READ shortcuts NOTIFY preferencesChanged)
+    Q_PROPERTY(bool fullscreenStatsShortcutEnabled MEMBER fullscreenStatsShortcutEnabled_)
     // The interface scale chosen for the next start (0 = follow Windows).
     Q_PROPERTY(int uiScaleActive READ uiScaleActive CONSTANT)
     Q_PROPERTY(bool obsGameCaptureActive READ obsGameCaptureActive CONSTANT)
@@ -771,6 +772,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QVariantList colourLooks READ colourLooks NOTIFY colourLibraryChanged)
 
 public:
+    bool fullscreenStatsShortcutEnabled() const { return fullscreenStatsShortcutEnabled_; }
     QObject* playlist() const;
     Q_INVOKABLE void showPlaylist();
     Q_INVOKABLE bool playAdjacentTrack(int delta);
@@ -1879,6 +1881,7 @@ signals:
     void navigate(const QString& page);
 
 private:
+    bool fullscreenStatsShortcutEnabled_ = false;
     // Structural change: every chain-derived property notifies.
     void emitChainChanged();
     // Value edit of one group; a change of the chain's validity notifies everything.

@@ -1176,8 +1176,11 @@ Window {
     readonly property bool keyInText: K.isTextInput(root.activeFocusItem)
     Shortcut { sequence: veyra.shortcuts.playPause; enabled: !screenCrop.editing && !root.capturingShortcut; onActivated: veyra.togglePlayPause() }
     Shortcut { sequence: veyra.shortcuts.fullscreen; enabled: dialogs.dialog === "" && !root.capturingShortcut; onActivated: root.toggleFullscreen() }
+    Binding { target: veyra; property: "fullscreenStatsShortcutEnabled"; value: statsShortcut.enabled }
     Shortcut {
+        id: statsShortcut
         sequence: veyra.shortcuts.fullscreenStats
+        autoRepeat: false
         enabled: root.fullscreen && dialogs.dialog === "" && !screenCrop.editing && !root.capturingShortcut
         onActivated: veyra.setPreference("fullscreenFrameStats", !veyra.preferences.fullscreenFrameStats)
     }

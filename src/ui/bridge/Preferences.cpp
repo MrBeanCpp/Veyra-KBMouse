@@ -809,7 +809,7 @@ const QVariantMap& shortcutDefaults() {
     static const QVariantMap d{
         {"playPause", "Space"}, {"fullscreen", "F"}, {"lock", "Ctrl+L"},
         {"hold", "V"}, {"screenshot", "F7"}, {"record", "F8"}, {"replay", "F9"},
-        {"fullscreenStats", "F10"}, {"toggleGameSub", "Shift+F7"}, {"playlist", "Ctrl+P"}, {"toggleMode", "Tab"},
+        {"fullscreenStats", ";"}, {"toggleGameSub", "Shift+F7"}, {"playlist", "Ctrl+P"}, {"toggleMode", "Tab"},
         {"seekBack", "Left"}, {"seekForward", "Right"},
         {"volumeUp", "Up"}, {"volumeDown", "Down"}, {"mute", "M"},
         {"prevTrack", "PgUp"}, {"nextTrack", "PgDown"},

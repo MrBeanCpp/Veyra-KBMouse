@@ -52,10 +52,11 @@ bool registerTouchpadThread(bool enable) {
 }
 
 Ps5InputCapture::Ps5InputCapture(Ps5KeyboardMouse& keyboardMouse, std::function<bool(Ps5CalibrationKey)> canCalibrate,
-                                 std::function<bool(unsigned)> dialogueShortcut, std::function<bool()> tryToggleMicMute)
+                                 std::function<bool(unsigned)> dialogueShortcut, std::function<bool()> tryToggleMicMute,
+                                 std::function<bool()> fullscreenStatsEnabled)
     : StreamInputCapture(moonlight::InputRouter::Hotkeys::Disabled, "remoteplay-input"),
       keyboardMouse_(keyboardMouse), canCalibrate_(std::move(canCalibrate)), dialogueShortcut_(std::move(dialogueShortcut)),
-      tryToggleMicMute_(std::move(tryToggleMicMute)) {}
+      fullscreenStatsEnabled_(std::move(fullscreenStatsEnabled)), tryToggleMicMute_(std::move(tryToggleMicMute)) {}
 
 Ps5InputCapture::~Ps5InputCapture() { capture(false); }
 
@@ -200,7 +201,7 @@ bool Ps5InputCapture::filterKey(const MSG& msg, qintptr* result) {
         // The player's default F is also the game's interact/exit button.
         const bool gameInteract = vk == 'F' && mods == Qt::NoModifier;
         if ((vk != VK_F6 && !gameInteract && (fullscreen_.matches(vk, mods)
-            || gameSub_.matches(vk, mods) || frameStats_.matches(vk, mods)))
+            || gameSub_.matches(vk, mods) || (frameStats_.matches(vk, mods) && fullscreenStatsEnabled_ && fullscreenStatsEnabled_())))
             || (vk == VK_F11 && mods == Qt::NoModifier)
             || ((vk == VK_RETURN || vk == VK_TAB) && mods == Qt::AltModifier)) {
             route = KeyRoute::Forward;
