@@ -132,6 +132,25 @@ int main() {
     check(captureReleasedSample && gamepadStateJson(*captureReleasedSample) == gamepadStateJson({}) && !input.sample(120000),
           "releasing capture emits neutral and returns input to the physical pad");
 
+    input.put(full, nullptr, 0);
+    input.sample(0);
+    const auto firstDeadline = input.expiresAt();
+    input.put(full, nullptr, 40000);
+    input.sample(40000);
+    const auto deadline = input.expiresAt();
+    check(firstDeadline == 1000001 && deadline == 1040001,
+          "fresh mapped input postpones the watchdog");
+    if (deadline) {
+        const auto held = input.sample(*deadline - 1);
+        const auto timeoutSample = input.sample(*deadline);
+        check(held && held->r2 == full.r2 && timeoutSample && gamepadStateJson(*timeoutSample) == gamepadStateJson({}),
+              "producer silence releases held buttons, triggers and sticks at the deadline");
+        check(!input.expiresAt() && !input.sample(*deadline + 1), "timeout sends neutral only once");
+        input.put(full, nullptr, *deadline + 2);
+        const auto resumed = input.sample(*deadline + 2);
+        check(resumed && resumed->r2 == full.r2, "mapped input resumes immediately after timeout");
+    }
+
     std::printf("v2 gamepad mapping: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

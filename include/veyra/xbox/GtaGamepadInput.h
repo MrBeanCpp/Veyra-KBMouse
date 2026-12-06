@@ -16,6 +16,11 @@ class GtaGamepadInput {
     static constexpr Time expiry = 1'000'000; // 100 ms
 
 public:
+    std::optional<Time> expiresAt() const {
+        if (!active_) return std::nullopt;
+        return latest_ + expiry + 1; // sample() expires after 100 ms, in 100 ns ticks.
+    }
+
     void put(Pad pad, const remoteplay::MouseLookDelta* delta, Time now) {
         if (!pad.inputActive) {
             release();

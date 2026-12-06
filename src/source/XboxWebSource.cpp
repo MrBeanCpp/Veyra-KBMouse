@@ -638,7 +638,23 @@ void XboxWebSource::run(XboxConnectDesc desc) {
         }
         ready_.notify_all();
         if (!p.ended.load()) log::info("xbox-web", "streaming");
-        while (!cancelled() && !p.ended.load()) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        while (!cancelled() && !p.ended.load()) {
+            auto wake = Clock::now() + std::chrono::milliseconds(50);
+            {
+                // The UI sends fresh input directly. Only service its expiry here:
+                // sampling live mouse movement twice would change its response.
+                std::lock_guard lock(p.inputMutex);
+                if (const auto expires = p.mappedPad.expiresAt()) {
+                    const auto releaseAt = Clock::time_point(std::chrono::nanoseconds(*expires * 100));
+                    if (Clock::now() < releaseAt) {
+                        wake = std::min(wake, releaseAt);
+                    } else if (const auto neutral = p.mappedPad.sample(host100ns())) {
+                        sendGamepadLocked(p, *neutral);
+                    }
+                }
+            }
+            std::this_thread::sleep_until(wake);
+        }
         if (p.ended.load()) {
             std::wstring reason;
             std::string code;
@@ -939,6 +955,8 @@ void XboxWebSource::controller(const remoteplay::ControllerState& state) {
     auto& p = *session;
     std::lock_guard lock(p.inputMutex);
     if (!p.streaming.load() || !p.desc.gamepad) return;
+    // A later mapper timeout must not release a physical controller that took over.
+    if (p.mappedPad.expiresAt()) p.mappedPad = {};
     sendGamepadLocked(p, state);
 }
 
